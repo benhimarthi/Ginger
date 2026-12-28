@@ -257,9 +257,8 @@ export class Puppet {
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        b.input.move = 0; b.input.jump = false;
-        if (this.timer > .8) b.targets = {};
-        if (this.timer > 1.7) this.state = 'up';
+        Object.assign(b.input, { move: 0, jump: false, flip: false, forth: false, back: false });
+        if (!b.gettingUp) this.state = 'up';
       }
       if (this.clutch) {
         const c = this.parts[this.clutch.part].getWorldCenter();
@@ -310,8 +309,8 @@ export class Puppet {
   private regain(dt: number) {
     this.hold -= dt; this.turning -= dt;
     if (this.state === 'rising') {
-      const s = clamp(this.timer / 1.1, 0, 1);
-      this.strength = this.strength.map(() => .12 + .88 * s * s);
+      const s = clamp(this.timer / .5, 0, 1);
+      this.strength = this.strength.map(() => .2 + .8 * s);
     } else if (this.hold < 0) this.strength = this.strength.map(s => Math.min(1, s + this.recover * dt * (.35 + s)));
     this.joints.forEach(j => j?.enableLimit(this.turning <= 0));
   }
@@ -431,19 +430,12 @@ export class Puppet {
     if (this.tug) this.timer = Math.min(this.timer, 1);
     if (this.quiet > .45 && this.timer > 1 || this.timer > 5) this.rise();
   }
-  /** Get up: hands on the floor, feet under the hips, then stand. All through the same IK. */
+  /** Get up from exactly how it lies: the brain plans the way up, the muscles come back and follow it. */
   private rise() {
-    const hip = this.parts[0].getPosition(), head = this.parts[HEAD].getWorldCenter();
-    const f = Math.abs(head.x - hip.x) > .15 ? (head.x > hip.x ? 1 : -1) : this.facing;
-    let x = clamp(hip.x + f * .1, -EDGE + .8, EDGE - .8);
-    for (const way of [-1, 1]) { const { d } = wallAhead(this.ground, x, way, .8); if (d < .8) x -= way * (.8 - d); } // room to get up beside a wall
     const b = this.brain, keep = { ...b.input };
-    b.place(x, f, .5);
-    for (const [k, d] of [['hand0', .5], ['hand1', .4]] as const) b.targets[k] = { x: x + f * d, y: this.ground(x + f * d) + .06 };
-    for (let i = 0; i < 90; i++) b.step(1 / 120);
+    b.getUp(this.pose());
     Object.assign(b.input, keep, { move: 0, jump: false });
     this.aim(b.pose);
-    if (f !== this.facing) this.turnTo(f);
     this.state = 'rising'; this.timer = 0; this.lost = 0; this.hold = 0; this.recover = 2;
   }
   private turnTo(f: Facing) {

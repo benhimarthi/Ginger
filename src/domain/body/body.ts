@@ -24,6 +24,7 @@ import type { Frame } from './frame';
 import { Limbs } from './limbs';
 import { Dash, type Burst } from './dash';
 import { Dismount, Flip, flipLanding, openFlip } from './flip';
+import { GetUp } from './getup';
 import { Handspring, SPRING_ROOM } from './handspring';
 import { grab, climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
@@ -170,7 +171,7 @@ export class Body {
   private roll: Roll | null = null;
   /** Climbing over an edge. */
   private move: Move | null = null;
-  private turn_: Flip | Dismount | Handspring | Dash | null = null;
+  private turn_: Flip | Dismount | Handspring | Dash | GetUp | null = null;
   /** Force of a blast still in the body, 1 = a grenade right beside it. Each handspring away from it burns some off, until none is left. */
   carried = 0;
   private blastX = 0;
@@ -234,7 +235,8 @@ export class Body {
   get perched() { return this.perch !== null; }
   /** Climbing onto something with hands and feet. */
   get climbing() { return this.move !== null; }
-  get flipping() { return this.turn_ !== null && !this.dashing; }
+  get flipping() { return this.turn_ !== null && !this.dashing && !this.gettingUp; }
+  get gettingUp() { return this.turn_ instanceof GetUp; }
   get dashing() { return this.turn_ instanceof Dash; }
   /** So fast that it leaves shadows behind. */
   get streaking() { return this.turn_ instanceof Handspring || (this.turn_ instanceof Dash && this.turn_.streaking); }
@@ -335,6 +337,12 @@ export class Body {
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.twist, ...this.rel]) q.reset();
     this.footwork.place(x, facing);
     this.hand.forEach(h => { h.x.reset(x + facing * .3); h.y.reset(g + .5); });
+  }
+  /** Get up from lying like this, on the front or on the back. */
+  getUp(lying: Pose) {
+    const { x } = lying.pelvis, f = lying.facing;
+    this.place(x, f, .5); this.pose = lying;
+    this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.ground, from, way as Facing, far).d, Math.max(0, EDGE - from * way)));
   }
   /** Face the other way. Lean angles are facing-relative, so negating them keeps the body where it is. */
   private flip() {
@@ -778,7 +786,7 @@ export class Body {
     for (; u <= far + .5; u += .1) { const next = this.ground(x + way * u); if (Math.abs(next - y) > .075 || Math.abs(x + way * u) > EDGE - .6) break; y = next; }
     return clamp(u - .6, 0, far);
   }
-  private flipOn(flip: Flip | Dismount | Handspring | Dash, dt: number) {
+  private flipOn(flip: Flip | Dismount | Handspring | Dash | GetUp, dt: number) {
     const f = this.facing; this.input.jump = false; this.jumpAsk = this.rollAsk = 0;
     const p = this.pose = flip.step(dt, f);
     this.x = p.com.x; this.vx = this.lastVx = f * flip.speed;
@@ -795,6 +803,7 @@ export class Body {
     this.comeUp(p, flip.lead);
     if (flip instanceof Dismount) this.stick(flip.hit);
     if (flip instanceof Dash) { this.crouch.reset(.4); this.absorb = .3; }
+    if (flip instanceof GetUp) { this.vx = this.lastVx = 0; this.crouch.reset(.1); this.absorb = 0; }
   }
   /** Down from the rope: deep into the legs, a hand on the ground when it came fast, a roll when it was too much. */
   private stick(hit: number) {
