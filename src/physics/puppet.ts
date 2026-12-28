@@ -1,0 +1,383 @@
+/**
+ * The physical body. Every part is a rigidbody with a collider, joined at the real joints.
+ * Body (the "brain") says what pose it wants; this makes real parts chase it with limited strength:
+ *   - muscles: joint motors that turn each joint towards the wanted angle
+ *   - pins:    a pull on each part towards its wanted place (this is balance and footing)
+ * A hit is an ordinary physics impulse. It also weakens the parts around it, so they give way,
+ * and shoves the brain, so the feet have to catch the body. Too big a shove and it falls.
+ */
+import { Box, Chain, Circle, Edge, Polygon, RevoluteJoint, World, type Body as Rigid, type Contact, type Fixture } from 'planck';
+import { SIZE } from '../domain/anatomy';
+import { Body } from '../domain/body/body';
+import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
+import type { Pose } from '../domain/pose';
+import { EDGE, outline, type Ground } from '../domain/terrain';
+import { faceTurn, goalsOf, type Goal } from './goals';
+import { HEAD, HOPS, isFoot, isLeg, LIMB, MASS, PARTS } from './parts';
+
+const F = SIZE.foot;
+export interface Collider { points: Vec[]; strength: number | null }
+export const MAX_BALLS = 10;
+export type State = 'up' | 'down' | 'rising';
+
+export class Puppet {
+  private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
+  brain: Body;
+  private parts: Rigid[] = [];
+  private balls: { body: Rigid; r: number; life: number }[] = [];
+  /** 1 = full control of that part, 0 = limp. */
+  strength = PARTS.map(() => 1);
+  state: State = 'up';
+  /** Last hit, for display. */
+  last = { part: -1, impulse: 0, result: '' };
+  /** Pull on one part while the body is down (dragging a ragdoll). */
+  tug: { part: number; to: Vec } | null = null;
+
+  private joints: RevoluteJoint[] = [];
+  private goals: Goal[] = [];
+  private facing: Facing = 1;
+  private hold = 0;
+  private timer = 0;
+  private quiet = 0;
+  private lost = 0;
+  private turning = 0;
+  private recover = 1;
+  private clutch: { part: number; t: number } | null = null;
+  private queue: { part: number; j: Vec }[] = [];
+  private incoming = new Map<Contact, number>();
+  private headTurn = 0;
+  /** A ball presses for several ticks: they add up to one hit. */
+  private impact = { part: -1, x: 0, y: 0, age: 9 };
+
+  constructor(private ground: Ground, x = 0) {
+    this.brain = new Body(ground, x);
+    const earth = this.world.createBody();
+    earth.createFixture(new Chain(outline(ground)), { friction: .8 });
+    for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 9 }));
+    this.aim(this.brain.pose);
+    PARTS.forEach((p, i) => {
+      const g = this.goals[i], b = this.world.createBody({ type: 'dynamic', position: g.pos, angle: g.ang, userData: i, linearDamping: .05, angularDamping: .4 });
+      this.parts.push(b);
+      this.shape(i);
+      if (p.parent < 0) { this.joints.push(null!); return; }
+      const j = new RevoluteJoint({ enableMotor: true, enableLimit: true, maxMotorTorque: p.torque }, this.parts[p.parent], b, g.pos);
+      (j as any).m_referenceAngle = 0;
+      this.world.createJoint(j);
+      this.joints.push(j);
+    });
+    this.setRanges();
+    this.world.on('pre-solve', c => this.before(c));
+    this.world.on('post-solve', (c, imp) => {
+      const hit = this.partOf(c), speed = this.incoming.get(c);
+      this.incoming.delete(c);
+      if (!hit || speed === undefined) return;
+      const n = c.getWorldManifold(null)!.normal, k = imp.normalImpulses.reduce((s, v) => s + (v || 0), 0) * (hit.first ? -1 : 1);
+      if (Math.abs(k) > 1.5) this.queue.push({ part: hit.part, j: { x: n.x * k, y: n.y * k } });
+    });
+  }
+
+  // ---------- construction ----------
+  private shape(i: number) {
+    const p = PARTS[i], b = this.parts[i], opt = { friction: .7, restitution: .05, filterGroupIndex: -1 };
+    for (let f = b.getFixtureList(); f;) { const n = f.getNext(); b.destroyFixture(f); f = n; }
+    const add = (s: any, area: number, m = p.mass) => b.createFixture(s, { ...opt, density: m / area });
+    if (i === 0) add(new Circle(p.width / 2), Math.PI * (p.width / 2) ** 2);
+    else if (i === HEAD) add(new Circle({ x: 0, y: p.len }, SIZE.head), Math.PI * SIZE.head ** 2);
+    else if (isFoot(i)) {
+      const f = this.facing;
+      add(new Polygon([{ x: -f * F.heel, y: -F.height }, { x: f * F.toe, y: -F.height }, { x: f * .1, y: -.02 }, { x: -f * F.heel, y: -.02 }]), .013);
+    } else add(new Box(p.width / 2, p.len / 2, { x: 0, y: (p.up ? 1 : -1) * p.len / 2 }), p.width * p.len);
+  }
+  private range(i: number): [number, number] {
+    const [a, b] = PARTS[i].range;
+    return this.facing > 0 ? [a * RAD, b * RAD] : [-b * RAD, -a * RAD];
+  }
+  private setRanges() { this.joints.forEach((j, i) => { if (j) j.setLimits(...this.range(i)); }); }
+
+  private aim(p: Pose) { this.goals = goalsOf(p); this.headTurn = faceTurn(p, this.goals); }
+
+  // ---------- hits ----------
+  private partOf(c: Contact) {
+    const a = c.getFixtureA().getBody(), b = c.getFixtureB().getBody(), pa = a.getUserData(), pb = b.getUserData();
+    if (typeof pa === 'number' && pb === 'ball') return { part: pa, first: true, ball: b };
+    if (typeof pb === 'number' && pa === 'ball') return { part: pb, first: false, ball: a };
+    return null;
+  }
+  private before(c: Contact) {
+    const a = c.getFixtureA().getBody(), b = c.getFixtureB().getBody();
+    const part = [a, b].find(q => typeof q.getUserData() === 'number'), other = part === a ? b : a;
+    if (part && other.isStatic()) {
+      // While it is on its feet the brain does the footing; the ground only matters for loose parts.
+      const i = part.getUserData() as number, limb = i > HEAD;
+      // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
+      const m = part.getWorldCenter();
+      if (m.y < this.ground(m.x) || this.split(i) > .04) { c.setEnabled(false); return; }
+      if (limb && this.state === 'up' && (this.strength[i] > .35 || isLeg(i)) || this.state === 'rising' && this.timer > .3) c.setEnabled(false);
+      return;
+    }
+    const hit = this.partOf(c);
+    if (hit) { // only count what the ball brings, not the body walking into it
+      const v = hit.ball.getLinearVelocity(), at = this.parts[hit.part].getWorldCenter(), p = hit.ball.getPosition();
+      const d = Math.hypot(at.x - p.x, at.y - p.y) || 1, own = (v.x * (at.x - p.x) + v.y * (at.y - p.y)) / d;
+      if (own > 1.2) this.incoming.set(c, own);
+    }
+  }
+
+  /** Punch: an impulse (N·s) on one part at a point. */
+  punch(part: number, j: Vec, at: Vec) {
+    // A light part cannot soak up a big punch by itself: past a point the rest goes into what it is attached to.
+    let left = Math.hypot(j.x, j.y), i = part;
+    const ux = j.x / (left || 1), uy = j.y / (left || 1);
+    while (left > 0) {
+      const share = PARTS[i].parent < 0 ? left : Math.min(left, PARTS[i].mass * 11);
+      const b = this.parts[i];
+      b.applyLinearImpulse({ x: ux * share, y: uy * share }, i === part ? at : b.getWorldCenter(), true);
+      left -= share; i = PARTS[i].parent;
+      if (i < 0) break;
+    }
+    this.react(part, j);
+  }
+  /** j is what arrived now, mag the size of the whole hit so far. */
+  private react(part: number, j: Vec, mag = Math.hypot(j.x, j.y)) {
+    const heavy = this.brain.heavy;
+    const sev = clamp(mag / 90 / heavy, 0, 1.4);
+    this.last = { part, impulse: mag, result: sev < .18 ? 'absorbed' : sev < .5 ? 'flinch' : 'stagger' };
+    // Shock: full at the hit, fading joint by joint.
+    this.strength = this.strength.map((s, i) => {
+      let drop = Math.min(1, .3 + sev * 1.1) * Math.pow(.78, HOPS[part][i]);
+      if (isFoot(i) && i !== part) drop *= .35;
+      return Math.min(s, Math.max(0, 1 - drop));
+    });
+    this.hold = .05 + sev * .12;
+    this.recover = 2.4 / (.6 + sev * 1.4) / heavy;
+    if (this.state !== 'up') { if (this.state === 'rising' && sev > .4) this.fall(0); return; }
+
+    const dv = j.x / MASS * 2.2 / heavy, speed = Math.abs(this.brain.vx + dv - this.brain.input.move * 1.3);
+    this.brain.shove(dv, sev);
+    const limit = this.brain.grounded ? 2.9 : 1.5;
+    if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
+    else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
+  }
+  private fall(dv: number) {
+    this.state = 'down'; this.timer = 0; this.quiet = 0; this.clutch = null;
+    this.last.result = 'knocked down';
+    for (const b of this.parts) { const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); }
+  }
+  /** Go limp on purpose. */
+  drop() { if (this.state !== 'down') { this.last = { part: -1, impulse: 0, result: '' }; this.fall(0); } }
+
+  throwBall(from: Vec, vel: Vec, mass: number) {
+    const r = .06 + .035 * Math.sqrt(mass);
+    const body = this.world.createBody({ type: 'dynamic', bullet: true, position: from, linearVelocity: vel, userData: 'ball', angularDamping: .6 });
+    body.createFixture(new Circle(r), { density: mass / (Math.PI * r * r), friction: .6, restitution: .25 });
+    this.balls.push({ body, r, life: 14 });
+    if (this.balls.length > MAX_BALLS) this.world.destroyBody(this.balls.shift()!.body);
+  }
+
+  /** The part under a point, or the nearest one within `slack` metres. */
+  partAt(p: Vec, slack = .1): number {
+    let best = -1, d = slack;
+    const order = [4, 8, 9, 3, 2, 1, 0, 5, 6, 7, 13, 14, 10, 11, 12];
+    for (const i of order) if (this.parts[i].getFixtureList()?.testPoint(p)) return i;
+    for (const i of order) { const c = this.parts[i].getWorldCenter(), e = Math.hypot(c.x - p.x, c.y - p.y) - .1; if (e < d) { d = e; best = i; } }
+    return best;
+  }
+
+  // ---------- every tick ----------
+  step(dt: number) {
+    const b = this.brain;
+    this.timer += dt;
+    if (this.state === 'down') this.lie(dt);
+    if (this.state !== 'down') {
+      if (this.state === 'rising') {
+        b.input.move = 0; b.input.jump = false;
+        if (this.timer > .8) b.targets = {};
+        if (this.timer > 1.7) this.state = 'up';
+      }
+      if (this.clutch) {
+        const c = this.parts[this.clutch.part].getWorldCenter();
+        this.clutch.t -= dt;
+        if (this.clutch.t > 0 && this.state === 'up') b.targets.hand0 = { x: c.x + b.facing * .09, y: c.y };
+        else { delete b.targets.hand0; this.clutch = null; }
+      }
+      b.step(dt);
+      const old = this.goals;
+      this.aim(b.pose);
+      if (b.facing !== this.facing) this.turnTo(b.facing);
+      this.regain(dt);
+      this.drive(old, dt);
+    } else this.slump();
+
+    if (this.tug) {
+      const q = this.parts[this.tug.part], c = q.getWorldCenter(), v = q.getLinearVelocity(), k = 900, d = 90;
+      q.applyForceToCenter({ x: clamp((this.tug.to.x - c.x) * k - v.x * d, -1500, 1500), y: clamp((this.tug.to.y - c.y) * k - v.y * d, -1500, 1500) });
+    }
+    this.floor();
+    this.incoming.clear();
+    this.world.step(dt, 10, 6);
+    // Safety: a part torn away by a snag is put straight back on its joint.
+    this.parts.forEach((q, i) => {
+      if (this.split(i) < .05) return;
+      const a = this.joints[i].getAnchorA(), b = this.joints[i].getAnchorB(), c = q.getPosition();
+      q.setTransform({ x: c.x + a.x - b.x, y: c.y + a.y - b.y }, q.getAngle());
+      q.setLinearVelocity(this.parts[PARTS[i].parent].getLinearVelocityFromWorldPoint(a));
+    });
+    const hits = this.queue; this.queue = [];
+    this.impact.age += dt;
+    if (hits.length) {
+      const m = this.impact;
+      if (m.age > .12) Object.assign(m, { part: hits.reduce((a, h) => Math.hypot(h.j.x, h.j.y) > Math.hypot(a.j.x, a.j.y) ? h : a).part, x: 0, y: 0 });
+      const j = hits.reduce((a, h) => ({ x: a.x + h.j.x, y: a.y + h.j.y }), { x: 0, y: 0 });
+      m.x += j.x; m.y += j.y; m.age = 0;
+      this.react(m.part, j, Math.hypot(m.x, m.y));
+    }
+    this.balls = this.balls.filter(q => (q.life -= dt) > 0 || (this.world.destroyBody(q.body), false));
+    if (this.state === 'up') this.check(dt);
+  }
+
+  private regain(dt: number) {
+    this.hold -= dt; this.turning -= dt;
+    if (this.state === 'rising') {
+      const s = clamp(this.timer / 1.1, 0, 1);
+      this.strength = this.strength.map(() => .12 + .88 * s * s);
+    } else if (this.hold < 0) this.strength = this.strength.map(s => Math.min(1, s + this.recover * dt * (.35 + s)));
+    this.joints.forEach(j => j?.enableLimit(this.turning <= 0));
+  }
+
+  /** Pins and muscles pull every part towards its goal, as strongly as it can manage. */
+  private drive(old: Goal[], dt: number) {
+    const rising = this.state === 'rising', goalAng: number[] = [];
+    // The hips and shoulders slide a little as the trunk twists; move the joints with them.
+    for (const i of [0, 1]) for (const [part, base] of [[LIMB(i), 0], [LIMB(i) + 3, 3]] as const) {
+      const g = this.goals[part].pos, o = this.goals[base], a = rotate(g.x - o.pos.x, g.y - o.pos.y, -o.ang);
+      const m = (this.joints[part] as any).m_localAnchorA; m.x = a.x; m.y = a.y;
+    }
+    PARTS.forEach((p, i) => {
+      const b = this.parts[i], g = this.goals[i], s = this.strength[i];
+      const near = (a: number, ref: number) => ref + wrap(a - ref);
+      if (i === 0) goalAng[0] = near(g.ang, b.getAngle());
+      else {
+        const [lo, hi] = this.range(i), mid = (lo + hi) / 2, up = this.parts[p.parent].getAngle();
+        goalAng[i] = goalAng[p.parent] + near(g.ang - this.goals[p.parent].ang, mid);
+        // Same angle, but counted from the same turn as the parent.
+        const have = up + near(b.getAngle() - up, mid);
+        if (Math.abs(have - b.getAngle()) > 1) b.setTransform(b.getPosition(), have);
+        const j = this.joints[i], rel = goalAng[i] - goalAng[p.parent];
+        j.setMaxMotorTorque(p.torque * s * s);
+        const flow = wrap(g.ang - old[i].ang - this.goals[p.parent].ang + old[p.parent].ang); // how fast the pose itself bends
+        j.setMotorSpeed(clamp(flow / dt, -25, 25) + clamp((rel - flow - (have - up)) * 22, -25, 25));
+      }
+      const c = b.getLocalCenter(), t = rotate(c.x, c.y, g.ang), was = rotate(c.x, c.y, old[i].ang), at = b.getWorldCenter(), v = b.getLinearVelocity();
+      const cap = rising ? 2.2 : 14, k = rising ? 9 : 34;
+      const lim = (e: number, u: number) => clamp(u, -14, 14) + clamp(e * k, -cap, cap);
+      const tx = g.pos.x + t.x, ty = g.pos.y + t.y;
+      const wx = lim(old[i].pos.x + was.x - at.x, (tx - old[i].pos.x - was.x) / dt), wy = lim(old[i].pos.y + was.y - at.y, (ty - old[i].pos.y - was.y) / dt);
+      const grip = .85 * s ** 5;
+      b.setLinearVelocity({ x: v.x + (wx - v.x) * grip, y: v.y + (wy - v.y) * grip + 10.5 * dt * Math.min(1, s * 1.2) });
+      const turn = wrap(g.ang - old[i].ang);
+      const spin = clamp(turn / dt, -25, 25) + clamp((goalAng[i] - turn - b.getAngle()) * k, -25, 25);
+      b.setAngularVelocity(b.getAngularVelocity() + (spin - b.getAngularVelocity()) * grip);
+    });
+  }
+
+  /** How far a part's own joint has been pulled open, e.g. by being caught on a stair. */
+  private split(i: number) {
+    const j = this.joints[i]; if (!j) return 0;
+    const a = j.getAnchorA(), b = j.getAnchorB();
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  /** Loose limbs do not always collide with the ground; lift any that end up inside it. */
+  private floor() {
+    this.parts.forEach((b, i) => {
+      const len = PARTS[i].len * (PARTS[i].up ? 1 : -1), pts = isFoot(i) ? [[-F.heel * this.facing, -F.height], [F.toe * this.facing, -F.height]] : [[0, 0], [0, len]];
+      const thick = i === HEAD ? SIZE.head : i < HEAD ? PARTS[i].width * .45 : 0;
+      let deep = 0;
+      for (const [x, y] of pts) { const w = b.getWorldPoint({ x, y }); deep = Math.max(deep, this.ground(w.x) - w.y + (i === HEAD && !y ? 0 : thick)); }
+      if (deep < .012) return;
+      const v = b.getLinearVelocity(), out = this.split(i) > .04 ? Math.min(.6, deep * 5) : Math.min(5, deep * 25);
+      if (v.y < out) b.setLinearVelocity({ x: v.x * .9, y: out });
+    });
+  }
+
+  /** On its feet: let the brain follow the real body, and notice when balance is truly lost. */
+  private check(dt: number) {
+    const p = this.parts[0].getPosition(), g = this.goals[0].pos, s = this.strength[0];
+    this.brain.drift((p.x - g.x) * (1 - s) * 7 * dt);
+    const chest = this.parts[3].getAngle(), off = Math.hypot(p.x - g.x, p.y - g.y);
+    this.lost = off > .4 || Math.abs(wrap(chest - this.goals[3].ang)) > 1.5 ? this.lost + dt : 0;
+    if (this.lost > .12) this.fall(0);
+  }
+
+  /** Down: limp, but still a living body. It curls up a little and brings the arms in. */
+  private slump() {
+    const f = this.facing, stiff = this.timer < .35 ? .16 : .07;
+    const curl: Record<number, number> = { 1: -.12, 2: -.15, 3: -.15, 4: -.2, 5: .5, 6: -.7, 7: 0, 8: .7, 9: 1, 10: .3, 11: -.5, 12: 0, 13: .4, 14: .9 };
+    this.strength = this.strength.map(() => stiff);
+    this.joints.forEach((j, i) => {
+      if (!j) return;
+      j.enableLimit(true);
+      j.setMaxMotorTorque(PARTS[i].torque * stiff);
+      j.setMotorSpeed(clamp((curl[i] * f - (this.parts[i].getAngle() - this.parts[PARTS[i].parent].getAngle())) * 6, -8, 8));
+    });
+  }
+  private lie(dt: number) {
+    let e = 0;
+    this.parts.forEach((b, i) => { const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
+    this.quiet = e < .35 && !this.tug ? this.quiet + dt : 0;
+    if (this.tug) this.timer = Math.min(this.timer, 1);
+    if (this.quiet > .45 && this.timer > 1 || this.timer > 5) this.rise();
+  }
+  /** Get up: hands on the floor, feet under the hips, then stand. All through the same IK. */
+  private rise() {
+    const hip = this.parts[0].getPosition(), head = this.parts[HEAD].getWorldCenter();
+    const f = Math.abs(head.x - hip.x) > .15 ? (head.x > hip.x ? 1 : -1) : this.facing;
+    const x = clamp(hip.x + f * .1, -EDGE + .8, EDGE - .8), b = this.brain, keep = { ...b.input };
+    b.place(x, f, .5);
+    for (const [k, d] of [['hand0', .5], ['hand1', .4]] as const) b.targets[k] = { x: x + f * d, y: this.ground(x + f * d) + .06 };
+    for (let i = 0; i < 90; i++) b.step(1 / 120);
+    Object.assign(b.input, keep, { move: 0, jump: false });
+    this.aim(b.pose);
+    if (f !== this.facing) this.turnTo(f);
+    this.state = 'rising'; this.timer = 0; this.lost = 0; this.hold = 0; this.recover = 2;
+  }
+  private turnTo(f: Facing) {
+    this.facing = f; this.turning = .3;
+    this.setRanges(); this.shape(7); this.shape(12);
+  }
+
+  // ---------- what to draw ----------
+  pose(): Pose {
+    const P = this.parts, at = (i: number, x: number, y: number): Vec => { const v = P[i].getWorldPoint({ x, y }); return { x: v.x, y: v.y }; };
+    const o = (i: number) => at(i, 0, 0), g = this.brain.pose, f = this.facing;
+    const head = at(HEAD, 0, PARTS[HEAD].len), both = (fn: (l: number) => Vec) => [fn(LIMB(0)), fn(LIMB(1))];
+    let cx = 0, cy = 0;
+    P.forEach((b, i) => { const c = b.getWorldCenter(); cx += c.x * PARTS[i].mass / MASS; cy += c.y * PARTS[i].mass / MASS; });
+    return {
+      facing: f, pelvis: o(0), tilt: -P[0].getAngle() * f, spine: [o(1), o(2), o(3), at(3, 0, SIZE.spine[2])],
+      head: { x: head.x + f * .02, y: head.y }, headAngle: -(P[HEAD].getAngle() + (this.state === 'down' ? 0 : this.headTurn)) * f,
+      hips: both(l => o(l)), knees: both(l => o(l + 1)), ankles: both(l => o(l + 2)), soles: [P[7].getAngle() * f, P[12].getAngle() * f],
+      shoulders: both(l => o(l + 3)), elbows: both(l => o(l + 4)), hands: both(l => at(l + 4, 0, -SIZE.fore)),
+      com: { x: cx, y: cy }, support: this.state === 'up' ? g.support : null,
+    };
+  }
+  /** Where a part is, by its centre of mass. */
+  centre(part: number): Vec { const c = this.parts[part].getWorldCenter(); return { x: c.x, y: c.y }; }
+  thrown() { return this.balls.map(b => { const c = b.body.getPosition(); return { at: { x: c.x, y: c.y }, angle: b.body.getAngle(), r: b.r }; }); }
+  /** The real collision shapes, in world space. Strength is null for balls. */
+  colliders(): Collider[] {
+    return [
+      ...this.parts.map((b, i) => ({ points: shapeOf(b.getFixtureList()!), strength: this.strength[i] })),
+      ...this.balls.map(b => ({ points: shapeOf(b.body.getFixtureList()!), strength: null })),
+    ];
+  }
+  /** For tests: the fastest part, and how far any joint has come apart. */
+  probe() { return this.parts.map((b, i) => ({ at: this.centre(i), v: Math.hypot(b.getLinearVelocity().x, b.getLinearVelocity().y), split: this.split(i) })); }
+}
+
+function shapeOf(f: Fixture): Vec[] {
+  const s = f.getShape() as any, b = f.getBody();
+  const pts: Vec[] = s.getType() === 'circle'
+    ? Array.from({ length: 20 }, (_, i) => ({ x: s.m_p.x + s.m_radius * Math.cos(i * Math.PI / 10), y: s.m_p.y + s.m_radius * Math.sin(i * Math.PI / 10) }))
+    : s.m_vertices;
+  return pts.map(p => { const v = b.getWorldPoint(p); return { x: v.x, y: v.y }; });
+}

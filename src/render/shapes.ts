@@ -1,0 +1,78 @@
+/** The whole look: circles, boxes, triangles and thin lines, flat colours, 2D camera. */
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { Scene } from '@babylonjs/core/scene';
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { Camera } from '@babylonjs/core/Cameras/camera';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder';
+import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
+import type { Vec } from '../domain/math';
+
+export class Shapes {
+  engine: Engine; scene: Scene; private camera: FreeCamera;
+  private mats = new Map<string, StandardMaterial>();
+  constructor(canvas: HTMLCanvasElement) {
+    this.engine = new Engine(canvas, true, {}, true);
+    this.scene = new Scene(this.engine);
+    this.scene.clearColor = new Color4(1, 1, 1, 1);
+    this.camera = new FreeCamera('cam', new Vector3(0, 0, -10), this.scene);
+    this.camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+  }
+  /** Show a w by h metre window centred on (x, y). */
+  look(x: number, y: number, w: number, h: number) {
+    const c = this.camera;
+    c.position.x = x; c.position.y = y;
+    c.orthoLeft = -w / 2; c.orthoRight = w / 2; c.orthoBottom = -h / 2; c.orthoTop = h / 2;
+  }
+  private paint(m: Mesh, hex: string, z: number) {
+    let mat = this.mats.get(hex);
+    if (!mat) {
+      mat = new StandardMaterial(hex, this.scene);
+      mat.disableLighting = true; mat.backFaceCulling = false;
+      mat.emissiveColor = Color3.FromHexString(hex);
+      this.mats.set(hex, mat);
+    }
+    m.material = mat; m.position.z = z;
+    return m;
+  }
+  circle(hex: string, z: number, r: number) {
+    const m = this.paint(CreateDisc('circle', { radius: 1, tessellation: 40 }, this.scene), hex, z);
+    m.scaling.set(r, r, 1);
+    return m;
+  }
+  box(hex: string, z: number) { return this.paint(CreatePlane('box', { size: 1 }, this.scene), hex, z); }
+  /** Tip at +x (length 1.5), back edge at -0.5. */
+  triangle(hex: string, z: number) { return this.paint(CreateDisc('triangle', { radius: 1, tessellation: 3 }, this.scene), hex, z); }
+}
+export const put = (m: Mesh, p: Vec, angle = 0) => { m.position.x = p.x; m.position.y = p.y; m.rotation.z = angle; };
+export const span = (m: Mesh, a: Vec, b: Vec, width: number) => {
+  put(m, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.atan2(b.y - a.y, b.x - a.x));
+  m.scaling.set(Math.hypot(b.x - a.x, b.y - a.y), width, 1);
+};
+
+type RGB = [number, number, number];
+/** A thin line through points that change every frame. */
+export class Line {
+  private pts: Vector3[]; private mesh: LinesMesh;
+  constructor(s: Shapes, private n: number, z: number, hex = '#000000', private closed = false) {
+    this.pts = Array.from({ length: n }, () => new Vector3(0, 0, z));
+    this.mesh = CreateLines('line', { points: this.pts, updatable: true }, s.scene);
+    this.mesh.alwaysSelectAsActiveMesh = true;
+    this.mesh.color = Color3.FromHexString(hex);
+  }
+  show(on: boolean) { this.mesh.setEnabled(on); }
+  color(c: RGB) { this.mesh.color.set(...c); }
+  /** Unused points collapse onto the first (closed) or last point. */
+  set(p: Vec[]) {
+    for (let i = 0; i < this.n; i++) { const q = p[i] ?? (this.closed ? p[0] : p[p.length - 1]); this.pts[i].x = q.x; this.pts[i].y = q.y; }
+    CreateLines('line', { points: this.pts, instance: this.mesh });
+  }
+  arc(c: Vec, r: number, from: number, to: number) {
+    this.set(this.pts.map((_, i) => { const a = from + (to - from) * i / (this.n - 1); return { x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) }; }));
+  }
+}

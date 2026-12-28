@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leg IK test bench</title>
+<meta name="claude:search" content="Interactive test bench for two-bone inverse kinematics on a single side-view leg. Drag the foot or the hip and the knee solves itself; sliders tune spring feel, bone lengths and joint limits, with the live maths beside it. White drafting-sheet look with simple geometric shapes, drawn with Babylon.js.">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#15171c;--dim:#5b606b;--line:#d9dbe0;--blue:#1f3fd6;--red:#e0401f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 370px}
+#stage{position:relative;height:100%}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;cursor:default}
+canvas.keys:focus{outline:3px solid var(--blue);outline-offset:-3px}
+#tip{position:absolute;left:20px;top:16px;right:20px;pointer-events:none;margin:0;color:var(--dim);max-width:44ch}
+h1{font-size:32px;line-height:1.05;margin:0 0 6px;color:var(--ink);font-weight:650;letter-spacing:-.01em}
+aside{border-left:1px solid var(--line);overflow-y:auto;padding:20px 20px 32px}
+h2{font-size:18px;margin:26px 0 8px;line-height:1.2}
+aside h2:first-child{margin-top:0}
+label.r{display:grid;grid-template-columns:1fr auto;gap:0 12px;font-size:15px;margin-top:8px}
+output,b{font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{grid-column:1/-1;width:100%;height:30px;margin:0;accent-color:var(--blue)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:4px;cursor:pointer}
+button:hover{background:#eef0f4}
+button[aria-pressed=true]{background:var(--ink);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+label.c{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+label.c input{width:20px;height:20px;accent-color:var(--blue)}
+ol{margin:0;padding-left:20px;font-size:15px}
+li{margin-bottom:14px}
+li p{margin:0 0 4px}
+code{display:block;font:14px/1.55 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.v{color:var(--blue)}
+#state{font-size:15px;min-height:3em;margin:0}
+#state.warn{color:#b52e12}
+@media(max-width:820px){
+html,body{height:auto}
+body{display:block}
+#stage{height:58vh;min-height:340px;position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);z-index:1}
+aside{border:0;overflow:visible;padding-inline:16px}
+h1{font-size:26px}#tip{left:16px;top:12px;font-size:14px}
+}
+</style>
+</head>
+<body>
+<main id="stage">
+<canvas id="view" tabindex="0" aria-label="Leg. Drag the foot or the hip. Arrow keys move the foot, Shift plus arrow keys move the hip."></canvas>
+<div id="tip"><h1>Leg IK test bench</h1>Drag the red foot target or the blue hip. The knee is never touched: it is solved.</div>
+</main>
+<aside>
+<h2>Feel</h2>
+<div class="row" id="presets">
+<button data-hz="12" data-z="1">Instant</button><button data-hz="5" data-z="0.8">Natural</button><button data-hz="2.2" data-z="1.1">Heavy</button><button data-hz="3" data-z="0.3">Loose</button>
+</div>
+<label class="r">Speed <output id="o-hz"></output><input id="hz" type="range" min="1" max="12" step="0.1" value="5"></label>
+<label class="r">Damping <output id="o-z"></output><input id="z" type="range" min="0.2" max="1.5" step="0.05" value="0.8"></label>
+<label class="r">Soft knee near full reach <output id="o-soft"></output><input id="soft" type="range" min="0" max="12" step="0.5" value="4"></label>
+<h2>Leg</h2>
+<label class="r">Thigh <output id="o-thigh"></output><input id="thigh" type="range" min="25" max="60" step="1" value="45"></label>
+<label class="r">Shin <output id="o-shin"></output><input id="shin" type="range" min="25" max="60" step="1" value="43"></label>
+<label class="c"><input id="limits" type="checkbox" checked>Human joint limits</label>
+<label class="c"><input id="debug" type="checkbox" checked>Show the maths on the leg</label>
+<div class="row"><button id="flip">Face the other way</button><button id="reset">Reset</button></div>
+<h2>What it is solving now</h2>
+<p id="state" role="status"></p>
+<ol>
+<li><p>Measure the hip-to-foot distance, then limit it to what the leg can reach.</p><code>d = √(dx² + dy²)<br>d = <span class="v" id="m-d"></span></code></li>
+<li><p>Thigh, shin and d are three sides of a triangle. The law of cosines gives the corner at the hip.</p><code>cos A = (a² + d² − b²) / 2ad<br>A = <span class="v" id="m-a"></span></code></li>
+<li><p>The same law gives the corner at the knee.</p><code>cos K = (a² + b² − d²) / 2ab<br>K = <span class="v" id="m-k"></span></code></li>
+<li><p>Point at the foot, then turn forward by A. That is the thigh, and its end is the knee.</p><code>thigh = atan2(dy, dx) ± A<br>thigh = <span class="v" id="m-t"></span></code></li>
+<li><p>Check the joint limits and place the bones.</p><code>hip swing = <span class="v" id="m-h"></span><br>knee bend = <span class="v" id="m-f"></span></code></li>
+</ol>
+</aside>
+<script type="module" src="/src/app/leg-bench/main.ts"></script>
+</body>
+</html>

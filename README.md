@@ -1,0 +1,30 @@
+# Gangle (placeholder name)
+
+A 2D game prototype where movement comes from inverse kinematics and physics. Babylon.js draws everything with circles, boxes and triangles.
+
+## Commands
+
+- `npm install`, then `npm run dev`: open `/` (hit reaction bench) or `/leg.html` (single leg bench)
+- `npm test`: movement, physics and layer checks
+- `npm run build`: one self-contained page per bench, in `dist/`
+
+## Layers
+
+Dependencies point inwards only. `test/architecture/layers.test.ts` fails if a file breaks this.
+
+| Folder | What it holds | May use |
+| --- | --- | --- |
+| `src/domain` | Maths, IK, anatomy, terrain, and the character's brain (`body/`), which decides the pose it wants | nothing else |
+| `src/physics` | Rigidbodies, joints, colliders and hit reactions (planck) | domain |
+| `src/render` | Drawing (Babylon.js) | domain |
+| `src/input` | Keyboard and buttons, turned into commands | domain |
+| `src/app` | The bench pages, which connect the rest | all of the above |
+
+## One tick
+
+1. Input becomes commands for the brain (`domain/body/body.ts`).
+2. The brain plans feet, trunk and limbs, and produces a wanted pose.
+3. The puppet (`physics/puppet.ts`) drives the rigidbodies towards that pose. Hits weaken its muscles.
+4. The views draw where the rigidbodies really are.
+
+The simulation runs at a fixed 120 steps per second and never touches the screen, so the tests run without a browser.

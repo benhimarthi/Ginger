@@ -1,0 +1,240 @@
+/** Footwork: planting, rolling heel to toe, swinging, and stepping to keep balance. */
+import { LEG, SIZE } from '../anatomy';
+import { clamp, lerp, RAD, rotate, smooth, type Facing, type Vec } from '../math';
+import type { Targets } from '../pose';
+import type { Ground } from '../terrain';
+import type { Frame } from './frame';
+import { sideOf } from './trunk';
+
+const F = SIZE.foot;
+
+export interface Foot {
+  mode: 'plant' | 'swing' | 'held' | 'air';
+  x: number;            // ground contact under the ankle while planted
+  ankle: Vec;
+  pitch: number;        // sole relative to the ground, + = toes up
+  slope: number;        // ground angle under the sole, facing-relative
+  t: number; dur: number; from: Vec; fromPitch: number; fromSlope: number; to: number;
+  since: number;        // seconds since landing
+  strike: number;       // pitch at landing
+}
+
+export class Feet {
+  list: Foot[];
+  facing: Facing = 1;
+  /** Walking or running, as opposed to standing. */
+  moving = false;
+  private phase = 0;
+  private stepRest = 0;
+  /** A planted leg that cannot reach its foot even with the heel up. */
+  private strained = [false, false];
+
+  constructor(private ground: Ground, x: number) {
+    this.list = [.1, -.1].map(o => ({
+      mode: 'plant' as const, x: x + o, ankle: { x: x + o, y: ground(x + o) + F.height }, pitch: 0, slope: 0,
+      t: 0, dur: 1, from: { x: 0, y: 0 }, fromPitch: 0, fromSlope: 0, to: 0, since: 9, strike: 0,
+    }));
+  }
+
+  get planted() { return this.list.filter(q => q.mode === 'plant'); }
+  get ankles() { return this.list.map(q => q.ankle); }
+  /** How far the near foot is ahead of the far one, -1 to 1. */
+  get stride() { return clamp((this.list[0].ankle.x - this.list[1].ankle.x) * this.facing / .7, -1, 1); }
+
+  // ---------- one foot on the ground ----------
+  slopeAt(x: number) {
+    const f = this.facing, a = this.ground(x - f * F.heel), b = this.ground(x + f * F.ball);
+    return Math.abs(b - a) < .075 ? Math.atan2(b - a, F.heel + F.ball) : 0; // an edge, not a slope
+  }
+  private restY(x: number, slope: number) {
+    const f = this.facing;
+    if (slope) return this.ground(x);
+    return Math.max(this.ground(x), this.ground(x - f * F.heel), this.ground(x + f * F.ball));
+  }
+  /** Ankle of a grounded foot: rolls over the heel when toes are up, over the ball when the heel lifts. */
+  roll(x: number, pitch: number, slope: number): Vec {
+    const px = pitch > 0 ? -F.heel : F.ball;
+    const p = rotate(px, 0, slope), a = rotate(-px, F.height, slope + pitch);
+    return { x: x + this.facing * (p.x + a.x), y: this.restY(x, slope) + p.y + a.y };
+  }
+  /** Raise an ankle until neither heel nor toe is in the ground. */
+  private clear(a: Vec, ang: number): Vec {
+    let up = 0;
+    for (const lx of [-F.heel, F.ball, F.toe]) {
+      const s = rotate(lx, -F.height, ang);
+      up = Math.max(up, this.ground(a.x + this.facing * s.x) - (a.y + s.y));
+    }
+    return { x: a.x, y: a.y + up };
+  }
+  private lift(i: number, dur: number, to: number) {
+    const q = this.list[i];
+    Object.assign(q, { mode: 'swing', t: 0, dur, from: { ...q.ankle }, fromPitch: q.pitch, fromSlope: q.slope, to });
+  }
+  private plant(i: number, x: number, strike = 0) {
+    const q = this.list[i];
+    Object.assign(q, { mode: 'plant', x, slope: this.slopeAt(x), since: 0, strike, pitch: strike });
+    q.ankle = this.roll(x, strike, q.slope);
+  }
+
+  // ---------- both feet, every tick ----------
+  /** Advance the gait, or take a balancing step when standing. */
+  step(c: Frame, hipX: number, reach: Targets) {
+    this.advanceGait(c);
+    this.list.forEach((q, i) => {
+      const held = reach[i ? 'foot1' : 'foot0'];
+      if (held && c.grounded) { this.follow(q, held, c); return; }
+      if (q.mode === 'held') this.lift(i, .38 * c.heavy, c.x + sideOf(i) * .1);
+      if (q.mode === 'plant') this.maybeLift(q, i, c, hipX);
+      if (q.mode === 'swing') this.swing(q, i, c);
+    });
+    this.keepBalance(c);
+  }
+
+  private advanceGait(c: Frame) {
+    const was = this.moving, [a, b] = this.list;
+    this.moving = c.grounded && c.speed > (was ? .12 : .3);
+    if (!this.moving) return;
+    if (!was) {
+      // Start with the trailing foot, or carry on if one is already in the air.
+      const s = this.list.findIndex(q => q.mode === 'swing');
+      const i = s >= 0 ? s : (a.x - b.x) * c.dir > 0 ? 1 : 0;
+      this.phase = c.duty + (s >= 0 ? this.list[s].t * (1 - c.duty) : 0) - i * .5;
+    }
+    this.phase = (this.phase + c.dt / c.cycle + 1) % 1;
+  }
+
+  private follow(q: Foot, target: Vec, c: Frame) {
+    q.mode = 'held';
+    const k = 1 - Math.exp(-c.dt * 18 * c.hz), g = this.clear(target, 0);
+    q.ankle = { x: lerp(q.ankle.x, g.x, k), y: lerp(q.ankle.y, g.y, k) };
+    const up = clamp((q.ankle.y - this.ground(q.ankle.x) - F.height) / .3, 0, 1);
+    q.pitch = lerp(q.pitch, -25 * RAD * up, k); q.slope *= 1 - k;
+    q.ankle = this.clear(q.ankle, q.pitch + q.slope);
+  }
+
+  /** A planted foot leaves when its turn comes, or when the body has gone too far past it. */
+  private maybeLift(q: Foot, i: number, c: Frame, hipX: number) {
+    q.since += c.dt;
+    if (!this.moving) return;
+    const turn = (this.phase + i * .5) % 1, past = (hipX - q.x) * c.dir, due = turn >= c.duty;
+    if (due && turn < .95 || past > .6 || past > .2 && this.strained[i])
+      this.lift(i, Math.max(.16, (due ? 1 - turn : 1 - c.duty) * c.cycle), q.x);
+  }
+
+  private swing(q: Foot, i: number, c: Frame) {
+    const { run: r, facing: f } = c;
+    q.t += c.dt / q.dur;
+    // Keep aiming at where the body will be, so the foot lands under it.
+    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.05, .11, r);
+    const strike = lerp(18, 4, r) * clamp(c.vx * f / 1.2, 0, 1) * RAD;
+    q.strike = strike;
+    if (q.t >= 1) { this.plant(i, q.to, strike); return; }
+    const slope = this.slopeAt(q.to), end = this.roll(q.to, strike, slope), t = q.t, dy = end.y - q.from.y;
+    let peak = Math.max(q.from.y, end.y);
+    for (let k = 1; k < 8; k++) peak = Math.max(peak, this.ground(lerp(q.from.x, end.x, k / 8)) + F.height);
+    const hop = Math.min(1, Math.abs(end.x - q.from.x) / .2 + .3);
+    const bump = lerp(.035, .2, r) * hop + (peak - Math.max(q.from.y, end.y));
+    const climb = dy > 0 ? smooth(t * 1.7) : smooth((t - .4) / .6);
+    q.ankle = {
+      x: lerp(q.from.x, end.x, smooth(t) * .75 + t * .25),
+      y: q.from.y + dy * climb + bump * Math.sin(Math.PI * Math.pow(t, lerp(.9, .62, r))),
+    };
+    q.pitch = lerp(q.fromPitch, strike, smooth(t * 1.15)); q.slope = lerp(q.fromSlope, slope, smooth(t));
+    q.ankle = this.clear(q.ankle, q.pitch + q.slope);
+  }
+
+  /** Standing: if a foot is no longer where the body needs it, take a step. */
+  private keepBalance(c: Frame) {
+    const [a, b] = this.list, f = c.facing;
+    this.stepRest -= c.dt;
+    if (!c.grounded || this.moving || this.stepRest >= 0 || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
+    const front = (a.x - b.x) * f >= 0 ? 0 : 1, home = (i: number) => c.x + f * (i === front ? .11 : -.1);
+    const off = this.list.map((q, i) => Math.abs(home(i) - q.x)), worst = off[0] > off[1] ? 0 : 1;
+    if (off[worst] <= .12) return;
+    this.lift(worst, clamp(.36 - off[worst] * .3, .24, .36) * c.heavy, home(worst));
+    this.stepRest = .05;
+  }
+
+  // ---------- what the pelvis needs to know ----------
+  /** Average ground height under both feet. */
+  footing() {
+    const [a, b] = this.list.map(q => this.ground(q.mode === 'swing' ? lerp(q.from.x, q.to, .5) : q.ankle.x));
+    return (a + b) / 2;
+  }
+  /** Rise and fall of a running body, 1 = lowest. */
+  beat(duty: number) { return Math.cos(4 * Math.PI * (this.phase - duty / 2)); }
+  /** Highest pelvis from which a planted leg still reaches; the rear foot may roll onto its ball. */
+  ceiling(pelvisX: number, stretch: number, tiptoe: boolean) {
+    return Math.min(...this.planted.map(q => {
+      const behind = (pelvisX - q.x) * this.facing > .03 || tiptoe;
+      const a = this.roll(q.x, behind ? -45 * RAD : 0, q.slope), dx = Math.abs(pelvisX - a.x) + .02;
+      return a.y + Math.sqrt(Math.max(.05, (LEG * stretch) ** 2 - dx * dx));
+    }), 99);
+  }
+  /** Sink ahead of a landing, so the front leg meets the ground instead of dropping onto it. */
+  landingCeiling(pelvisX: number, vx: number) {
+    let soon = 99;
+    this.list.forEach(q => {
+      if (q.mode !== 'swing') return;
+      const left = Math.max(0, (1 - q.t) * q.dur), a = this.roll(q.to, q.strike, this.slopeAt(q.to));
+      const dx = Math.abs(pelvisX + vx * left - a.x) + .01;
+      soon = Math.min(soon, a.y + Math.sqrt(Math.max(.05, (LEG * .985) ** 2 - dx * dx)) + Math.max(0, left - .07) * .55);
+    });
+    return soon;
+  }
+  /** Ground span covered by the planted soles. */
+  support(): [number, number] | null {
+    const down = this.planted, f = this.facing;
+    return down.length ? [Math.min(...down.map(q => q.x - (f > 0 ? F.heel : F.toe))), Math.max(...down.map(q => q.x + (f > 0 ? F.toe : F.heel)))] : null;
+  }
+
+  // ---------- air ----------
+  leaveGround() { this.list.forEach(q => { q.mode = 'air'; }); }
+  /** Tuck on the way up, reach down on the way down. Returns true when a foot touches the ground. */
+  fly(c: Frame, pelvis: Vec, vy: number) {
+    const rising = vy > 0;
+    let touched = false;
+    this.list.forEach((q, i) => {
+      const front = sideOf(i) * (this.list[0].ankle.x >= this.list[1].ankle.x ? 1 : -1);
+      const gx = pelvis.x + front * (.1 + c.speed * .05) + c.facing * .03, gy = pelvis.y - (rising ? (front > 0 ? .62 : .74) : .84);
+      const k = 1 - Math.exp(-c.dt * (rising ? 9 : 14));
+      q.ankle = { x: lerp(q.ankle.x + c.vx * c.dt, gx, k), y: lerp(q.ankle.y + vy * c.dt, gy, k) };
+      q.pitch = lerp(q.pitch, (rising ? -40 : -12) * RAD, k); q.slope *= 1 - k;
+      const free = q.ankle.y;
+      q.ankle = this.clear(q.ankle, q.pitch + q.slope);
+      if (!rising && q.ankle.y > free + 1e-4) touched = true;
+    });
+    return touched;
+  }
+  land() {
+    this.list.forEach((q, i) => this.plant(i, q.ankle.x, Math.min(0, q.pitch)));
+    this.phase = 0; this.moving = false;
+  }
+
+  /** Planted feet roll from heel to toe under the moving hips. */
+  settle(c: Frame, hips: Vec[]) {
+    const f = c.facing;
+    this.list.forEach((q, i) => {
+      if (q.mode !== 'plant') return;
+      const past = (hips[i].x - q.x) * f, backwards = c.vx * f < -.1;
+      let p = q.strike * (1 - smooth(q.since / .1));
+      if (!backwards && this.moving) p -= clamp((past - .16) * 2.6, 0, .95);
+      const far = (pitch: number) => { const a = this.roll(q.x, pitch, q.slope); return Math.hypot(a.x - hips[i].x, a.y - hips[i].y) > LEG * .99; };
+      // Out of reach: let the heel come up (or the toes, when the foot is far in front).
+      if (far(p)) { const s = past > -.2 ? -1 : 1; for (let k = 0; k < 30 && far(p); k++) p += s * 2 * RAD; }
+      this.strained[i] = far(p);
+      const rate = 12 * c.dt;
+      q.pitch = clamp(p, q.pitch - rate, q.pitch + rate);
+      q.ankle = this.roll(q.x, q.pitch, q.slope);
+    });
+  }
+
+  turn(f: Facing) {
+    this.facing = f;
+    this.list.forEach(q => { q.slope *= -1; if (q.mode === 'plant') q.slope = this.slopeAt(q.x); });
+  }
+  place(x: number, f: Facing) {
+    this.facing = f; this.moving = false; this.phase = 0;
+    this.list.forEach((_, i) => this.plant(i, x + f * (i ? -.12 : .1)));
+  }
+}

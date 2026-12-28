@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hit reaction bench</title>
+<meta name="claude:search" content="Interactive test bench for a physics character seen from the side, an active ragdoll made of circles, boxes and triangles in Babylon.js. Punch any body part, throw balls, or drag its handles and watch it flinch, stumble, fall and get back up while it walks, runs and jumps over stairs and hills. White background, blue figure; colliders can be shown. A ragdoll sandbox.">
+<style>
+:root{color-scheme:light;--ink:#15171c;--dim:#565b66;--line:#d9dbe0;--blue:#1f3fd6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.45 "Hanken Grotesk",system-ui,sans-serif;display:flex;flex-direction:column}
+#stage{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#state{color:var(--ink)}
+#tip{position:absolute;left:20px;top:16px;right:20px;pointer-events:none;margin:0;color:var(--dim);max-width:60ch}
+h1{font-size:32px;line-height:1.05;margin:0 0 6px;color:var(--ink);font-weight:650;letter-spacing:-.01em}
+#panel{border-top:1px solid var(--line);padding:12px 20px 14px;display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:4px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:hover{background:#eef0f4}
+button.on,button[aria-pressed=true]{background:var(--ink);color:#fff}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.s{display:grid;grid-template-columns:auto auto;justify-content:space-between;font-size:15px;width:170px}
+.s input{grid-column:1/-1;width:100%;height:28px;margin:0;accent-color:var(--blue)}
+output{font-weight:600;font-variant-numeric:tabular-nums}
+.checks{display:flex;flex-wrap:wrap;gap:0 22px}
+.c{display:flex;gap:9px;align-items:center;min-height:32px;font-size:15px}
+.c input{width:20px;height:20px;accent-color:var(--blue)}
+@media(pointer:coarse){.keys{display:none}}
+@media(max-width:700px){.keys{display:none}.row{gap:6px}h1{font-size:25px}#tip{left:16px;top:12px;font-size:14px}#panel{padding:10px 16px 12px;gap:8px 16px}.s{width:calc(50% - 8px)}.row button{padding:0 11px}}
+</style>
+</head>
+<body>
+<main id="stage">
+<canvas id="view" aria-label="Side-view character. Punch it, throw balls at it, drag it, or move it with the keyboard."></canvas>
+<div id="tip"><h1>Hit reaction bench</h1><span id="how">Click a body part to punch it, or press on it and pull to choose the direction.</span><br><span class="keys">Move with A and D, Shift to run, S to crouch, Space to jump.<br></span><span id="state" role="status"></span></div>
+</main>
+<div id="panel">
+<div class="row">
+<button id="t-punch" aria-pressed="true">Punch</button><button id="t-throw" aria-pressed="false">Throw ball</button><button id="t-drag" aria-pressed="false">Drag</button><button id="b-limp">Go limp</button>
+</div>
+<label class="s">Hit strength <output id="o-force"></output><input id="force" type="range" min="10" max="200" step="5" value="60"></label>
+<div class="row">
+<button id="b-left" aria-label="Move left">Left</button><button id="b-right" aria-label="Move right">Right</button><button id="b-run" aria-pressed="false">Run</button><button id="b-crouch" aria-pressed="false">Crouch</button><button id="b-jump">Jump</button><button id="b-reset">Reset</button>
+</div>
+<label class="s">Body weight <output id="o-heavy"></output><input id="heavy" type="range" min="0.6" max="1.8" step="0.1" value="1"></label>
+<label class="s">Walk speed <output id="o-walk"></output><input id="walk" type="range" min="0.6" max="2" step="0.05" value="1.35"></label>
+<label class="s">Time <output id="o-time"></output><input id="time" type="range" min="10" max="100" step="5" value="100"></label>
+<div class="checks">
+<label class="c"><input id="colliders" type="checkbox">Show colliders</label>
+<label class="c"><input id="random" type="checkbox">Random hits</label>
+<label class="c"><input id="keep" type="checkbox">Handles stay where dropped</label>
+<label class="c"><input id="bones" type="checkbox">Show bones and balance</label>
+</div>
+</div>
+<script type="module" src="/src/app/hit-bench/main.ts"></script>
+</body>
+</html>

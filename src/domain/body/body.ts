@@ -1,0 +1,325 @@
+/**
+ * The "brain": decides the pose the character wants. Pure simulation, no physics engine, no drawing.
+ *
+ * Each tick:
+ *   1. travel      how fast the body wants to go (commands, or being pulled by a handle)
+ *   2. feet        planted feet stay locked; the gait or loss of balance starts steps
+ *   3. planTrunk   pelvis and spine search for a pose that satisfies hands, balance and leg reach
+ *   4. moveTrunk   springs chase that pose, which gives the body weight
+ *   5. limbs       legs, arms and head are solved on top
+ */
+import { ARM, LEG, SIZE, STAND } from '../anatomy';
+import { clamp, lerp, Spring, type Facing, type Vec } from '../math';
+import type { Commands, Handle, Pose, Targets } from '../pose';
+import type { Ground } from '../terrain';
+import { Feet } from './feet';
+import type { Frame } from './frame';
+import { Limbs } from './limbs';
+import { bendSpine, centreOfMass, chestLean, shoulderOf, sideOf, spinePoints, spread, type Trunk } from './trunk';
+
+/** The pose the trunk is heading for. */
+interface Plan { trunk: Trunk; offset: Vec; baseY: number; footing: number; lean: number; crouch: number }
+
+export class Body {
+  input: Commands = { move: 0, run: false, crouch: false, jump: false };
+  targets: Targets = {};
+  /** 1 = normal. Higher is heavier: slower to start, slower to settle. */
+  heavy = 1;
+  walkSpeed = 1.35;
+  runSpeed = 3.6;
+
+  facing: Facing = 1;
+  x = 0;
+  vx = 0;
+  grounded = true;
+  /** 0 = in control, 1 = legs only just keeping up. Fades by itself. */
+  stun = 0;
+  pose!: Pose;
+
+  /** Where each requested part is heading right now: chases the request at a human speed. */
+  private reach: Targets = {};
+  private footwork: Feet;
+  private limbs = new Limbs();
+  private time = 0;
+  private height: Spring;
+  private floor: Spring;
+  private offX = new Spring();
+  private tilt = new Spring();
+  private rel = [new Spring(), new Spring(), new Spring()];
+  private twist = new Spring();
+  private gaze = new Spring();
+  private crouch = new Spring();
+  private lean = new Spring();
+  private hand = [0, 1].map(() => ({ x: new Spring(), y: new Spring() }));
+  private pull = 0;
+  private jumpT = -1;
+  private lastVx = 0;
+  private behindT = 0;
+
+  constructor(private ground: Ground, x = 0) {
+    this.x = x;
+    this.floor = new Spring(ground(x));
+    this.height = new Spring(ground(x) + STAND);
+    this.footwork = new Feet(ground, x);
+    this.hand.forEach(h => { h.x.x = x; h.y.x = this.height.x + .45 - .55; });
+    this.step(1 / 120);
+  }
+
+  get feet() { return this.footwork.list; }
+  get moving() { return this.footwork.moving; }
+
+  /** Where every draggable part is. */
+  handles(): Record<Handle, Vec> {
+    const p = this.pose;
+    return { head: p.head, chest: shoulderOf(p.spine), pelvis: p.pelvis, hand0: p.hands[0], hand1: p.hands[1], foot0: p.ankles[0], foot1: p.ankles[1] };
+  }
+
+  step(dt: number) {
+    this.time += dt;
+    this.followTargets(dt);
+    const c = this.travel(dt);
+    this.jump(c);
+    this.footwork.step(c, this.x + this.offX.x, this.reach);
+    const plan = this.planTrunk(c);
+    this.moveTrunk(c, plan);
+    this.pose = this.solveLimbs(c, plan);
+  }
+
+  // ---------- outside influence ----------
+  /** Knock the whole body: it has to run its feet back under itself. */
+  shove(dv: number, stun: number) {
+    this.vx += dv; this.lastVx += dv;
+    this.stun = Math.max(this.stun, clamp(stun, 0, 1));
+  }
+  /** Follow the physical body when it has been pushed off its pose. */
+  drift(dx: number) { this.x += dx; }
+  /** Start again from a low crouch at x, ready to stand up. */
+  place(x: number, facing: Facing, height: number) {
+    const g = this.ground(x);
+    this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
+    this.grounded = true; this.jumpT = -1; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.input = { move: 0, run: false, crouch: false, jump: false };
+    this.floor.reset(g); this.height.reset(g + height);
+    for (const q of [this.offX, this.tilt, this.lean, this.crouch, this.twist, ...this.rel]) q.reset();
+    this.footwork.place(x, facing);
+    this.hand.forEach(h => { h.x.reset(x + facing * .3); h.y.reset(g + .5); });
+  }
+  /** Face the other way. Lean angles are facing-relative, so negating them keeps the body where it is. */
+  private flip() {
+    this.facing = this.facing === 1 ? -1 : 1;
+    for (const a of [this.tilt, ...this.rel, this.gaze, this.lean]) a.negate();
+    this.footwork.turn(this.facing);
+    this.limbs.reset();
+  }
+
+  // ---------- 1. travel ----------
+  private followTargets(dt: number) {
+    const now = this.pose && this.handles(), hz = 1 / this.heavy;
+    for (const k of Object.keys({ ...this.reach, ...this.targets }) as Handle[]) {
+      const want = this.targets[k];
+      if (!want || !now) { delete this.reach[k]; continue; }
+      const at = this.reach[k] ?? { ...now[k] }, dx = want.x - at.x, dy = want.y - at.y, d = Math.hypot(dx, dy);
+      const go = Math.min(d, (1.5 + d * 9) * dt, 5 * dt) * Math.min(1, hz + .2);
+      this.reach[k] = d < 1e-4 ? { ...want } : { x: at.x + dx / d * go, y: at.y + dy / d * go };
+    }
+  }
+
+  private travel(dt: number): Frame {
+    const { input } = this, hz = 1 / this.heavy, manual = input.move !== 0;
+    if (manual) for (const k of ['foot0', 'foot1'] as const) { delete this.reach[k]; delete this.targets[k]; }
+    const top = input.crouch ? this.walkSpeed * .6 : input.run ? this.runSpeed : this.walkSpeed;
+    const want = manual ? input.move * top : this.pull;
+    const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : 1.5) * hz * (1 - .7 * this.stun);
+    this.stun = Math.max(0, this.stun - dt * 1.3);
+    this.vx += clamp(want - this.vx, -grip * dt, grip * dt);
+    if (manual && this.vx * input.move > -.05 && this.facing !== Math.sign(input.move)) this.flip();
+    this.x += this.vx * dt;
+    // Something to reach behind: turn round for it.
+    const aim = this.reach.hand0 ?? this.reach.hand1;
+    this.behindT = !manual && aim && this.grounded && (aim.x - this.x) * this.facing < -.3 ? this.behindT + dt : 0;
+    if (this.behindT > .25) { this.flip(); this.behindT = 0; }
+
+    const facing = this.facing, speed = Math.abs(this.vx);
+    const run = clamp((speed - this.walkSpeed * 1.1) / Math.max(.5, this.runSpeed - this.walkSpeed * 1.1), 0, 1);
+    const accel = (this.vx - this.lastVx) / dt;
+    this.lastVx = this.vx;
+    return {
+      dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run,
+      still: 1 - clamp(speed / .5, 0, 1),
+      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)), .6, run), duty: lerp(.61, .37, run),
+      grounded: this.grounded,
+    };
+  }
+
+  private jump(c: Frame) {
+    if (this.input.jump && this.grounded && this.jumpT < 0) this.jumpT = 0;
+    this.input.jump = false;
+    if (this.jumpT < 0) return;
+    this.jumpT += c.dt;
+    if (this.jumpT <= .13 * this.heavy) return;
+    this.jumpT = -1;
+    this.grounded = c.grounded = false;
+    this.height.v = 3.5;
+    this.footwork.leaveGround();
+  }
+
+  // ---------- 3. plan the trunk ----------
+  /** How far the shoulders must move for every hand / chest / head request to come within reach. */
+  private demand(t: Trunk): Vec {
+    const f = this.facing, pts = spinePoints(t, f), sh = shoulderOf(pts);
+    let x = 0, y = 0, w = 0;
+    const add = (ex: number, ey: number) => {
+      const m = Math.hypot(ex, ey);
+      if (m < 1e-6) return;
+      const s = Math.min(1, 1 / m) * m;
+      x += ex * s; y += ey * s; w += m;
+    };
+    [this.reach.hand0, this.reach.hand1].forEach((h, i) => {
+      if (!h) return;
+      const s = spread(sh, i, this.twist.x, .06, f), dx = h.x - s.x, dy = h.y - s.y, d = Math.hypot(dx, dy), r = ARM * .95;
+      if (d > r) add(dx * (1 - r / d), dy * (1 - r / d));
+    });
+    const { chest, head } = this.reach;
+    if (chest) add(chest.x - sh.x, chest.y - sh.y);
+    if (head) {
+      const a = chestLean(t), n = pts[3], r = SIZE.neck + SIZE.head * .8;
+      add(head.x - (n.x + f * Math.sin(a * .5) * r), head.y - (n.y + Math.cos(a * .5) * r));
+    }
+    return w ? { x: x / w, y: y / w } : { x: 0, y: 0 };
+  }
+
+  private com(t: Trunk) { return centreOfMass(t, this.facing, this.hand.map(h => ({ x: h.x.x, y: h.y.x })), this.footwork.ankles); }
+
+  private planTrunk(c: Frame): Plan {
+    const { facing: f, run: r, still, hz, dt } = c, { footwork: feet, input } = this, jumping = this.jumpT >= 0;
+    const planted = feet.planted;
+    const footing = this.floor.step(this.grounded ? feet.footing() : this.ground(this.x), 3, 1, dt);
+    const crouch = this.crouch.step(input.crouch ? 1 : jumping ? .75 : this.stun * .35, (jumping ? 4 : 2.4) * hz, .95, dt);
+    const lean = this.lean.step(
+      clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + this.stun * .15 + (this.grounded ? 0 : .12), 2.2 * hz, .8, dt);
+    const breath = Math.sin(this.time * 1.7) * .012 * (still * .7 + .3);
+    const baseY = footing + STAND - crouch * .3 - r * .05 - (feet.moving ? r * .035 * feet.beat(c.duty) : 0) + breath * .15;
+    const middle = planted.length ? planted.reduce((s, q) => s + q.x + f * .03, 0) / planted.length : this.x;
+
+    const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: lean * .45, rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath] });
+    const offset = { x: Math.sin(this.time * .55) * .008 * still, y: 0 }, grab = this.reach.pelvis;
+    let trunk = rest(), leftover: Vec = { x: 0, y: 0 };
+    for (let k = 0; k < 7; k++) {
+      // Bend first...
+      trunk = rest();
+      trunk.pelvis = { x: this.x + offset.x, y: baseY + offset.y };
+      const e = this.demand(trunk);
+      if (e.x || e.y) {
+        const s = shoulderOf(spinePoints(trunk, f));
+        bendSpine(trunk, { x: s.x + e.x * (.7 + k * .05), y: s.y + e.y * (.7 + k * .05) }, f);
+      }
+      // ...then move the pelvis by what bending could not reach.
+      leftover = this.demand(trunk);
+      let mx = leftover.x * .8, my = leftover.y * .8;
+      if (grab) { mx = grab.x - trunk.pelvis.x; my = grab.y - trunk.pelvis.y; leftover = { x: mx, y: 0 }; }
+      for (const q of feet.list) { // a foot pulled too far takes the pelvis along
+        if (q.mode !== 'held') continue;
+        const dx = q.ankle.x - trunk.pelvis.x, dy = q.ankle.y - trunk.pelvis.y, d = Math.hypot(dx, dy);
+        if (d > LEG * .96) { mx += dx * (1 - LEG * .96 / d); my += dy * (1 - LEG * .96 / d); }
+      }
+      // Balance: hips go back as the chest goes forward.
+      if (this.grounded && !grab) mx -= (this.com(trunk).x - middle) * .55 * still * (1 - clamp(Math.hypot(leftover.x, leftover.y) / .12, 0, 1));
+      offset.x = clamp(offset.x + mx, -.26, .26);
+      offset.y = clamp(offset.y + my, .4 - (baseY - footing), .07);
+      // Deep down, the hips must stay behind the feet or the knees would go into the floor.
+      if (planted.length && !feet.moving) {
+        const deep = clamp((.75 - (baseY + offset.y - footing)) / .25, 0, 1);
+        const over = (this.x + offset.x - middle) * f + .1 * deep;
+        if (deep > 0 && over > 0) offset.x -= f * over * deep;
+      }
+      if (feet.moving) offset.x *= .5;
+    }
+    // Whatever bending could not reach, walking must.
+    const pulled = Object.keys(this.reach).some(k => !k.startsWith('foot')), gap = Math.abs(leftover.x);
+    this.pull = pulled && gap > (this.pull ? .012 : .05) ? Math.sign(leftover.x) * clamp(gap * 4, .35, 1.7) : 0;
+    return { trunk, offset, baseY, footing, lean, crouch };
+  }
+
+  // ---------- 4. move the trunk ----------
+  private moveTrunk(c: Frame, plan: Plan) {
+    const { hz, dt } = c, { offset, baseY, footing } = plan, h = this.height, feet = this.footwork;
+    this.offX.step(offset.x, 3 * hz, .9, dt);
+    this.tilt.step(plan.trunk.tilt, 3.6 * hz, .8, dt);
+    this.rel.forEach((s, i) => s.step(plan.trunk.rel[i], (4.2 - i * .5) * hz, .7, dt));
+    const px = this.x + this.offX.x;
+    if (!this.grounded) {
+      h.v -= 10.5 * dt;
+      h.x += h.v * dt;
+      if (feet.fly(c, { x: px, y: h.x }, h.v)) {
+        this.grounded = c.grounded = true;
+        this.floor.x = this.ground(px);
+        feet.land();
+      }
+      return;
+    }
+    const tiptoe = offset.y > .01;
+    h.step(Math.min(baseY + offset.y, feet.ceiling(px, .985, tiptoe), feet.landingCeiling(px, this.vx)), (feet.moving ? 4.5 : 3) * hz, .85, dt);
+    const cap = feet.ceiling(px, .997, tiptoe), low = footing + .38;
+    if (h.x > cap) { h.x = Math.max(cap, h.x - 2.2 * dt); h.v = Math.min(h.v, 0); }
+    if (h.x < low) { h.x = low; h.v = Math.max(h.v, 0); }
+  }
+
+  // ---------- 5. limbs and head ----------
+  private solveLimbs(c: Frame, plan: Plan): Pose {
+    const { facing: f, dt, hz } = c, feet = this.footwork;
+    const trunk: Trunk = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, tilt: this.tilt.x, rel: this.rel.map(s => s.x) };
+    const spine = spinePoints(trunk, f), chest = chestLean(trunk), stride = feet.stride;
+    const reachTwist = (this.reach.hand0 ? .9 : 0) + (this.reach.hand1 ? -.9 : 0);
+    const twist = this.twist.step(clamp(-stride * .9 + reachTwist, -1, 1), 3.5 * hz, .8, dt);
+    const hips = [0, 1].map(i => spread(trunk.pelvis, i, stride, .035, f));
+    const shoulders = [0, 1].map(i => spread(shoulderOf(spine), i, twist, .06, f));
+
+    feet.settle(c, hips);
+    const legs = feet.list.map((q, i) => this.limbs.leg(i, hips[i], q.ankle, f, dt));
+    const arms = shoulders.map((s, i) => this.limbs.arm(i, s, this.moveHand(c, plan, i, s, trunk.pelvis.x, chest), f, dt));
+    return {
+      facing: f, pelvis: trunk.pelvis, tilt: trunk.tilt, spine, ...this.moveHead(c, spine[3], chest),
+      hips, knees: legs.map(l => l.mid), ankles: legs.map(l => l.end), soles: feet.list.map(q => q.pitch + q.slope),
+      shoulders, elbows: arms.map(a => a.mid), hands: arms.map(a => a.end),
+      com: this.com(trunk), support: feet.support(),
+    };
+  }
+
+  private moveHand(c: Frame, plan: Plan, i: number, shoulder: Vec, pelvisX: number, chest: number): Vec {
+    const { facing: f, run: r, dt, hz } = c, s = this.hand[i];
+    let goal = this.reach[i ? 'hand1' : 'hand0'], speed = 7, damp = .75;
+    if (!goal) {
+      goal = this.hangingHand(c, plan, i, shoulder, pelvisX, chest, r);
+      speed = 4.5; damp = .65;
+      // Carry the hand with the body so only the swing is springy, not the travel.
+      s.x.x += this.vx * dt; s.y.x += (this.grounded ? 0 : this.height.v) * dt;
+      s.x.v = clamp(s.x.v, -6, 6);
+    }
+    s.x.step(goal.x, speed * hz, damp, dt); s.y.step(goal.y, speed * hz, damp, dt);
+    s.y.x = Math.max(s.y.x, this.ground(s.x.x) + .04);
+    return { x: s.x.x, y: s.y.x };
+  }
+  /** A free arm swings against its own leg, and the elbow folds up when running. */
+  private hangingHand(c: Frame, plan: Plan, i: number, shoulder: Vec, pelvisX: number, chest: number, r: number): Vec {
+    const f = c.facing, leg = clamp((this.feet[i].ankle.x - pelvisX) * f / .45, -1, 1) * (1 - c.still);
+    let a = -leg * lerp(.38, .8, r) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
+    let bend = lerp(.28, 1.5, r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
+    if (!this.grounded) { a = this.height.v > 0 ? .9 : .35; bend = .9; a += sideOf(i) * .15; }
+    else if (this.jumpT >= 0) { a = -.7; bend = .5; }
+    return {
+      x: shoulder.x + f * (Math.sin(a) * SIZE.upper + Math.sin(a + bend) * SIZE.fore),
+      y: shoulder.y - Math.cos(a) * SIZE.upper - Math.cos(a + bend) * SIZE.fore,
+    };
+  }
+
+  /** The head stays level and looks at whatever is being moved. */
+  private moveHead(c: Frame, neck: Vec, chest: number) {
+    const f = c.facing, { hand0, hand1, foot0, foot1, head: held } = this.reach, look = hand0 ?? hand1 ?? foot0 ?? foot1;
+    let gaze = this.lean.x * .25;
+    if (look && !held) gaze = clamp(-Math.atan2(look.y - neck.y - .2, Math.max(.15, (look.x - neck.x) * f)) * .7, -.6, .9);
+    if (held) gaze = chest * .6;
+    const headAngle = this.gaze.step(clamp(gaze, chest - .9, chest + .7), 3.2 * c.hz, .75, c.dt);
+    const a = lerp(chest, headAngle, .5), len = SIZE.neck + SIZE.head * .8;
+    return { head: { x: neck.x + f * (Math.sin(a) * len + .02), y: neck.y + Math.cos(a) * len }, headAngle };
+  }
+}
