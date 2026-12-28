@@ -7,6 +7,7 @@ import { Keyboard } from '../../input/keyboard';
 import { ScreenPad } from '../../input/screen-pad';
 import { Puppet } from '../../physics/puppet';
 import { characterView } from '../../render/character-view';
+import { powerView } from '../../render/power-view';
 import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
 import { $, num } from '../shared/dom';
@@ -16,6 +17,7 @@ const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
 const puppet = new Puppet(course), { brain } = puppet;
 drawTerrain(shapes, course);
+const power = powerView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump') });
@@ -58,7 +60,8 @@ shapes.engine.runRenderLoop(() => {
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) puppet.step(STEP);
   // Look a little ahead when moving fast.
-  view.follow(brain.x + clamp(brain.vx * .25, -.9, .9), false, real);
+  view.follow(brain.x + clamp(brain.vx * .25, -.9, .9), false, real, brain.lift);
+  power.draw(puppet.state === 'up' ? brain.charge : 0, puppet.pose().head);
   character.draw(puppet.pose());
   screen.show(controls.held);
   report();

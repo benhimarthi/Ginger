@@ -31,27 +31,27 @@ describe('feel', () => {
     log('turn', agility, 'time', t.toFixed(2), 'slip', slip.toFixed(3), 'pop', pop.toFixed(1));
     expect(t).toBeLessThan(1.6 / agility); expect(slip).toBeLessThan(.05); expect(pop).toBeLessThan(12);
   });
-  const top = (b: Body, hold: number) => { let y = 0; b.input.jump = true; for (let t = 0; t < 2; t += DT) { b.input.shortJump = t > hold; b.step(DT); y = Math.max(y, b.pose.pelvis.y); } return y - .93; };
-  it('holding jump goes higher than a tap', () => {
-    const tap = top(new Body(flat), .05), full = top(new Body(flat), 9); log('jump tap', tap.toFixed(2), 'full', full.toFixed(2));
+  const top = (b: Body, hold: number) => { let y = 0; b.input.jump = true; for (let t = 0; t < 3; t += DT) { b.input.charge = t < hold; b.step(DT); y = Math.max(y, b.pose.pelvis.y); } return y - .93; };
+  it('a charged jump goes higher than a tap', () => {
+    const tap = top(new Body(flat), .05), full = top(new Body(flat), 1.1); log('jump tap', tap.toFixed(2), 'full', full.toFixed(2));
     expect(tap).toBeGreaterThan(.1); expect(full).toBeGreaterThan(tap + .15);
   });
-  for (const h of [.3, .75, 1.2]) it(`jump height ${h} is what you get`, () => {
-    const b = new Body(flat); b.jumpHeight = h; const got = top(b, 9); log('height', h, 'got', got.toFixed(2)); expect(Math.abs(got - h)).toBeLessThan(.05);
+  for (const h of [.6, 1.5, 2.2]) it(`a full charge of ${h} is what you get`, () => {
+    const b = new Body(flat); b.jumpHeight = h; const got = top(b, 1.1); log('height', h, 'got', got.toFixed(2)); expect(Math.abs(got - h)).toBeLessThan(.05);
   });
   it('a jump pressed just before landing still happens', () => {
     const b = new Body(flat); b.input.jump = true; for (let i = 0; i < 40; i++) b.step(DT);
     expect(b.grounded).toBe(false);
-    while (!(b as any).height || (b as any).height.v > -2.9) b.step(DT);
+    while (!(b as any).height || (b as any).height.v > -2.6) b.step(DT);
     b.input.jump = true; let landed = false, again = false;
     for (let i = 0; i < 60; i++) { b.step(DT); if (b.grounded) landed = true; else if (landed) again = true; }
     expect(again).toBe(true);
   });
   for (const agility of [1.6, 3]) for (const seed of [5, 11, 23]) it(`stays on its feet through wild stick work, agility ${agility}, seed ${seed}`, () => {
     let s = seed; const R = () => (s = s * 16807 % 2147483647) / 2147483647;
-    const p = new Puppet(course), b = p.brain; b.agility = agility; b.jumpSpeed = 4; let falls = 0;
+    const p = new Puppet(course), b = p.brain; b.agility = agility; let falls = 0;
     for (let t = 0; t < 20; t += DT) {
-      if (R() < .02) Object.assign(b.input, pace(R() * 2 - 1), { crouch: R() < .15, shortJump: R() < .5 });
+      if (R() < .02) Object.assign(b.input, pace(R() * 2 - 1), { crouch: R() < .15, charge: R() < .4 });
       if (R() < .008) b.input.jump = true;
       if (Math.abs(b.x) > 12 && b.x * b.input.move > 0) b.input.move *= -1;
       const was = p.state; p.step(DT); if (was === 'up' && p.state === 'down') falls++;

@@ -21,6 +21,6 @@ it('names the buttons as printed on the controller', () => {
 it('one press is one jump, and devices mix', () => {
   let a: Held = NOTHING; const c = new Controls([{ read: () => a }, { read: () => ({ ...NOTHING, move: -.4 }) }]);
   a = { ...NOTHING, move: 1, jump: true };
-  expect(c.read()).toMatchObject({ move: 1, jump: true, shortJump: false }); expect(c.read().jump).toBe(false);
-  a = NOTHING; expect(c.read()).toMatchObject({ move: -.4, shortJump: true });
+  expect(c.read()).toMatchObject({ move: 1, jump: true, charge: true }); expect(c.read().jump).toBe(false);
+  a = NOTHING; expect(c.read()).toMatchObject({ move: -.4, charge: false });
 });

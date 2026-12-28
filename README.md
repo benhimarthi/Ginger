@@ -16,7 +16,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Run | Stick all the way, or left trigger | Shift |
 | Sprint | Right trigger | E |
 | Crouch | B / Circle, or stick down | S or down arrow |
-| Jump (hold to go higher) | A / Cross | Space, W or up arrow |
+| Jump (hold to charge, let go to jump) | A / Cross | Space, W or up arrow |
 
 ## Layers
 

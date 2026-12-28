@@ -108,6 +108,7 @@ export class Puppet {
     const part = [a, b].find(q => typeof q.getUserData() === 'number'), other = part === a ? b : a;
     if (part && other.isStatic()) {
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
+      if (this.state === 'up' && this.brain.rolling && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -203,6 +204,7 @@ export class Puppet {
         else { delete b.targets.hand0; this.clutch = null; }
       }
       b.step(dt);
+      if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       const old = this.goals;
       this.aim(b.pose);
       if (b.facing !== this.facing) this.turnTo(b.facing);
@@ -216,6 +218,7 @@ export class Puppet {
     }
     this.floor(dt);
     this.incoming.clear();
+    this.unwind();
     this.world.step(dt, 10, 6);
     // Safety: a part torn away by a snag is put straight back on its joint.
     this.parts.forEach((q, i) => {
@@ -247,9 +250,17 @@ export class Puppet {
     this.joints.forEach(j => j?.enableLimit(this.turning <= 0));
   }
 
+  /** Angle of a joint, whatever number of full turns its two parts have made. */
+  private bend(i: number) {
+    const [lo, hi] = this.range(i), mid = (lo + hi) / 2;
+    return mid + wrap(this.parts[i].getAngle() - this.parts[PARTS[i].parent].getAngle() - mid);
+  }
+  /** Let the joints' own limits count from the same turn. */
+  private unwind() { this.joints.forEach((j, i) => { if (j) (j as any).m_referenceAngle = this.parts[i].getAngle() - this.parts[PARTS[i].parent].getAngle() - this.bend(i); }); }
+
   /** Pins and muscles pull every part towards its goal, as strongly as it can manage. */
   private drive(old: Goal[], dt: number) {
-    const rising = this.state === 'rising', goalAng: number[] = [];
+    const rising = this.state === 'rising', goalAng: number[] = [], haveAng: number[] = [];
     // The hips and shoulders slide a little as the trunk twists; move the joints with them.
     for (const i of [0, 1]) for (const [part, base] of [[LIMB(i), 0], [LIMB(i) + 3, 3]] as const) {
       const g = this.goals[part].pos, o = this.goals[base], a = rotate(g.x - o.pos.x, g.y - o.pos.y, -o.ang);
@@ -258,17 +269,15 @@ export class Puppet {
     PARTS.forEach((p, i) => {
       const b = this.parts[i], g = this.goals[i], s = this.strength[i];
       const near = (a: number, ref: number) => ref + wrap(a - ref);
-      if (i === 0) goalAng[0] = near(g.ang, b.getAngle());
+      if (i === 0) { haveAng[0] = b.getAngle(); goalAng[0] = near(g.ang, haveAng[0]); }
       else {
-        const [lo, hi] = this.range(i), mid = (lo + hi) / 2, up = this.parts[p.parent].getAngle();
+        const [lo, hi] = this.range(i), mid = (lo + hi) / 2;
         goalAng[i] = goalAng[p.parent] + near(g.ang - this.goals[p.parent].ang, mid);
-        // Same angle, but counted from the same turn as the parent.
-        const have = up + near(b.getAngle() - up, mid);
-        if (Math.abs(have - b.getAngle()) > 1) b.setTransform(b.getPosition(), have);
+        haveAng[i] = haveAng[p.parent] + this.bend(i);
         const j = this.joints[i], rel = goalAng[i] - goalAng[p.parent];
         j.setMaxMotorTorque(p.torque * s * s);
         const flow = wrap(g.ang - old[i].ang - this.goals[p.parent].ang + old[p.parent].ang); // how fast the pose itself bends
-        j.setMotorSpeed(clamp(flow / dt, -25, 25) + clamp((rel - flow - (have - up)) * 22, -25, 25));
+        j.setMotorSpeed(clamp(flow / dt, -25, 25) + clamp((rel - flow - this.bend(i)) * 22, -25, 25));
       }
       const c = b.getLocalCenter(), t = rotate(c.x, c.y, g.ang), was = rotate(c.x, c.y, old[i].ang), at = b.getWorldCenter(), v = b.getLinearVelocity();
       const cap = rising ? 2.2 : 14, k = rising ? 9 : 34;
@@ -278,7 +287,7 @@ export class Puppet {
       const grip = .85 * s ** 5;
       b.setLinearVelocity({ x: v.x + (wx - v.x) * grip, y: v.y + (wy - v.y) * grip + 10.5 * dt * Math.min(1, s * 1.2) });
       const turn = wrap(g.ang - old[i].ang);
-      const spin = clamp(turn / dt, -25, 25) + clamp((goalAng[i] - turn - b.getAngle()) * k, -25, 25);
+      const spin = clamp(turn / dt, -25, 25) + clamp((goalAng[i] - turn - haveAng[i]) * k, -25, 25);
       b.setAngularVelocity(b.getAngularVelocity() + (spin - b.getAngularVelocity()) * grip);
     });
   }
@@ -345,7 +354,7 @@ export class Puppet {
       if (!j) return;
       j.enableLimit(true);
       j.setMaxMotorTorque(PARTS[i].torque * stiff);
-      j.setMotorSpeed(clamp((curl[i] * f - (this.parts[i].getAngle() - this.parts[PARTS[i].parent].getAngle())) * 6, -8, 8));
+      j.setMotorSpeed(clamp((curl[i] * f - this.bend(i)) * 6, -8, 8));
     });
   }
   private lie(dt: number) {

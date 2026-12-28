@@ -34,7 +34,7 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 <body>
 <main id="stage">
 <canvas id="view" aria-label="Side-view character on a course with stairs and hills"></canvas>
-<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><br>Push the stick a little to walk, all the way to run, and hold Sprint to go flat out. Hold jump to go higher.<br><b id="speed">0.0</b> m/s</div>
+<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><br>Push the stick a little to walk, all the way to run, and hold Sprint to go flat out. Hold jump to charge it, let go to leap.<br><b id="speed">0.0</b> m/s</div>
 </main>
 <div id="deck">
 <div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div>
@@ -43,7 +43,7 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 <label>Run speed <output id="o-runspeed"></output><input id="runspeed" type="range" min="2.5" max="5" step="0.1" value="3.6"></label>
 <label>Sprint speed <output id="o-sprintspeed"></output><input id="sprintspeed" type="range" min="4.5" max="8" step="0.1" value="6"></label>
 <label>Video style <output id="o-style"></output><input id="style" type="range" min="0" max="100" step="5" value="100"></label>
-<label>Jump height <output id="o-jumpheight"></output><input id="jumpheight" type="range" min="30" max="120" step="5" value="75"></label>
+<label>Highest jump <output id="o-jumpheight"></output><input id="jumpheight" type="range" min="50" max="250" step="10" value="150"></label>
 <label>Body weight <output id="o-weight"></output><input id="weight" type="range" min="0.6" max="1.8" step="0.1" value="1"></label>
 <button id="defaults">Reset sliders</button>
 </div>

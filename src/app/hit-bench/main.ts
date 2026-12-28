@@ -98,7 +98,7 @@ shapes.engine.runRenderLoop(() => {
   pose = puppet.pose();
 
   const { brain } = puppet, drag = tools.dragging;
-  view.follow(brain.x, !!drag, real);
+  view.follow(brain.x, !!drag, real, brain.lift);
   character.draw(pose);
   character.fade(panel.colliders ? .55 : 1);
   skeleton.draw(pose, panel.bones);

@@ -14,6 +14,6 @@ export class Controls {
       run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, jump: a.jump || b.jump,
     }), NOTHING);
     const { move, run, sprint, crouch, jump } = this.held;
-    return { move, run, sprint, crouch, jump: jump && !was, shortJump: !jump };
+    return { move, run, sprint, crouch, jump: jump && !was, charge: jump };
   }
 }

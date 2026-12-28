@@ -277,6 +277,8 @@ export class Feet {
     });
     return touched;
   }
+  /** The feet go wherever the rolling body takes them. */
+  carry(ankles: Vec[], soles: number[]) { this.moving = false; this.list.forEach((q, i) => Object.assign(q, { mode: 'air', push: false, ankle: { ...ankles[i] }, x: ankles[i].x, pitch: wrap(soles[i]), slope: 0 })); }
   /** Come down on both feet, or on the leading one and straight into the next stride. */
   land(c: Frame, lead: number) {
     if (lead < 0) {
