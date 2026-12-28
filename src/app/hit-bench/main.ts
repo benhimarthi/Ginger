@@ -22,7 +22,9 @@ import { ViewWindow } from '../shared/view-window';
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view');
 const shapes = new Shapes(canvas);
-let puppet = new Puppet(course), pose = puppet.pose();
+/** Halfway skilled, like the movement bench starts. */
+const fresh = () => { const p = new Puppet(course); p.brain.control = .5; return p; };
+let puppet = fresh(), pose = puppet.pose();
 
 // ---------- drawing ----------
 drawTerrain(shapes, course);
@@ -44,7 +46,7 @@ panel.onChange = () => {
   const b = puppet.brain;
   b.heavy = panel.weight; b.walkSpeed = panel.walkSpeed; b.runSpeed = Math.max(3.6, panel.walkSpeed + 1.8);
 };
-panel.onReset = () => { tools.cancel(); puppet = new Puppet(course); };
+panel.onReset = () => { tools.cancel(); puppet = fresh(); };
 panel.onLimp = () => puppet.drop();
 panel.onRelease = () => { puppet.brain.targets = {}; };
 panel.changed();

@@ -57,7 +57,7 @@ const HARD = 4.4, ROLLING = 2;
  * less than that, after a leap over a gap, goes into the legs and a hand on the ground.
  */
 const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
-/** Jump control it takes to leave a rope with a backflip, and how much landing it takes on its feet after one, with none and with full control. */
+/** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** Flying into something upright faster than this is a crash: no pose can catch it. */
 const CRASH = 2.4;
@@ -231,6 +231,8 @@ export class Body {
   get flipping() { return this.turn_ !== null; }
   /** In a handspring, or about to go into one. */
   get recovering() { return this.carried > 0 || this.turn_ instanceof Handspring; }
+  /** Enough control for flips. */
+  private get skilled() { return this.control >= SKILLED - 1e-6; }
   /** Holding on to a rope. */
   get hanging() { return this.swing !== null; }
   get rolling() { return this.roll !== null; }
@@ -466,7 +468,7 @@ export class Body {
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
     this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
     if (!off) return;
-    const flip = spring && this.control >= SKILLED - 1e-6 ? Dismount.off(p, on.v, on.turning, GRAVITY, this.ground) : null;
+    const flip = spring && this.skilled ? Dismount.off(p, on.v, on.turning, GRAVITY, this.ground) : null;
     if (flip) { this.rollAsk = 0; this.letGoOfRope(); this.crouch.reset(); this.grounded = true; this.turn_ = flip; return; }
     this.rollAsk = 0; this.letGoOfRope(); this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0;
     if (spring) { this.vx *= 1.08; this.height.v += 1.9; }
@@ -542,9 +544,9 @@ export class Body {
     if (!o || edgeAhead(this.ground, this.x, way, o.d) < o.d || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH)) { this.climbAsk = false; return; }
     const lead = this.footwork.foremost, from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x };
     const long = o.width >= WIDEST;
-    if (running && (long || !this.climbAsk) && o.top - o.floor <= VAULT_MAX && o.width < LONGEST_VAULT) {
+    if (running && (long || !this.skilled || !this.climbAsk) && o.top - o.floor <= VAULT_MAX && o.width < LONGEST_VAULT) {
       const close = o.d - ROOM < speed * VAULT_TIME;
-      if (long && !close) { input.jump = false; this.climbAsk = true; return; } // too long to flip over: run up to it and vault
+      if ((long || !this.skilled) && !close) { input.jump = false; this.climbAsk = true; return; } // too long to flip over, or not able to: run up to it and vault
       if (this.landing(o.edge, way, close ? vaultLanding(o, speed) : flipLanding(o, speed), o.floor)) {
         input.jump = false;
         if (close) this.start(vault(o, way, lead, from, speed));
@@ -562,10 +564,11 @@ export class Body {
     }
     if (o.d < ROOM + .1 && speed < .5) this.start(climb(o, way, lead, from, this.heavy));
   }
-  /** The flip button: a backflip backwards when standing or walking; at a run backwards but flying on, at a sprint forwards. At a wall it is the same as jump. */
+  /** The flip button: a backflip backwards when standing or walking; at a run backwards but flying on, at a sprint forwards. At a wall, or without the skill for it, it is the same as jump. */
   private somersault() {
     const { facing: way } = this, speed = Math.abs(this.vx), running = speed > (this.walkSpeed + this.runSpeed) / 2, lead = this.footwork.foremost;
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.input.crouch || this.stun > .2 || Object.keys(this.reach).length) return;
+    if (!this.skilled) { this.flipAsk = 0; this.input.jump = true; return; }
     if (running) {
       const o = openFlip(this.ground, this.x, way, speed);
       if (obstacleAhead(this.ground, this.x, way, Math.min(5, speed * FLIP_TIME + ROOM))) this.input.jump = true;

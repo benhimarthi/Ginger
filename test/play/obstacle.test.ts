@@ -7,7 +7,7 @@ const DT = 1 / 120;
 const block = (height: number, width = 1) => (x: number) => (x > 0 && x < width ? height : 0);
 /** Jump is tapped `away` metres before the block. */
 function at(input: object, away: number, { height = 1.1, width = 1, way = 1, hold = .05, seconds = 4, each = (_: Puppet) => {} } = {}) {
-  const g = block(height, width), ground = (x: number) => g(way > 0 ? x : -x), p = new Puppet(ground, -8 * way), b = p.brain; b.agility = 1.6; Object.assign(b.input, { move: way, ...input });
+  const g = block(height, width), ground = (x: number) => g(way > 0 ? x : -x), p = new Puppet(ground, -8 * way), b = p.brain; b.agility = 1.6; b.control = .5; Object.assign(b.input, { move: way, ...input });
   const did = new Set<string>(), states = new Set<string>(); let since = -1, turned = 0, tilt = 0, gap = 0, cut = 0, hands = 9, slowest = 99, top = 0;
   for (let t = 0; since < seconds && t < 14; t += DT) {
     if (since < 0 && b.x * way > -away) { since = 0; b.input.jump = true; } if (since >= 0) { since += DT; b.input.charge = since < hold; }
@@ -120,7 +120,7 @@ describe('jump at an obstacle', () => {
     it('pulling back while hanging lets go and stands below', () => { let n = 0; const r = at({}, .9, { height: 1.9, width: 30, seconds: 4, each: p => { if (p.brain.climbing && ++n > 40) p.brain.input.move = -1; } }); expect(r.states).toEqual(['up']); expect(r.x).toBeLessThan(-1); });
     it('a hit while hanging makes it fall', () => { let n = 0; const r = at({ run: 1 }, 2, { height: 2.8, width: 30, seconds: 6, each: p => { if (p.brain.climbing && ++n === 90) p.punch(3, { x: -220, y: 0 }, p.centre(3)); } }); expect(r.states).toContain('down'); expect(r.p.state).toBe('up'); });
     it('the whole course to the far wall with the button', { timeout: 30000 }, () => {
-      const p = new Puppet(course, -14), b = p.brain; b.agility = 1.6;
+      const p = new Puppet(course, -14), b = p.brain; b.agility = 1.6; b.control = .5;
       for (let k = 0; k < 50 / DT; k++) { Object.assign(b.input, { move: -1, run: 1 }); /* the stick is held all along */ if (k % 25 === 0 && [-20, -28, -38, -52].some(face => b.x > face && b.x - face < 2.4)) b.input.jump = true; p.step(DT); }
       expect(b.x).toBeLessThan(-71); expect(p.state).toBe('up');
     });
@@ -132,7 +132,7 @@ describe('jump at an obstacle', () => {
     const r = at({ run: 1 }, 2.6, { seconds: 5, each: p => { if (p.brain.flipping && !p.last.impulse) p.punch(3, { x: -220, y: 0 }, p.centre(3)); } }); expect(r.states).toContain('down'); expect(r.p.state).toBe('up');
   });
   it('on the course: back and forth with the button, never stuck or fallen', { timeout: 30000 }, () => {
-    let s = 5; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, -14), b = p.brain; b.agility = 1.6; b.input.move = -1; let over = 0, side = 1;
+    let s = 5; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, -14), b = p.brain; b.agility = 1.6; b.control = .5; b.input.move = -1; let over = 0, side = 1;
     for (let k = 0; k < 60 / DT; k++) {
       if (b.x < -25) b.input.move = 1; if (b.x > -15) b.input.move = -1; if (k % 200 === 0) Object.assign(b.input, { run: +(R() < .7), sprint: +(R() < .3) });
       const d = Math.abs(b.x + 20.5) - .5; if (d < 3 && R() < .03) b.input.jump = true; p.step(DT);

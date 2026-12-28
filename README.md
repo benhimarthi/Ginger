@@ -19,7 +19,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Jump (hold to charge, let go to jump) | A / Cross | Space, W or up arrow |
 | Leap to the next platform: jump while running at a gap. The landing takes up the speed it came with: a hop runs on, more puts a hand down, a lot takes a roll. Just short, it grabs the edge and pulls itself up | A / Cross | Space, W or up arrow |
 | Rope: jump at it to hang on. Left and right swing it, from a standstill too. Jump lets go, with a backflip from 40% movement mastery, crouch drops | A / Cross, left stick | Space, A and D |
-| Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip | Y / Triangle | F |
+| Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip. All flips take 40% movement mastery: below that this is a jump, and obstacles are vaulted | Y / Triangle | F |
 
 ## Layers
 
