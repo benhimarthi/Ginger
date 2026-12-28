@@ -22,5 +22,7 @@ export interface Frame {
   still: number;
   /** Seconds per full stride, and the part of it a foot spends on the ground. */
   cycle: number; duty: number;
+  /** Slope being climbed, as rise over run. Negative going down, 0 when standing still. */
+  climb: number;
   grounded: boolean;
 }

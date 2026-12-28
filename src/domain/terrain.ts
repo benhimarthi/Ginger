@@ -3,13 +3,14 @@ import type { Vec } from './math';
 /** Ground height at x. */
 export type Ground = (x: number) => number;
 
-/** Test course: flat in the middle, stairs and a platform to the right, hills to the left. */
+/** Test course: flat in the middle; stairs, a ramp and one long hill to the right; small hills to the left. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {
     if (x < 4.8) return .14 * Math.min(4, Math.floor((x - 3) / .45) + 1);
     if (x < 6) return .56;
     return .56 * (1 - (x - 6) / 3);
   }
+  if (x > 11 && x < 20) return .5 * (1 - Math.cos((x - 11) * Math.PI * 2 / 9));
   if (x < -3 && x > -11) return .16 * (1 - Math.cos((x + 3) * Math.PI * 2 / 2.667));
   return 0;
 };

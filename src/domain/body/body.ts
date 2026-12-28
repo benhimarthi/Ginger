@@ -33,6 +33,11 @@ const STRAIGHT = .993;
 const RUN_LEAN = .15;
 /** Pull of gravity in a jump, m/s². The second one is for a jump button let go early. */
 const GRAVITY = 10.5, CUT = 20;
+/** Share of the ground's angle the body leans into a climb, and back on the way down: more when running, to hold back the extra speed. */
+const LEAN_UP = .75, LEAN_DOWN = .6, LEAN_DOWN_RUN = 1.2;
+/** Speed lost per unit of slope: climbing is hard work, going down only needs some care. */
+const TOIL = 1, CARE = .35;
+
 /** Running faster than this, a jump becomes a leap from one foot. */
 const LEAP = 1.9;
 
@@ -77,6 +82,7 @@ export class Body {
   private crouch = new Spring();
   private lean = new Spring();
   private grade = new Spring();
+  private climb = new Spring();
   private hand = [0, 1].map(() => ({ x: new Spring(), y: new Spring() }));
   private pull = 0;
   private jumpT = -1;
@@ -135,14 +141,14 @@ export class Body {
     this.grounded = true; this.jumpT = -1; this.jumpAsk = this.absorb = 0; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
-    for (const q of [this.offX, this.tilt, this.lean, this.crouch, this.twist, ...this.rel]) q.reset();
+    for (const q of [this.offX, this.tilt, this.lean, this.climb, this.crouch, this.twist, ...this.rel]) q.reset();
     this.footwork.place(x, facing);
     this.hand.forEach(h => { h.x.reset(x + facing * .3); h.y.reset(g + .5); });
   }
   /** Face the other way. Lean angles are facing-relative, so negating them keeps the body where it is. */
   private flip() {
     this.facing = this.facing === 1 ? -1 : 1;
-    for (const a of [this.tilt, ...this.rel, this.gaze, this.lean]) a.negate();
+    for (const a of [this.tilt, ...this.rel, this.gaze, this.lean, this.climb]) a.negate();
     this.footwork.face(this.facing);
     this.limbs.reset();
   }
@@ -164,7 +170,11 @@ export class Body {
     if (manual) for (const k of ['foot0', 'foot1'] as const) { delete this.reach[k]; delete this.targets[k]; }
     const way = Math.sign(input.move), stroll = Math.abs(input.move) * this.walkSpeed;
     const pace = input.crouch ? stroll * .6 : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
-    const want = manual ? way * pace : this.pull;
+    // Slope under the body and a little ahead, along the way it faces. Faster means looking further.
+    const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = (this.ground(eye + this.facing * .45) - this.ground(eye - this.facing * .45)) / .9;
+    const climb = this.climb.step(this.grounded ? clamp(rise, -.45, .45) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);
+    const ease = 1 - (climb > 0 ? TOIL * climb : -CARE * climb);
+    const want = manual ? way * pace * ease : this.pull;
     const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
     this.vx += clamp(want - this.vx, -grip * dt, grip * dt);
@@ -175,9 +185,9 @@ export class Body {
     this.behindT = !manual && aim && this.grounded && (aim.x - this.x) * this.facing < -.3 ? this.behindT + dt : 0;
     if (this.behindT > .25) { this.flip(); this.behindT = 0; }
 
-    const facing = this.facing, speed = Math.abs(this.vx);
-    const run = clamp((speed - this.walkSpeed * 1.1) / Math.max(.5, this.runSpeed - this.walkSpeed * 1.1), 0, 1);
-    const sprint = clamp((speed - this.runSpeed * 1.03) / Math.max(.5, this.sprintSpeed - this.runSpeed * 1.03), 0, 1);
+    const facing = this.facing, speed = Math.abs(this.vx), drive = speed / ease; // the same effort, whatever speed it gives
+    const run = clamp((drive - this.walkSpeed * 1.1) / Math.max(.5, this.runSpeed - this.walkSpeed * 1.1), 0, 1);
+    const sprint = clamp((drive - this.runSpeed * 1.03) / Math.max(.5, this.sprintSpeed - this.runSpeed * 1.03), 0, 1);
     const accel = (this.vx - this.lastVx) / dt, steep = Math.abs(this.ground(this.x + .4) - this.ground(this.x - .4)) / .8;
     const grade = this.grade.step(clamp(steep, 0, .3), 2, 1, dt);
     this.lastVx = this.vx;
@@ -189,7 +199,7 @@ export class Body {
       still: 1 - clamp(speed / .5, 0, 1),
       // Shorter, quicker steps on slopes and stairs, as people take.
       cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), lerp(.62, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(.34, SPRINT.duty, sprint) - .3 * grade, jog),
-      grounded: this.grounded,
+      climb, grounded: this.grounded,
     };
   }
 
@@ -251,7 +261,9 @@ export class Body {
     const middle = planted.length ? planted.reduce((s, q) => s + q.x + f * .03, 0) / planted.length : this.x;
 
     const styled = SPRINT.lean.map((a, i) => (a - (i ? SPRINT.lean[i - 1] : 0)) * RAD), mixed = (own: number, i: number) => lerp(own, styled[i], c.bow);
-    const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: mixed(lean * .45, 0), rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath].map((a, i) => mixed(a, i + 1)) });
+    // Lean into the hill or back from it. A sprinter is already far forward, so climbing adds less.
+    const hill = Math.atan(c.climb) * (c.climb > 0 ? LEAN_UP * (1 - .5 * c.bow) : lerp(LEAN_DOWN, LEAN_DOWN_RUN, r));
+    const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: mixed(lean * .45, 0) + hill * .55, rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath].map((a, i) => mixed(a, i + 1) + hill * .15) });
     const offset = { x: Math.sin(this.time * .55) * .008 * still, y: 0 }, grab = this.reach.pelvis;
     let trunk = rest(), leftover: Vec = { x: 0, y: 0 };
     for (let k = 0; k < 7; k++) {
@@ -372,8 +384,9 @@ export class Body {
   /** A free arm swings against its own leg, and the elbow folds up when running. */
   private hangingHand(c: Frame, plan: Plan, i: number, shoulder: Vec, pelvisX: number, chest: number, r: number): Vec {
     const f = c.facing, leg = clamp((this.feet[i].ankle.x - pelvisX) * f / .45, -1, 1) * (1 - c.still);
-    let a = -leg * lerp(.38, .8, r) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
-    let bend = lerp(.28, 1.5, r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
+    const toil = Math.max(0, c.climb); // climbing, the arms pump harder
+    let a = -leg * lerp(.38, .8, r) * (1 + 1.6 * toil) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
+    let bend = lerp(.28, 1.5, r) + toil * 1.6 * (1 - r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
     if (c.style) {
       const p = stridePhase(SPRINT, this.footwork.turn(i), c.duty);
       // The arms swing from the chest, so standing taller brings the whole swing forward.

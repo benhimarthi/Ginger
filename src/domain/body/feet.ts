@@ -146,7 +146,7 @@ export class Feet {
     let peak = Math.max(q.from.y, end.y);
     for (let k = 1; k < 8; k++) peak = Math.max(peak, this.ground(lerp(q.from.x, end.x, k / 8)) + F.height);
     const hop = Math.min(1, Math.abs(end.x - q.from.x) / .2 + .3);
-    const bump = lerp(.035, .2, r) * hop + (peak - Math.max(q.from.y, end.y));
+    const bump = (lerp(.035, .2, r) + .22 * Math.max(0, c.climb)) * hop + (peak - Math.max(q.from.y, end.y));
     const climb = dy > 0 ? smooth(t * 1.7) : smooth((t - .4) / .6);
     q.ankle = {
       x: lerp(q.from.x, end.x, smooth(t) * .75 + t * .25),
