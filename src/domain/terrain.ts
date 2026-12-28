@@ -4,7 +4,7 @@ import type { Vec } from './math';
 export type Ground = (x: number) => number;
 
 /** The mountain, corner by corner: foot, steep part, a face too steep to stand on, summit, long slide, run-out. Then a 53 degree slope, close to the limit, below a 70 degree wall nobody gets up. */
-const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 96, y: 6.5 }];
+const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 156, y: 6.5 }];
 /** Metres either side of a corner over which it is rounded. */
 const ROUND = .7;
 function mountain(x: number): number {
@@ -18,6 +18,8 @@ function mountain(x: number): number {
   return y;
 }
 
+/** Behind the far wall: rooftops, each a little lower than the last, with gaps of 2.6, 3.2 and 4.8 m down to the street. */
+export const ROOFS = [{ from: -78, to: -92, y: 2.9 }, { from: -94.6, to: -106, y: 2.3 }, { from: -109.2, to: -122, y: 2 }, { from: -126.8, to: -141, y: 1.5 }];
 /** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, a long box, and a wall. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {
@@ -30,7 +32,7 @@ export const course: Ground = x => {
   if (x > -29.5 && x < -28) return 1.9;
   if (x > -39.5 && x < -38) return 2.8;
   if (x > -54.6 && x < -52) return .9;
-  if (x < -76) return 6.5;
+  if (x < -76) return x > ROOFS[0].from ? 6.5 : ROOFS.find(r => x <= r.from && x >= r.to)?.y ?? 0;
   if (x < -3 && x > -11) return .16 * (1 - Math.cos((x + 3) * Math.PI * 2 / 2.667));
   return 0;
 };
@@ -78,7 +80,7 @@ export function wayOut(ground: Ground, p: Vec): Vec {
 }
 
 /** The course runs from -EDGE to EDGE. */
-export const EDGE = 80;
+export const EDGE = 140;
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */
 export function outline(ground: Ground): Vec[] {
   const pts: Vec[] = [];

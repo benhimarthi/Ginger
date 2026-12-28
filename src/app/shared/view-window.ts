@@ -17,6 +17,8 @@ export class ViewWindow {
     this.shapes.engine.resize();
     this.h = Math.max(3.2, 2.6 * h / w); this.w = this.h * w / h;
   }
+  /** Go there at once. */
+  show(x: number) { this.x = x; this.y = this.ground(x) + this.height / 2 - .45; }
   private get width() { return this.w * this.zoom; }
   private get height() { return this.h * this.zoom; }
   /** While something is dragged the view waits, so it does not run away from the pointer. */

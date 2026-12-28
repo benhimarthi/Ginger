@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Movement bench</title>
-<meta name="claude:search" content="Playable side-view movement test for a physics character made of circles, boxes and triangles. Walk, run, sprint, crouch and jump with a game controller, the keyboard or the stick and buttons on screen, over stairs and hills. Sliders tune how the movement feels. White background, blue figure; a platformer movement prototype.">
+<meta name="claude:search" content="Playable side-view movement test for a physics character made of circles, boxes and triangles. Walk, run, sprint, crouch and jump with a game controller, the keyboard or the stick and buttons on screen, over stairs, hills and rooftops. Sliders tune how the movement feels. White background, blue figure; a platformer movement prototype.">
 <style>
 :root{color-scheme:light;--ink:#15171c;--dim:#565b66;--line:#d9dbe0;--blue:#1f3fd6}
 *{box-sizing:border-box;min-width:0}
@@ -35,7 +35,7 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 <body>
 <main id="stage">
 <canvas id="view" aria-label="Side-view character on a course with stairs and hills"></canvas>
-<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><br>Hold jump to charge it. Crouch while running to roll. Jump at a wall to climb, vault or flip over it. Flip works anywhere.<br>Tap the scene or press Grenade: with enough mastery it handsprings away from the blast and is hurt less.<br><b id="speed">0.0</b> m/s<br><span id="hurt" role="status"></span></div>
+<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><br>Hold jump to charge it. Crouch while running to roll. Jump at a wall to climb, vault or flip over it. Flip works anywhere. Jump while running at a gap to leap across.<br>Tap the scene or press Grenade: with enough mastery it handsprings away from the blast and is hurt less.<br><b id="speed">0.0</b> m/s<br><span id="hurt" role="status"></span></div>
 </main>
 <div id="deck">
 <div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div>
@@ -48,7 +48,7 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 <label>Movement mastery <output id="o-control"></output><input id="control" type="range" min="0" max="100" step="5" value="50"></label>
 <label>Blast size <output id="o-blast"></output><input id="blast" type="range" min="50" max="200" step="10" value="100"></label>
 <label>Body weight <output id="o-weight"></output><input id="weight" type="range" min="0.6" max="1.8" step="0.1" value="1"></label>
-<button id="defaults">Reset sliders</button>
+<button id="defaults">Reset sliders</button><button id="place">Go to the rooftops</button>
 </div>
 <div id="pads">
 <button id="run">Run<small id="k-run">Shift</small></button><button id="sprint">Sprint<small id="k-sprint">E</small></button><button id="crouch">Crouch<small id="k-crouch">S</small></button><button id="jump">Jump<small id="k-jump">Space</small></button><button id="flip">Flip<small id="k-flip">F</small></button><button id="grenade">Grenade<small>G</small></button>

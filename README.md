@@ -17,6 +17,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Sprint | Right trigger | E |
 | Crouch | B / Circle, or stick down | S or down arrow |
 | Jump (hold to charge, let go to jump) | A / Cross | Space, W or up arrow |
+| Leap to the next platform: jump while running at a gap | A / Cross | Space, W or up arrow |
 | Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip | Y / Triangle | F |
 
 ## Layers

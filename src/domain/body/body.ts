@@ -16,6 +16,7 @@ import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
 import { WALK } from '../style/walk';
 import { EDGE, edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground } from '../terrain';
+import { arc, gapAhead, mark, strideTo, type Gap } from './leap';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
 import type { Frame } from './frame';
@@ -82,6 +83,8 @@ const LOW = .74;
 
 /** Running faster than this, a jump becomes a leap from one foot. */
 const LEAP = 1.9;
+/** Seconds before an edge at which jump means leaping over to the next platform, and the highest such a leap goes as a share of the highest jump. */
+const GAP_TIME = .75, GAP_RISE = .67;
 
 /** Force of a blast that one handspring uses up. */
 const SPEND = .22;
@@ -166,6 +169,10 @@ export class Body {
   private rising = -1;
   /** What is left of a landing hard enough to put a hand down, 0 to 1. */
   private slam = 0;
+  /** The gap it is running up to, to leap over. */
+  private gap: Gap | null = null;
+  /** Just landed from such a leap: the arms stay out for balance, fading. */
+  private spread = 0;
   private flight: Flight = { since: 0, left: 1, lead: -1 };
   /** What is left of a landing to absorb, 0 to 1. */
   private absorb = 0;
@@ -269,7 +276,7 @@ export class Body {
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.gap = this.footwork.mark = null; this.spread = this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.twist, ...this.rel]) q.reset();
@@ -309,7 +316,7 @@ export class Body {
     const hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
     const want = manual ? way * lerp(pace, brisk, hike) * ease : this.pull;
     // In the air there is little to push against, and nothing at all that slows down a body flying the way it wants to go.
-    const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : want * this.vx > 0 && Math.abs(want) < Math.abs(this.vx) ? .2 : 1.5) * this.agility * hz * (1 - .7 * this.stun);
+    const grip = !this.grounded && this.flight.over ? 0 : (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : want * this.vx > 0 && Math.abs(want) < Math.abs(this.vx) ? .2 : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
     this.slip(slope);
     if (this.sliding) this.slideOn(slope, dt);
@@ -335,7 +342,7 @@ export class Body {
     const jog = 1 - (1 - run) ** 3;
     // Walking follows its style only where the ground is level enough for it; stairs and hills need the feet elsewhere.
     const stroller = (1 - run) * clamp((speed - .3) / .7, 0, 1) * (1 - clamp(grade / .15, 0, 1)) * (1 - clamp(this.crouch.x, 0, 1)) * hold;
-    return {
+    const frame: Frame = {
       dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run, sprint,
       mix: [[WALK, stroller], [RUN, run * (1 - sprint)], [SPRINT, sprint]],
       style: this.style * Math.min(1, stroller + lerp(run, 1, sprint)) * (1 - .8 * scramble) * (1 - clamp(this.absorb, 0, 1)) /* low hips leave no room to swing the legs wide */, bow: this.style * (1 - scramble) * lerp(run * RUN_LEAN, 1, sprint) * (this.grounded ? 1 : .55),
@@ -344,6 +351,8 @@ export class Body {
       cycle: lerp(lerp(1.2, lerp(.98, WALK.cycle, this.style), clamp(speed / 1.45, 0, 1)) * (1 - 1.2 * grade), lerp(RUN.cycle, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(lerp(.34, RUN.duty, this.style), SPRINT.duty, sprint) - .3 * grade + .28 * scramble, jog),
       climb, slide: skid, scramble, grounded: this.grounded,
     };
+    if (this.gap && this.grounded) frame.cycle *= strideTo(this.gap, facing, this.x, speed, this.footwork.nextLanding() ?? 0, frame.cycle, frame.duty);
+    return frame;
   }
 
   /** Nobody runs up a wall: slow down in time to reach the point where it gets too steep with no speed left. */
@@ -433,7 +442,7 @@ export class Body {
     if (!this.grounded || this.sliding || this.jumpT >= 0 || input.crouch || input.move * way <= 0 || this.stun > .2 || Object.keys(this.reach).length) { this.climbAsk = false; return; }
     if (!input.jump && !this.climbAsk) return;
     const o = obstacleAhead(this.ground, this.x, way, running ? Math.min(5, speed * FLIP_TIME + ROOM) : 1.3);
-    if (!o || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH)) { this.climbAsk = false; return; }
+    if (!o || edgeAhead(this.ground, this.x, way, o.d) < o.d || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH)) { this.climbAsk = false; return; }
     const lead = this.footwork.foremost, from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x };
     const long = o.width >= WIDEST;
     if (running && (long || !this.climbAsk) && o.top - o.floor <= VAULT_MAX && o.width < LONGEST_VAULT) {
@@ -537,11 +546,30 @@ export class Body {
   }
 
   /** The button loads the legs while it is held; letting go releases them. */
+  /** Asked to jump close to a gap: run on to the edge and leap from the last foot that fits. True while busy with it. */
+  private runUp(c: Frame) {
+    const { facing: f, footwork: feet, input } = this;
+    if (!this.gap && (this.jumpAsk > 0 || this.jumpT >= 0) && this.grounded && c.speed > LEAP && c.dir === f && !input.crouch) {
+      this.gap = gapAhead(this.ground, this.x, f, c.speed * GAP_TIME + .4);
+      if (this.gap) { this.jumpAsk = this.letGo = this.absorb = 0; this.jumpT = -1; }
+    }
+    const { gap } = this; feet.mark = gap && mark(gap, f); if (!gap) return false;
+    if (!this.grounded || c.speed < LEAP || input.move * f < 0) { this.gap = feet.mark = null; return false; }
+    const push = feet.pusher(this.x), left = push < 0 ? 9 : (mark(gap, f) - feet.at(push)) * f;
+    if (left > c.speed * c.cycle * .2 && (gap.edge - this.x) * f > .1) return true;
+    const { vx, vy, time } = arc(this.ground, gap, f, this.x, this.height.x, c.speed, GRAVITY, this.jumpHeight * GAP_RISE);
+    this.gap = feet.mark = null; this.grounded = c.grounded = false; this.vx = this.lastVx = f * vx; this.height.v = vy;
+    this.flight = { since: 0, left: time, lead: push < 0 ? feet.foremost : 1 - push, over: time };
+    feet.leaveGround();
+    return true;
+  }
   private jump(c: Frame) {
     const { input } = this;
     if (input.jump) this.jumpAsk = .15;
     else if (!input.charge) this.jumpAsk -= c.dt; // pressed in the air and still held: starts charging on landing
     input.jump = false;
+    this.spread = Math.max(0, this.spread - c.dt * 3.2);
+    if (this.runUp(c)) return;
     this.absorb = Math.max(0, this.absorb - c.dt * (this.slam ? 1.7 : 2.8)); this.slam = Math.max(0, this.slam - c.dt * 1.15);
     if (this.jumpAsk > 0 && this.grounded && this.jumpT < 0) { this.jumpT = this.letGo = this.jumpAsk = 0; }
     if (this.jumpT < 0 || !this.grounded) return;
@@ -570,6 +598,10 @@ export class Body {
     if (slope * this.vx > 0 && Math.abs(slope) > .5) { const left = (this.vx + slope * this.height.v) / (1 + slope * slope); this.vx = left * this.vx > 0 ? left : 0; }
     this.grounded = c.grounded = true;
     this.floor.x = this.ground(x);
+    if (this.flight.over && hit < HARD + 2.4) { // the leap it planned: low on both feet, and on into the next step
+      this.vx *= .92; this.absorb = 1.15; this.crouch.x = Math.max(this.crouch.x, .5); this.spread = 1.3; this.footwork.land(c, this.footwork.foremost);
+      return;
+    }
     if (hit > HARD && c.speed > ROLLING && this.roomToRoll()) {
       this.dive(lead < 0 ? this.footwork.foremost : lead, 2.5);
       return;
@@ -728,7 +760,8 @@ export class Body {
       h.v -= GRAVITY * dt;
       h.x += h.v * dt;
       const fl = this.flight, ahead = fallTime(h.v, h.x - this.ground(px) - STAND * .93, GRAVITY);
-      fl.since += dt; fl.left = fallTime(h.v, h.x - this.ground(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
+      fl.since += dt; if (fl.over && fl.since > fl.over * 1.2) fl.over = undefined; // fell short
+      fl.left = fallTime(h.v, h.x - this.ground(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
       if (feet.fly(c, { x: px, y: h.x }, h.v, fl)) {
         this.touchDown(c, px, fl.lead);
       }
@@ -825,8 +858,10 @@ export class Body {
       a = lerp(a, blended(c.mix, s => sample(s.upperArm, at(s)) + (s.lean[3] * RAD - chest) * .8), c.style); bend = lerp(bend, blended(c.mix, s => sample(s.elbow, at(s))), c.style);
     }
     if (!this.grounded) {
-      const [up, fold] = airArm(this.flight, i), own = this.flight.lead < 0 ? 0 : smooth(1 - this.flight.left / .2) * .6;
+      const [up, fold] = airArm(this.flight, i), own = this.flight.lead < 0 || this.flight.over ? 0 : smooth(1 - this.flight.left / .2) * .6;
       a = lerp(up, a, own); bend = lerp(fold, bend, own);
+    } else if (this.spread) {
+      const k = smooth(this.spread); a = lerp(a, i ? -1.2 : -.35, k); bend = lerp(bend, i ? .3 : .6, k);
     } else if (this.jumpT >= 0 && Math.abs(this.vx) < LEAP) { a = -.95 - .35 * this.charge + Math.sin(this.time * 38) * .025 * this.charge; bend = .35; }
     if (c.slide > .01 && this.grounded) { // one arm out in front, the other behind, both wavering for balance
       const w = Math.sin(this.time * 7 + i * 2) * .14;

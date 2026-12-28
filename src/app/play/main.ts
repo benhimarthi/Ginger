@@ -1,6 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
 import { clamp } from '../../domain/math';
-import { course } from '../../domain/terrain';
+import { course, ROOFS } from '../../domain/terrain';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
 import { Keyboard } from '../../input/keyboard';
@@ -17,7 +17,7 @@ import { ViewWindow } from '../shared/view-window';
 
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
-const puppet = new Puppet(course), { brain } = puppet;
+let puppet = new Puppet(course), { brain } = puppet;
 drawTerrain(shapes, course);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
@@ -43,6 +43,19 @@ function tune() {
 SLIDERS.forEach(id => $(id).addEventListener('input', tune));
 $('defaults').addEventListener('click', () => { SLIDERS.forEach(id => { const i = $<HTMLInputElement>(id); i.value = i.defaultValue; }); tune(); });
 tune();
+
+// A clicked button must not keep the focus: the next press of Space would click it again.
+addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.target.closest('button')?.blur(); });
+
+// ---------- places ----------
+/** From the start to the first rooftop, and back. */
+let onRoofs = false;
+$('place').addEventListener('click', () => {
+  onRoofs = !onRoofs;
+  puppet = new Puppet(course, onRoofs ? ROOFS[0].from - 2 : 0); brain = puppet.brain; tune();
+  brain.place(brain.x, onRoofs ? -1 : 1, .9);
+  view.show(brain.x); $('place').textContent = onRoofs ? 'Back to the start' : 'Go to the rooftops';
+});
 
 // ---------- grenades ----------
 /** One drops in front of the character, or wherever the scene is tapped. */

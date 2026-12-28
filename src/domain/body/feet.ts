@@ -37,6 +37,8 @@ export class Feet {
   facing: Facing = 1;
   /** Walking or running, as opposed to standing. */
   moving = false;
+  /** Where the last step before a leap has to land, in time to push off. */
+  mark: number | null = null;
   private phase = 0;
   private stepRest = 0;
   /** A planted leg that cannot reach its foot even with the heel up. */
@@ -154,7 +156,7 @@ export class Feet {
   /** A planted foot leaves when its turn comes, or when the body has gone too far past it. */
   private maybeLift(q: Foot, i: number, c: Frame, hipX: number) {
     q.since += c.dt;
-    if (!this.moving) return;
+    if (!this.moving || this.mark !== null && Math.abs(q.x - this.mark) < .25) return; // the foot that will push off stays
     const turn = this.turn(i), past = (hipX - q.x) * c.dir, due = turn >= c.duty;
     if (due && turn < .95 || past > .6 + .15 * c.sprint || past > .2 && this.strained[i])
       this.lift(i, Math.max(.16, (due ? 1 - turn : 1 - c.duty) * c.cycle), q.x);
@@ -164,6 +166,10 @@ export class Feet {
     const { run: r, facing: f } = c;
     const was = q.pitch;
     q.t += c.dt / q.dur;
+    if (this.mark !== null && this.list.every(o => o === q || o.mode !== 'swing' || o.t <= q.t)) {
+      const time = Math.max(.04, ((this.mark - c.x) * c.dir - .12) / Math.max(1, c.speed));
+      if ((1 - q.t) * q.dur > time) q.t += c.dt * ((1 - q.t) / time - 1 / q.dur);
+    }
     // Keep aiming at where the body will be, so the foot lands under it.
     if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.08, .11, r);
     // Never onto a wall: stop short of it.
@@ -259,6 +265,8 @@ export class Feet {
 
   // ---------- air ----------
   /** The foot that pushes off a leap: planted, with the hips already over or past it. -1 = not now. */
+  /** Where a planted foot stands. */
+  at(i: number) { return this.list[i].x; }
   pusher(hipX: number) { return this.list.findIndex(q => q.mode === 'plant' && (hipX - q.x) * this.facing > -.05); }
   /** Which leg goes first when there is no foot to push with. */
   get foremost() { return (this.list[0].ankle.x - this.list[1].ankle.x) * this.facing >= 0 ? 0 : 1; }
