@@ -41,7 +41,7 @@ describe('dash', () => {
   it('forward he slides: both feet on the ground all the way, a little crouched', () => {
     for (const presses of [[1], [1, 1.17]]) for (const input of [{}, { move: 1, run: 1 }]) { let up = 0, hip = 9, n = 0; dash('forth', presses, { input, each: p => { if (!p.brain.dashing) { n = 0; return; } if (++n < 10) return; const q = p.pose(); up = Math.max(up, ...q.ankles.map(a => a.y - .08)); hip = Math.min(hip, q.pelvis.y); } }); expect(up).toBeLessThan(.045); expect(hip).toBeGreaterThan(.5); expect(hip).toBeLessThan(.85); }
   });
-  it('two slow presses are two single dashes', () => { const r = dash('forth', [1, 1.6]); expect(r.shadows).toBe(0); expect(r.far).toBeGreaterThan(3.8); const s = dash('back', [1, 1.6]); expect(s.springs).toBe(0); expect(s.far).toBeLessThan(-2.8); });
+  it('two slow presses, without the wait, are two single dashes', () => { const free = { each: (p: Puppet) => { p.brain.dashWait = 0; } }, r = dash('forth', [1, 1.6], free); expect(r.shadows).toBe(0); expect(r.far).toBeGreaterThan(3.8); const s = dash('back', [1, 1.6], free); expect(s.springs).toBe(0); expect(s.far).toBeLessThan(-2.8); });
   it('the quick handspring leaves shadows, and so does the recovery after a blast', () => {
     expect(dash('back', [1, 1.15]).shadows).toBeGreaterThan(30);
     const p = new Puppet(() => 0, 0), b = p.brain; b.control = 1; for (let i = 0; i < 60; i++) p.step(DT); expect(b.streaking).toBe(false); p.blast({ x: b.x + 2, y: .1 }); let n = 0;
@@ -58,10 +58,26 @@ describe('dash', () => {
     for (const input of [{ move: 1, run: 1 }, { move: 1, sprint: 1 }]) { const r = dash('forth', [2, 2.15], { input }); expect([...r.states]).toEqual(['up']); expect(r.b.vx).toBeGreaterThan(3); expect(r.gap).toBeLessThan(.15); const s = dash('back', [2], { input }); expect([...s.states]).toEqual(['up']); expect(s.far).toBeLessThan(-1.2); }
   });
   it('follows gentle ground up and down, at any weight', () => { for (const slope of [-.3, .3]) for (const heavy of [.6, 1.8]) for (const way of ['forth', 'back'] as const) { const r = dash(way, [1], { ground: x => x * slope, heavy }); expect([...r.states]).toEqual(['up']); expect(Math.abs(r.far)).toBeGreaterThan(1.2); expect(r.gap).toBeLessThan(.15); } });
+  /** Seconds at which a move started: the step itself or the handspring. */
+  const starts = (way: Way, presses: number[], o = {}) => { const at: number[] = []; let was = false; const r = dash(way, presses, { seconds: presses.at(-1)! + 1.5, ...o, each: (p, t) => { const on = p.brain.dashing || p.brain.flipping; if (on && !was) at.push(+t.toFixed(1)); was = on; } }); return { at, r }; };
+  for (const way of ['forth', 'back'] as const) it(`${way}: works again after 10 seconds, not before`, () => {
+    expect(starts(way, [1, 1.6, 3, 6, 10.8, 11.1]).at).toEqual([1, 11.1]);
+    expect(starts(way, [1, 1.2, 1.5, 1.7, 2.2, 5, 10.8, 11.1, 11.3]).at).toHaveLength(2); // the quick second press is part of the first use, also at the end of the wait
+  });
+  it('the two dashes wait apart, and a press that does nothing costs nothing', () => {
+    let forth = 0, back = 0; dash('forth', [1], { seconds: 3, each: (p, t) => { if (Math.abs(t - 2) < DT / 2) p.brain.input.back = true; forth = p.brain.waits.forth; back = p.brain.waits.back; } });
+    expect(forth).toBeCloseTo(8, 1); expect(back).toBeCloseTo(9, 1);
+    for (const [ground, x] of [[(u: number) => (u > .5 ? 4 : 0), 0]] as const) expect(dash('forth', [1], { ground, x }).b.waits.forth).toBe(0);
+    expect(dash('forth', [1.45], { each: (p, t) => { if (Math.abs(t - 1) < DT / 2) p.brain.input.jump = true; } }).b.waits.forth).toBe(0);
+  });
+  it('the wait runs on while it is knocked down, and the recovery after a blast needs none', () => {
+    const r = dash('forth', [1], { seconds: 5, each: (p, t) => { if (Math.abs(t - 1.2) < DT / 2) p.punch(3, { x: -260, y: 0 }, p.centre(3)); } }); expect(r.states.has('down')).toBe(true); expect(r.b.waits.forth).toBeCloseTo(6, 1);
+    const p = new Puppet(() => 0, 0), b = p.brain; b.control = 1; b.input.back = true; for (let i = 0; i < 90; i++) p.step(DT); expect(b.waits.back).toBeGreaterThan(9); p.blast({ x: b.x + 2, y: .1 }); let n = 0; for (let i = 0; i < 300; i++) { p.step(DT); if (b.streaking) n++; } expect(n).toBeGreaterThan(50);
+  });
   it('not in the air', () => { const r = dash('forth', [1.45], { each: (p, t) => { if (Math.abs(t - 1) < DT / 2) p.brain.input.jump = true; } }); expect(r.time).toBe(0); });
   it('a heavy hit during it knocks the character down', () => { const r = dash('forth', [1, 1.1], { seconds: 6, each: (p, t) => { if (Math.abs(t - 1.2) < DT / 2) p.punch(3, { x: -260, y: 0 }, p.centre(3)); } }); expect(r.states.has('down')).toBe(true); expect(r.p.state).toBe('up'); });
   for (const seed of [4, 23]) it(`mashed with everything else it never breaks, seed ${seed}`, { timeout: 30000 }, () => {
-    let s = seed; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, seed > 9 ? -20 : 0), b = p.brain; b.agility = 1.6; b.control = .5;
+    let s = seed; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, seed > 9 ? -20 : 0), b = p.brain; b.agility = 1.6; b.control = .5; b.dashWait = 0;
     for (let k = 0; k < 60 / DT; k++) {
       if (R() < .008) Object.assign(b.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), sprint: +(R() < .3), crouch: R() < .1 }); if (R() < .008) b.input.jump = true; if (R() < .004) b.input.flip = true; if (R() < .02) b.input[R() < .5 ? 'forth' : 'back'] = true;
       p.step(DT); const q = p.pose(); for (const v of [q.head, q.pelvis, ...q.hands, ...q.ankles]) if (!Number.isFinite(v.x + v.y)) throw new Error('broken pose');

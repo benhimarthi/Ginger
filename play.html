@@ -29,6 +29,7 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 #pads svg{display:block;width:24px;height:24px;margin:0 auto 2px;fill:currentColor}
 #pads.left svg{transform:scaleX(-1)}
 #pads button.on{background:var(--ink);color:#fff}
+#pads button.wait{background:#eef0f4;color:var(--dim);border-color:var(--line)}#pads small{font-variant-numeric:tabular-nums}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 @media(max-width:1440px){#pads{display:grid;grid-template-columns:repeat(4,auto);gap:8px 10px}#pads button{width:70px;height:70px;font-size:14px}}
 @media(max-width:860px){#deck{flex-wrap:wrap;padding:10px 16px 12px;gap:10px}#feel{order:3;flex:1 1 100%;gap:0 20px}#feel label{font-size:14px}h1{font-size:25px}#tip{left:16px;top:12px;font-size:14px}}
@@ -38,7 +39,7 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 <body>
 <main id="stage">
 <canvas id="view" aria-label="Side-view character on a course with stairs and hills"></canvas>
-<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><details id="help"><summary>How to play</summary>Hold jump to charge it: running, a tap hurdles, a short hold goes feet first, a long one dives into a roll (40% mastery). Crouch while running to roll. Jump at a wall to climb, vault or flip over it. Flip works anywhere. Flips take 40% mastery. Jump while running at a gap to leap across: a long leap ends in a roll, and falling just short, it grabs the edge. Jump at a rope to hang on: left and right swing it, up (W) climbs, holding crouch slides down, jump (Space) lets go with a backflip. Jump at the edge of a floating platform to swing up from below, and from its top to the next. A tall wall is climbed differently standing, running and sprinting.<br>The arrows dash forward and back: forward twice goes further and leaves shadows, back twice is a quick back handspring.<br>Tap the scene or press Grenade: with enough mastery it handsprings away from the blast and is hurt less.</details><b id="speed">0.0</b> m/s<br><span id="hurt" role="status"></span></div>
+<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><details id="help"><summary>How to play</summary>Hold jump to charge it: running, a tap hurdles, a short hold goes feet first, a long one dives into a roll (40% mastery). Crouch while running to roll. Jump at a wall to climb, vault or flip over it. Flip works anywhere. Flips take 40% mastery. Jump while running at a gap to leap across: a long leap ends in a roll, and falling just short, it grabs the edge. Jump at a rope to hang on: left and right swing it, up (W) climbs, holding crouch slides down, jump (Space) lets go with a backflip. Jump at the edge of a floating platform to swing up from below, and from its top to the next. A tall wall is climbed differently standing, running and sprinting.<br>The arrows dash forward and back, and each takes 10 seconds to come back: forward twice goes further and leaves shadows, back twice is a quick back handspring.<br>Tap the scene or press Grenade: with enough mastery it handsprings away from the blast and is hurt less.</details><b id="speed">0.0</b> m/s<br><span id="hurt" role="status"></span></div>
 </main>
 <div id="deck">
 <div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div>

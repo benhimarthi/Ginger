@@ -256,7 +256,7 @@ export class Puppet {
   // ---------- every tick ----------
   step(dt: number) {
     const b = this.brain;
-    this.timer += dt;
+    this.timer += dt; b.recharge(dt);
     this.burn(dt);
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {

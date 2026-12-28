@@ -200,6 +200,9 @@ export class Body {
   private flipAsk = 0;
   /** The dash button pressed last, how long ago, and whether twice; `ask` is how long it still counts. */
   private tap = { way: 0, t: 9, twice: false, ask: 0 };
+  /** Seconds until each dash can be used again, and how long that takes. */
+  readonly waits = { forth: 0, back: 0 };
+  dashWait = 10;
   private rollLoss = 0;
   private ducking = false;
   /** Landed on a wall: where it is, which way, and for how long. */
@@ -820,12 +823,16 @@ export class Body {
     this.roll = new Roll(this.pose, this.x, lead, clamp(2.4 / Math.abs(this.vx), .58, .85), this.ground);
     this.rollLoss = loss; this.rollAsk = 0;
   }
-  /** The dash buttons: one press goes at once, a second one soon after makes more of it. */
+  /** The dashes come back with time, whatever else happens, also while it lies on the ground. */
+  recharge(dt: number) { for (const k of ['forth', 'back'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); }
+  /** The dash buttons: one press goes at once, a second one soon after makes more of it and belongs to the same use. */
   private tapped(dt: number) {
     const { input, tap, turn_: on } = this, way = input.forth ? 1 : input.back ? -1 : 0; input.forth = input.back = false;
     tap.t += dt; tap.ask = Math.max(0, tap.ask - dt);
     if (!way) return;
-    tap.twice = way === tap.way && tap.t < DOUBLE && !tap.twice; tap.way = way; tap.t = 0; tap.ask = .15;
+    const second = way === tap.way && tap.t < DOUBLE && !tap.twice;
+    if (!second && this.waits[way > 0 ? 'forth' : 'back']) return;
+    tap.twice = second; tap.way = way; tap.t = 0; tap.ask = .15;
     if (!tap.twice || !(on instanceof Dash) || on.way !== way) return;
     tap.ask = 0;
     if (way < 0 && this.skilled && this.springRoom(-this.facing)) return; // once this step is done
@@ -837,14 +844,17 @@ export class Body {
     const { tap, facing: f } = this, way = tap.way as 1 | -1, along = this.vx * f;
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.stun > .3 || Object.keys(this.reach).length) return;
     tap.ask = 0;
-    if (tap.twice && way < 0 && this.springAway()) return;
+    if (tap.twice && way < 0 && this.springAway()) { this.used(way); return; }
     const burst = way > 0 ? FORTH : BACK, far = this.clear(way * f, burst.far + Math.max(0, along * way) * .2);
     if (far < .4) return;
+    this.used(way);
     const onward = this.input.move * f * way > 0 ? Math.max(this.walkSpeed, along * way) : .7;
     this.turn_ = new Dash(this.pose, way, this.footwork.foremost, { ...burst, far }, Math.max(0, along * way) * way, onward, this.ground);
     this.absorb = 0; this.climbAsk = false;
     if (tap.twice && way > 0) { this.turn_.further({ ...ON, far: this.clear(f, ON.far + 1) }); tap.way = 0; }
   }
+  /** A dash that really happened has to come back first. */
+  private used(way: number) { this.waits[way > 0 ? 'forth' : 'back'] ||= this.dashWait; }
   /** A quick back handspring away from whatever is in front. It takes the same skill as a flip. */
   private springAway() {
     this.tap.twice = false; this.tap.way = 0;

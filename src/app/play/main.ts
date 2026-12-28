@@ -70,11 +70,13 @@ addEventListener('keydown', e => { if (e.code === 'KeyG' && !e.repeat && !e.ctrl
 canvas.addEventListener('pointerdown', e => puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
 
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
+/** A dash button counts down the seconds until it works again. */
+const dash = (k: 'forth' | 'back', name: string) => { const wait = brain.waits[k]; put('k-' + k, wait ? Math.ceil(wait) + ' s' : name); $(k).classList.toggle('wait', wait > 0); };
 function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons.');
-  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-forth', on ? n.forth : 'R'); put('k-back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
+  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   const b = puppet.blasted;
   put('hurt', !b ? '' : puppet.health <= 0 ? `The blast did ${b.damage} damage: out.` : `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : b.result === 'thrown' ? ', thrown.' : '.'));
   put('speed', Math.abs(brain.vx).toFixed(1));
