@@ -28,6 +28,14 @@ export function sample(curve: number[], phase: number): number {
 export const stridePhase = (s: Style, turn: number, duty: number) =>
   turn < duty ? turn / duty * s.duty : s.duty + (turn - duty) / (1 - duty) * (1 - s.duty);
 
+/** Styles in play right now, with their weights. */
+export type Mix = [Style, number][];
+/** Weighted mean of something each style has its own value for. */
+export function blended(mix: Mix, value: (s: Style) => number): number {
+  let sum = 0, all = 0;
+  for (const [s, w] of mix) if (w > 0) { sum += w * value(s); all += w; }
+  return all ? sum / all : 0;
+}
 /** Ankle of a swinging leg, from its hip, for a body facing right. `t` runs from lift-off to landing. */
 export function swingAnkle(s: Style, t: number): Vec {
   const p = s.duty + t * (1 - s.duty), a = sample(s.thigh, p), b = a - sample(s.knee, p);

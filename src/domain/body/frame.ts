@@ -1,4 +1,5 @@
 import type { Facing } from '../math';
+import type { Mix } from '../style/style';
 
 /** What every stage needs to know about the current tick. */
 export interface Frame {
@@ -16,6 +17,8 @@ export interface Frame {
   sprint: number;
   /** How much of the measured style is mixed in, 0 to 1. */
   style: number;
+  /** Which movements it is made of: walk, run, sprint. */
+  mix: Mix;
   /** The same for its forward lean. */
   bow: number;
   /** 1 = standing still. */

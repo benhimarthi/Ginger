@@ -11,8 +11,10 @@
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
 import { clamp, lerp, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
+import { RUN } from '../style/run';
 import { SPRINT } from '../style/sprint';
-import { sample, stridePhase } from '../style/style';
+import { blended, sample, stridePhase, type Style } from '../style/style';
+import { WALK } from '../style/walk';
 import { edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground } from '../terrain';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
@@ -26,11 +28,11 @@ import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, ty
 /** The spring that carries the walking hips, and how many seconds late it follows. */
 const HIP_HZ = 5, HIP_LAG = .85 / (Math.PI * HIP_HZ);
 /** How hard the hips may brake a descent, m/s². Lower starts sinking earlier. */
-const SINK = 4;
+const SINK = 6;
 /** The same in a run, where the body is nearly in free fall between steps. */
 const FALL = 9;
 /** Share of the full leg length used when a leg carries the walking body: nearly straight, never locked. */
-const STRAIGHT = .993;
+const STRAIGHT = .996;
 
 /** Share of the sprint's forward lean that shows in a full run. The arms and legs take all of the style. */
 const RUN_LEAN = .15;
@@ -88,7 +90,7 @@ export class Body {
   targets: Targets = {};
   /** 1 = normal. Higher is heavier: slower to start, slower to settle. */
   heavy = 1;
-  walkSpeed = 1.35;
+  walkSpeed = 1.45;
   runSpeed = 3.6;
   sprintSpeed = 6;
   /** Strength of the measured style, 0 = purely procedural. */
@@ -291,12 +293,15 @@ export class Body {
     this.lastVx = this.vx;
     // The rhythm of a run is there from a jog on; only the effort keeps growing with speed.
     const jog = 1 - (1 - run) ** 3;
+    // Walking follows its style only where the ground is level enough for it; stairs and hills need the feet elsewhere.
+    const stroller = (1 - run) * clamp((speed - .3) / .7, 0, 1) * (1 - clamp(grade / .15, 0, 1)) * (1 - clamp(this.crouch.x, 0, 1)) * hold;
     return {
       dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run, sprint,
-      style: this.style * lerp(run, 1, sprint) * (1 - .8 * scramble) * (1 - clamp(this.absorb, 0, 1)) /* low hips leave no room to swing the legs wide */, bow: this.style * (1 - scramble) * lerp(run * RUN_LEAN, 1, sprint) * (this.grounded ? 1 : .55),
+      mix: [[WALK, stroller], [RUN, run * (1 - sprint)], [SPRINT, sprint]],
+      style: this.style * Math.min(1, stroller + lerp(run, 1, sprint)) * (1 - .8 * scramble) * (1 - clamp(this.absorb, 0, 1)) /* low hips leave no room to swing the legs wide */, bow: this.style * (1 - scramble) * lerp(run * RUN_LEAN, 1, sprint) * (this.grounded ? 1 : .55),
       still: 1 - clamp(speed / .5, 0, 1),
       // Shorter, quicker steps on slopes and stairs, as people take.
-      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), lerp(.62, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(.34, SPRINT.duty, sprint) - .3 * grade + .28 * scramble, jog),
+      cycle: lerp(lerp(1.2, lerp(.98, WALK.cycle, this.style), clamp(speed / 1.45, 0, 1)) * (1 - 1.2 * grade), lerp(RUN.cycle, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(lerp(.34, RUN.duty, this.style), SPRINT.duty, sprint) - .3 * grade + .28 * scramble, jog),
       climb, slide: skid, scramble, grounded: this.grounded,
     };
   }
@@ -372,7 +377,7 @@ export class Body {
   /** A tick in which no gait is running. */
   private quiet(dt: number, grounded: boolean): Frame {
     return {
-      dt, heavy: this.heavy, hz: 1 / this.heavy, facing: this.facing, x: this.x, vx: 0, speed: 0, dir: this.facing, accel: 0, run: 0, sprint: 0, style: 0, bow: 0,
+      dt, heavy: this.heavy, hz: 1 / this.heavy, facing: this.facing, x: this.x, vx: 0, speed: 0, dir: this.facing, accel: 0, run: 0, sprint: 0, mix: [], style: 0, bow: 0,
       still: 1, cycle: 1, duty: .6, climb: 0, slide: 0, scramble: 0, grounded,
     };
   }
@@ -747,9 +752,9 @@ export class Body {
     let a = -leg * lerp(.38, .8, r) * (1 + 1.6 * toil) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
     let bend = lerp(.28, 1.5, r) + toil * 1.6 * (1 - r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
     if (c.style) {
-      const p = stridePhase(SPRINT, this.footwork.turn(i), c.duty);
+      const turn = this.footwork.turn(i), at = (s: Style) => stridePhase(s, turn, c.duty);
       // The arms swing from the chest, so standing taller brings the whole swing forward.
-      a = lerp(a, sample(SPRINT.upperArm, p) + (SPRINT.lean[3] * RAD - chest) * .8, c.style); bend = lerp(bend, sample(SPRINT.elbow, p), c.style);
+      a = lerp(a, blended(c.mix, s => sample(s.upperArm, at(s)) + (s.lean[3] * RAD - chest) * .8), c.style); bend = lerp(bend, blended(c.mix, s => sample(s.elbow, at(s))), c.style);
     }
     if (!this.grounded) {
       const [up, fold] = airArm(this.flight, i), own = this.flight.lead < 0 ? 0 : smooth(1 - this.flight.left / .2) * .6;

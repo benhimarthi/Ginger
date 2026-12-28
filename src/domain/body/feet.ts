@@ -2,14 +2,15 @@
 import { LEG, SIZE } from '../anatomy';
 import { clamp, lerp, RAD, rotate, smooth, wrap, type Facing, type Vec } from '../math';
 import type { Targets } from '../pose';
-import { SPRINT } from '../style/sprint';
-import { swingAnkle } from '../style/style';
+import { blended, swingAnkle } from '../style/style';
 import { edgeAhead, slopeOf, wallAhead, type Ground } from '../terrain';
 import { airLeg, type Flight } from './air';
 import type { Frame } from './frame';
 import { sideOf } from './trunk';
 
 const F = SIZE.foot;
+/** How far the pelvis turning takes a hip along with its leg, m. */
+const HIP_TURN = .035;
 
 /** Ankle range, from toes pointed to toes pulled up, and how far the toes trail in a run. */
 const POINT = 60 * RAD, FLEX = 20 * RAD, TRAIL = 20 * RAD;
@@ -164,7 +165,7 @@ export class Feet {
     const was = q.pitch;
     q.t += c.dt / q.dur;
     // Keep aiming at where the body will be, so the foot lands under it.
-    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.05, .11, r);
+    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.08, .11, r);
     // Never onto a wall: stop short of it.
     const wall = wallAhead(this.ground, c.x, c.dir, 1.2).d; if (wall < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, wall - F.toe - .03);
     // Nor over a deep edge: the last step is on it, then the body goes over.
@@ -184,8 +185,8 @@ export class Feet {
     };
     if (c.style) {
       // Offset towards the measured swing, fading out at both ends: lift-off and landing belong to the ground.
-      const s = swingAnkle(SPRINT, t), w = c.style * smooth(t / .15) * smooth((1 - t) / .3);
-      q.ankle = { x: lerp(q.ankle.x, hip.x + f * s.x, w), y: lerp(q.ankle.y, hip.y + s.y, w) };
+      const w = c.style * smooth(t / .15) * smooth((1 - t) / lerp(.3, .2, r * (1 - c.sprint)));
+      q.ankle = { x: lerp(q.ankle.x, hip.x + f * blended(c.mix, s => swingAnkle(s, t).x), w), y: lerp(q.ankle.y, hip.y + blended(c.mix, s => swingAnkle(s, t).y), w) };
     }
     q.pitch = lerp(q.fromPitch, strike, smooth(t * 1.15)); q.slope = lerp(q.fromSlope, slope, smooth(t));
     // The foot hangs from the shin: in a run the toes trail behind the lifted leg, and the ankle never folds further than it can.
@@ -238,7 +239,9 @@ export class Feet {
       const landing = q.mode === 'swing', x = landing ? q.to : q.x, slope = landing ? this.slopeAt(x) : q.slope;
       // The further the hips are past the foot, the more its heel may lift.
       const heel = tiptoe ? 1 : clamp(((px - x) * this.facing - .03) / .2, 0, 1);
-      const a = this.roll(x, landing ? q.strike : heel ? -45 * RAD * heel : Math.max(0, q.pitch) * clamp(1 - ahead / .1, 0, 1), slope), dx = Math.abs(px - a.x) + .01;
+      const a = this.roll(x, landing ? q.strike : heel ? -45 * RAD * heel : Math.max(0, q.pitch) * clamp(1 - ahead / .1, 0, 1), slope), gap = Math.abs(px - a.x);
+      // The pelvis turns with the stride, so each hip is a little on its own foot's side.
+      const dx = gap + .01 - HIP_TURN * clamp(gap / .3, 0, 1);
       top = Math.min(top, a.y + Math.sqrt(Math.max(.05, (LEG * stretch) ** 2 - dx * dx)));
     });
     return top;

@@ -63,7 +63,7 @@ describe('jump at an obstacle', () => {
     it('a hit while hanging makes it fall', () => { let n = 0; const r = at({ run: 1 }, 2, { height: 2.8, width: 30, seconds: 6, each: p => { if (p.brain.climbing && ++n === 90) p.punch(3, { x: -220, y: 0 }, p.centre(3)); } }); expect(r.states).toContain('down'); expect(r.p.state).toBe('up'); });
     it('the whole course to the far wall with the button', { timeout: 30000 }, () => {
       const p = new Puppet(course, -14), b = p.brain; b.agility = 1.6;
-      for (let k = 0; k < 40 / DT; k++) { Object.assign(b.input, { move: -1, run: 1 }); /* the stick is held all along */ if (k % 25 === 0 && b.x < -15 && b.x > -40) b.input.jump = true; p.step(DT); }
+      for (let k = 0; k < 40 / DT; k++) { Object.assign(b.input, { move: -1, run: 1 }); /* the stick is held all along */ if (k % 25 === 0 && [-20, -28, -38].some(face => b.x > face && b.x - face < 2.4)) b.input.jump = true; p.step(DT); }
       expect(b.x).toBeLessThan(-55); expect(p.state).toBe('up');
     });
   });

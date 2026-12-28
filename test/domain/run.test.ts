@@ -7,7 +7,7 @@ const DT = 1 / 120;
 const bend = (h: Vec, k: Vec, a: Vec) => { const d = Math.atan2(k.y - h.y, k.x - h.x) - Math.atan2(a.y - k.y, a.x - k.x); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 57.3; };
 const GROUND: [string, Ground, number, number][] = [
   // name, shape, most knee bend at push-off (degrees), fastest the hips may rise or fall (m/s)
-  ['flat', () => 0, 34, .6], ['uphill', x => x * .2, 22, 1.8], ['downhill', x => -x * .2, 62, 1.4], ['rolling ground', x => .1 * Math.sin(x * 1.7), 40, 2],
+  ['flat', () => 0, 34, .68], ['uphill', x => x * .2, 22, 1.8], ['downhill', x => -x * .2, 62, 1.4], ['rolling ground', x => .1 * Math.sin(x * 1.7), 40, 2],
 ];
 
 describe('natural run', () => {

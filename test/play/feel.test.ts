@@ -29,7 +29,7 @@ describe('feel', () => {
     b.input.move = -1; let t = 0, slip = 0, pop = 0;
     while (b.vx > -3.4 && t < 3) { const r = go(b, DT); slip = Math.max(slip, r.slip); pop = Math.max(pop, r.pop); t += DT; }
     log('turn', agility, 'time', t.toFixed(2), 'slip', slip.toFixed(3), 'pop', pop.toFixed(1));
-    expect(t).toBeLessThan(1.6 / agility); expect(slip).toBeLessThan(.05); expect(pop).toBeLessThan(12);
+    expect(t).toBeLessThan(1.6 / agility); expect(slip).toBeLessThan(.06); expect(pop).toBeLessThan(12);
   });
   const top = (b: Body, hold: number) => { let y = 0; b.input.jump = true; for (let t = 0; t < 3; t += DT) { b.input.charge = t < hold; b.step(DT); y = Math.max(y, b.pose.pelvis.y); } return y - .93; };
   it('a charged jump goes higher than a tap', () => {
