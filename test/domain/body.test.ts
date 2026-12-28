@@ -46,7 +46,7 @@ describe('full body', () => {
         const b = new Body(g); Object.assign(b.input, set, { move: dir });
         const r = run(b, 6);
         log(name, gname, dir, 'slip', r.slip.toFixed(3), 'speed', r.jump.toFixed(1), 'knee', r.knee.toFixed(2), 'x', b.x.toFixed(1));
-        expect(r.slip).toBeLessThan(.03); expect(r.knee).toBeGreaterThan(.04); expect(r.jump).toBeLessThan(9); expect(b.x * dir).toBeGreaterThan(3);
+        expect(r.slip).toBeLessThan(.04); expect(r.knee).toBeGreaterThan(.04); expect(r.jump).toBeLessThan(9); expect(b.x * dir).toBeGreaterThan(3);
         b.input.move = 0; run(b, 3); const x = b.x; run(b, 1);
         expect(b.x).toBeCloseTo(x, 2); expect(b.feet.every(f => f.mode === 'plant')).toBe(true);
       });

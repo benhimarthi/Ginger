@@ -1,10 +1,11 @@
 /** Footwork: planting, rolling heel to toe, swinging, and stepping to keep balance. */
 import { LEG, SIZE } from '../anatomy';
-import { clamp, lerp, RAD, rotate, smooth, type Facing, type Vec } from '../math';
+import { clamp, lerp, RAD, rotate, smooth, wrap, type Facing, type Vec } from '../math';
 import type { Targets } from '../pose';
 import { SPRINT } from '../style/sprint';
 import { swingAnkle } from '../style/style';
 import type { Ground } from '../terrain';
+import { airLeg, type Flight } from './air';
 import type { Frame } from './frame';
 import { sideOf } from './trunk';
 
@@ -27,6 +28,7 @@ export interface Foot {
   t: number; dur: number; from: Vec; fromPitch: number; fromSlope: number; to: number;
   since: number;        // seconds since landing
   strike: number;       // pitch at landing
+  push: boolean;        // still on the ground, pushing the body into a jump
 }
 
 export class Feet {
@@ -42,7 +44,7 @@ export class Feet {
   constructor(private ground: Ground, x: number) {
     this.list = [.1, -.1].map(o => ({
       mode: 'plant' as const, x: x + o, ankle: { x: x + o, y: ground(x + o) + F.height }, pitch: 0, slope: 0,
-      t: 0, dur: 1, from: { x: 0, y: 0 }, fromPitch: 0, fromSlope: 0, to: 0, since: 9, strike: 0,
+      t: 0, dur: 1, from: { x: 0, y: 0 }, fromPitch: 0, fromSlope: 0, to: 0, since: 9, strike: 0, push: false,
     }));
   }
 
@@ -223,26 +225,42 @@ export class Feet {
   }
 
   // ---------- air ----------
-  leaveGround() { this.list.forEach(q => { q.mode = 'air'; }); }
-  /** Tuck on the way up, reach down on the way down. Returns true when a foot touches the ground. */
-  fly(c: Frame, pelvis: Vec, vy: number) {
-    const rising = vy > 0;
+  /** The foot that pushes off a leap: planted, with the hips already over or past it. -1 = not now. */
+  pusher(hipX: number) { return this.list.findIndex(q => q.mode === 'plant' && (hipX - q.x) * this.facing > -.05); }
+  /** Which leg goes first when there is no foot to push with. */
+  get foremost() { return (this.list[0].ankle.x - this.list[1].ankle.x) * this.facing >= 0 ? 0 : 1; }
+  /** Feet on the ground stay there and push until the leg is straight. */
+  leaveGround() { this.list.forEach(q => { q.push = q.mode === 'plant'; q.mode = 'air'; }); }
+  /** Move through the poses of the flight. Returns true when a foot meets the ground on the way down. */
+  fly(c: Frame, pelvis: Vec, vy: number, flight: Flight) {
+    const f = c.facing;
     let touched = false;
     this.list.forEach((q, i) => {
-      const front = sideOf(i) * (this.list[0].ankle.x >= this.list[1].ankle.x ? 1 : -1);
-      const gx = pelvis.x + front * (.1 + c.speed * .05) + c.facing * .03, gy = pelvis.y - (rising ? (front > 0 ? .62 : .74) : .84);
-      const k = 1 - Math.exp(-c.dt * (rising ? 9 : 14));
-      q.ankle = { x: lerp(q.ankle.x + c.vx * c.dt, gx, k), y: lerp(q.ankle.y + vy * c.dt, gy, k) };
-      q.pitch = lerp(q.pitch, (rising ? -40 : -12) * RAD, k); q.slope *= 1 - k;
+      if (q.push) {
+        q.pitch = Math.max(-62 * RAD, q.pitch - 11 * c.dt);
+        q.ankle = this.roll(q.x, q.pitch, q.slope);
+        if (Math.hypot(pelvis.x - q.ankle.x, pelvis.y - q.ankle.y) < LEG * .985 && flight.since < .16) return;
+        q.push = false;
+      }
+      const want = airLeg(flight, i), k = 1 - Math.exp(-c.dt * (6 + 60 * Math.min(.2, flight.since)));
+      q.ankle = { x: lerp(q.ankle.x + c.vx * c.dt, pelvis.x + f * want.ankle.x, k), y: lerp(q.ankle.y + vy * c.dt, pelvis.y + want.ankle.y, k) };
+      q.pitch += clamp(wrap(want.sole - q.pitch - q.slope), -16 * c.dt, 16 * c.dt); q.slope *= 1 - k;
       const free = q.ankle.y;
       q.ankle = this.clear(q.ankle, q.pitch + q.slope);
-      if (!rising && q.ankle.y > free + 1e-4) touched = true;
+      if (vy < 0 && q.ankle.y > free + 1e-4) touched = true;
     });
     return touched;
   }
-  land() {
-    this.list.forEach((q, i) => this.plant(i, q.ankle.x, Math.min(0, q.pitch)));
-    this.phase = 0; this.moving = false;
+  /** Come down on both feet, or on the leading one and straight into the next stride. */
+  land(c: Frame, lead: number) {
+    if (lead < 0) {
+      this.list.forEach((q, i) => this.plant(i, q.ankle.x, Math.min(0, q.pitch)));
+      this.phase = 0; this.moving = false;
+      return;
+    }
+    this.plant(lead, this.list[lead].ankle.x, clamp(this.list[lead].pitch, -20 * RAD, 10 * RAD));
+    this.lift(1 - lead, .5 * c.cycle, c.x);
+    this.phase = lead * .5; this.moving = true;
   }
 
   /** Planted feet roll from heel to toe under the moving hips. */

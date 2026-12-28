@@ -39,6 +39,8 @@ Dependencies point inwards only. `test/architecture/layers.test.ts` fails if a f
 
 ## Movement styles
 
-`src/domain/style` holds movement measured from a reference video, as joint angles over one stride. It never plays back by itself: the brain blends its procedural movement towards it before inverse kinematics and physics, so feet still follow the ground. The sprint uses all of it and the run a small share. `Body.style` sets the strength, 0 being purely procedural.
+`src/domain/style` holds movement measured from a reference video, as joint angles over one stride. It never plays back by itself: the brain blends its procedural movement towards it before inverse kinematics and physics, so feet still follow the ground. The sprint uses all of it; the run uses its arms and legs but little of its forward lean. `Body.style` sets the strength, 0 being purely procedural.
+
+Jump poses are in `src/domain/body/air.ts`: a two-footed jump when standing or walking, a leap from one foot when running.
 
 The simulation runs at a fixed 120 steps per second and never touches the screen, so the tests run without a browser.

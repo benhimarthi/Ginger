@@ -9,15 +9,16 @@
  *   5. limbs       legs, arms and head are solved on top
  */
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
-import { clamp, lerp, RAD, Spring, type Facing, type Vec } from '../math';
+import { clamp, lerp, RAD, smooth, Spring, type Facing, type Vec } from '../math';
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
 import { SPRINT } from '../style/sprint';
 import { sample, stridePhase } from '../style/style';
 import type { Ground } from '../terrain';
+import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
-import { bendSpine, centreOfMass, chestLean, shoulderOf, sideOf, spinePoints, spread, type Trunk } from './trunk';
+import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
 
 /** The spring that carries the walking hips, and how many seconds late it follows. */
 const HIP_HZ = 5, HIP_LAG = .85 / (Math.PI * HIP_HZ);
@@ -28,8 +29,12 @@ const FALL = 9;
 /** Share of the full leg length used when a leg carries the walking body: nearly straight, never locked. */
 const STRAIGHT = .993;
 
-/** Share of the sprint's style that shows in a full run. */
-const RUN_STYLE = .3;
+/** Share of the sprint's forward lean that shows in a full run. The arms and legs take all of the style. */
+const RUN_LEAN = .15;
+/** Pull of gravity in a jump, m/s². The second one is for a jump button let go early. */
+const GRAVITY = 10.5, CUT = 20;
+/** Running faster than this, a jump becomes a leap from one foot. */
+const LEAP = 1.9;
 
 /** The pose the trunk is heading for. */
 interface Plan { trunk: Trunk; offset: Vec; baseY: number; footing: number; lean: number; crouch: number }
@@ -75,6 +80,9 @@ export class Body {
   private hand = [0, 1].map(() => ({ x: new Spring(), y: new Spring() }));
   private pull = 0;
   private jumpT = -1;
+  private flight: Flight = { since: 0, left: 1, lead: -1 };
+  /** What is left of a landing to absorb, 0 to 1. */
+  private absorb = 0;
   /** Seconds left in which a jump press still counts, so pressing just before landing works. */
   private jumpAsk = 0;
   private lastVx = 0;
@@ -89,8 +97,8 @@ export class Body {
     this.step(1 / 120);
   }
 
-  /** Set the take-off so a held jump lifts the hips this far above standing. It starts from a dip of about 10 cm. */
-  set jumpHeight(h: number) { this.jumpSpeed = Math.sqrt(2 * 10.5 * (h + .1)); }
+  /** Set the take-off so a held jump lifts the hips this far above standing. */
+  set jumpHeight(h: number) { this.jumpSpeed = Math.sqrt(2 * GRAVITY * (h + .1)); }
 
   get feet() { return this.footwork.list; }
   get moving() { return this.footwork.moving; }
@@ -124,7 +132,7 @@ export class Body {
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = -1; this.jumpAsk = 0; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = -1; this.jumpAsk = this.absorb = 0; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.tilt, this.lean, this.crouch, this.twist, ...this.rel]) q.reset();
@@ -177,10 +185,10 @@ export class Body {
     const jog = 1 - (1 - run) ** 3;
     return {
       dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run, sprint,
-      style: this.style * lerp(run * RUN_STYLE, 1, sprint),
+      style: this.style * lerp(run, 1, sprint), bow: this.style * lerp(run * RUN_LEAN, 1, sprint) * (this.grounded ? 1 : .55),
       still: 1 - clamp(speed / .5, 0, 1),
       // Shorter, quicker steps on slopes and stairs, as people take.
-      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), lerp(.6, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, SPRINT.duty - .3 * grade, jog),
+      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), lerp(.62, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(.34, SPRINT.duty, sprint) - .3 * grade, jog),
       grounded: this.grounded,
     };
   }
@@ -188,14 +196,20 @@ export class Body {
   private jump(c: Frame) {
     this.jumpAsk = this.input.jump ? .15 : this.jumpAsk - c.dt;
     this.input.jump = false;
+    this.absorb = Math.max(0, this.absorb - c.dt * 2.8);
     if (this.jumpAsk > 0 && this.grounded && this.jumpT < 0) { this.jumpT = 0; this.jumpAsk = 0; }
     if (this.jumpT < 0) return;
     this.jumpT += c.dt;
-    if (this.jumpT <= .13 * this.heavy) return;
+    const feet = this.footwork, leap = c.speed > LEAP, push = leap ? feet.pusher(this.x) : -1;
+    // A leap goes as soon as a foot is under the body; a jump dips first.
+    if (leap ? push < 0 && this.jumpT < .14 : this.jumpT <= .15 * this.heavy) return;
     this.jumpT = -1;
     this.grounded = c.grounded = false;
-    this.height.v = this.jumpSpeed;
-    this.footwork.leaveGround();
+    // Whatever height the hips start from, they reach the same top.
+    const top = this.ground(this.x) + STAND + this.jumpSpeed ** 2 / (2 * GRAVITY) - .1;
+    this.height.v = Math.sqrt(2 * GRAVITY * Math.max(.05, top - this.height.x));
+    this.flight = { since: 0, left: 1, lead: leap ? (push < 0 ? feet.foremost : 1 - push) : -1 };
+    feet.leaveGround();
   }
 
   // ---------- 3. plan the trunk ----------
@@ -229,14 +243,14 @@ export class Body {
     const { facing: f, run: r, still, hz, dt } = c, { footwork: feet, input } = this, jumping = this.jumpT >= 0;
     const planted = feet.planted;
     const footing = this.floor.step(!this.grounded ? this.ground(this.x) : feet.moving ? feet.path(this.x + this.vx * .05) : feet.footing(), feet.moving ? 6 : 3, 1, dt);
-    const crouch = this.crouch.step(input.crouch ? 1 : jumping ? .75 : this.stun * .35, (jumping ? 4 : 2.4) * hz, .95, dt);
+    const crouch = this.crouch.step(input.crouch ? 1 : Math.max(jumping ? (Math.abs(this.vx) > LEAP ? .3 : 1) : this.stun * .35, this.absorb), (jumping || this.absorb ? 4.5 : 2.4) * hz, .95, dt);
     const lean = this.lean.step(
-      clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + this.stun * .15 + (this.grounded ? 0 : .12), 2.2 * hz, .8, dt);
+      clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + this.stun * .15 + (this.grounded ? 0 : airLean(this.flight)), (this.grounded ? 2.2 : 3.5) * hz, .8, dt);
     const breath = Math.sin(this.time * 1.7) * .012 * (still * .7 + .3);
-    const baseY = footing + STAND - crouch * .3 - r * .02 - c.style * SPRINT.low - (feet.moving ? r * .055 * feet.beat(c.duty, HIP_LAG / hz / c.cycle) : 0) + breath * .15;
+    const baseY = footing + STAND - crouch * .3 - r * .02 - c.bow * SPRINT.low - (feet.moving ? r * .055 * feet.beat(c.duty, HIP_LAG / hz / c.cycle) : 0) + breath * .15;
     const middle = planted.length ? planted.reduce((s, q) => s + q.x + f * .03, 0) / planted.length : this.x;
 
-    const styled = SPRINT.lean.map((a, i) => (a - (i ? SPRINT.lean[i - 1] : 0)) * RAD), mixed = (own: number, i: number) => lerp(own, styled[i], c.style);
+    const styled = SPRINT.lean.map((a, i) => (a - (i ? SPRINT.lean[i - 1] : 0)) * RAD), mixed = (own: number, i: number) => lerp(own, styled[i], c.bow);
     const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: mixed(lean * .45, 0), rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath].map((a, i) => mixed(a, i + 1)) });
     const offset = { x: Math.sin(this.time * .55) * .008 * still, y: 0 }, grab = this.reach.pelvis;
     let trunk = rest(), leftover: Vec = { x: 0, y: 0 };
@@ -284,17 +298,20 @@ export class Body {
     this.rel.forEach((s, i) => s.step(plan.trunk.rel[i], (4.2 - i * .5) * hz, .7, dt));
     const px = this.x + this.offX.x;
     if (!this.grounded) {
-      h.v -= (h.v > 0 && this.input.shortJump ? 26 : 10.5) * dt;
+      h.v -= (h.v > 0 && this.input.shortJump ? CUT : GRAVITY) * dt;
       h.x += h.v * dt;
-      if (feet.fly(c, { x: px, y: h.x }, h.v)) {
+      const fl = this.flight, ahead = fallTime(h.v, h.x - this.ground(px) - STAND * .93, GRAVITY);
+      fl.since += dt; fl.left = fallTime(h.v, h.x - this.ground(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
+      if (feet.fly(c, { x: px, y: h.x }, h.v, fl)) {
         this.grounded = c.grounded = true;
+        this.absorb = clamp(-h.v / 4.2, 0, 1) * (fl.lead < 0 ? 1.15 : .35);
         this.floor.x = this.ground(px);
-        feet.land();
+        feet.land(c, fl.lead);
       }
       return;
     }
     const tiptoe = offset.y > .01;
-    const speed = (feet.moving ? HIP_HZ : 3) * hz;
+    const speed = (feet.moving || this.jumpT >= 0 || this.absorb ? HIP_HZ : 3) * hz;
     // The spring follows late by a known time, so aim that far ahead.
     const lag = feet.moving ? HIP_LAG / hz : 0;
     const path = (t: number) => feet.path(px + this.vx * t);
@@ -343,7 +360,7 @@ export class Body {
     let goal = this.reach[i ? 'hand1' : 'hand0'], speed = 7, damp = .75;
     if (!goal) {
       goal = this.hangingHand(c, plan, i, shoulder, pelvisX, chest, r);
-      speed = 4.5 + 4 * c.style; damp = .65;
+      speed = this.grounded && this.jumpT < 0 ? 4.5 + 4 * c.style : 7; damp = .65;
       // Carry the hand with the body so only the swing is springy, not the travel.
       s.x.x += this.vx * dt; s.y.x += (this.grounded ? 0 : this.height.v) * dt;
       s.x.v = clamp(s.x.v, -6 - 6 * c.style, 6 + 6 * c.style);
@@ -359,10 +376,13 @@ export class Body {
     let bend = lerp(.28, 1.5, r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
     if (c.style) {
       const p = stridePhase(SPRINT, this.footwork.turn(i), c.duty);
-      a = lerp(a, sample(SPRINT.upperArm, p), c.style); bend = lerp(bend, sample(SPRINT.elbow, p), c.style);
+      // The arms swing from the chest, so standing taller brings the whole swing forward.
+      a = lerp(a, sample(SPRINT.upperArm, p) + (SPRINT.lean[3] * RAD - chest) * .8, c.style); bend = lerp(bend, sample(SPRINT.elbow, p), c.style);
     }
-    if (!this.grounded) { a = this.height.v > 0 ? .9 : .35; bend = .9; a += sideOf(i) * .15; }
-    else if (this.jumpT >= 0) { a = -.7; bend = .5; }
+    if (!this.grounded) {
+      const [up, fold] = airArm(this.flight, i), own = this.flight.lead < 0 ? 0 : smooth(1 - this.flight.left / .2) * .6;
+      a = lerp(up, a, own); bend = lerp(fold, bend, own);
+    } else if (this.jumpT >= 0 && Math.abs(this.vx) < LEAP) { a = -.95; bend = .35; }
     return {
       x: shoulder.x + f * (Math.sin(a) * SIZE.upper + Math.sin(a + bend) * SIZE.fore),
       y: shoulder.y - Math.cos(a) * SIZE.upper - Math.cos(a + bend) * SIZE.fore,
@@ -376,7 +396,7 @@ export class Body {
     if (look && !held) gaze = clamp(-Math.atan2(look.y - neck.y - .2, Math.max(.15, (look.x - neck.x) * f)) * .7, -.6, .9);
     if (held) gaze = chest * .6;
     const headAngle = this.gaze.step(clamp(gaze, chest - .9, chest + .7), 3.2 * c.hz, .75, c.dt);
-    const a = lerp(lerp(chest, headAngle, .5), SPRINT.lean[4] * RAD, c.style * (held || look ? 0 : 1)), len = SIZE.neck + SIZE.head * .8;
+    const a = lerp(lerp(chest, headAngle, .5), SPRINT.lean[4] * RAD, c.bow * (held || look ? 0 : 1)), len = SIZE.neck + SIZE.head * .8;
     return { head: { x: neck.x + f * (Math.sin(a) * len + .02), y: neck.y + Math.cos(a) * len }, headAngle };
   }
 }

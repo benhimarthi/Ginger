@@ -16,6 +16,8 @@ export interface Frame {
   sprint: number;
   /** How much of the measured style is mixed in, 0 to 1. */
   style: number;
+  /** The same for its forward lean. */
+  bow: number;
   /** 1 = standing still. */
   still: number;
   /** Seconds per full stride, and the part of it a foot spends on the ground. */
