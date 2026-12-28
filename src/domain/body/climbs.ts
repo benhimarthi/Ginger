@@ -25,7 +25,7 @@ function film(o: Obstacle, way: Facing, lead: number, rows: Row[], leave: number
   const last = rows[rows.length - 1], all: Row[] = leave && last.hips ? [...rows, { at: end + .1, hips: [last.hips[0] + leave * .1, last.hips[1]] }] : rows; // beyond the end, so that it does not slow down to a stop there
   const keys = (of: (r: Row) => number | undefined, up = 0): Key[] => all.flatMap(r => { const v = of(r); return v === undefined ? [] : [[r.at / end, v + up] as Key]; });
   const foot = (of: (r: Row) => Foot | undefined): Path['feet'][number] => ({
-    x: keys(r => of(r)?.[0]), y: keys(r => { const f = of(r); return f && Math.max(f[1], f[0] < 0 ? least : SOLE); }, o.top), sole: keys(r => of(r)?.[2]),
+    x: keys(r => of(r)?.[0]), y: keys(r => { const f = of(r); return f && Math.max(f[1], f[0] < 0 || f[1] < -.3 ? least : SOLE); }, o.top), sole: keys(r => of(r)?.[2]),
   });
   const first = foot(r => r.lead), second = foot(r => r.other);
   return new Move(o, way, {
@@ -120,20 +120,58 @@ export function swingUp(o: Obstacle, way: Facing, lead: number, from: Start, vel
     { at: s(.14), hips: [-.4, c.low + .02], lean: .1, lead: [-.24, c.low - .62, -.2], other: [-.3, c.low - .68, -.4] },
     { at: s(.42), hips: [-.4, up(-.62)], lean: -.22, lead: [WALL, -.74, 1.2], other: [WALL, -.83, 1.1] },
     { at: s(.62), hips: [-.47, up(-.42)], lean: -.08, lead: [WALL, -.66, 1], other: [WALL, -.76, .9] },
-    { at: s(.8), hips: [-.48, -.2], lean: .34, lead: [WALL, -.6, .8], other: [WALL, -.72, .7], hands: EDGE },
+    { at: s(.8), hips: [-.48, -.2], lean: .34, lead: [WALL, -.6, .8], other: [WALL, -.72, .7], hands: EDGE }, ...bow(s).rows,
+  ], bow(s).on, bow(s).still, s(1.66));
+}
+/** From sitting up at the edge: over it, one leg out behind and round onto the top, a deep bow, and up out of that. */
+const bow = (s: (q: number) => number): { rows: Row[]; on: { rows: Row[]; leave: number }; still: Row[] } => ({
+  rows: [
     { at: s(.98), hips: [-.32, .16], lean: .74, lead: [-.5, -.34, -.9], other: [-.24, -.62, -.6] },
     { at: s(1.14), hips: [-.22, .36], lean: .82, lead: [-.84, .24, -1.6], other: [-.26, -.44, -.9] },
     { at: s(1.32), hips: [-.13, .5], lean: .92, lead: [-.26, .46, -.7], other: [-.28, -.32, -1], hands: EDGE },
     { at: s(1.48), hips: [-.02, .54], lean: 1.02, lead: [.17, SOLE, 0], other: [-.34, -.14, -1.1], hands: [EDGE[0], [.4, .2]] },
     { at: s(1.66), hips: [.12, .58], lean: 1.12, lead: [.17, SOLE, 0], other: [-.16, .3, -.8], hands: [[.42, .16], [.58, .1]] },
     { at: s(1.84), hips: [.28, .7], lean: 1, lead: [.17, SOLE, 0], other: [.38, .16, .1], hands: [[.5, .22], [.66, .26]] },
-  ], { rows: [
+  ],
+  on: { rows: [
     { at: s(1.98), hips: [.42, .82], lean: .66, lead: [.17, SOLE, -.1], other: [.58, SOLE, 0] },
     { at: s(2.2), hips: [.68, .92], lean: .2, lead: [.36, .22, -.6], other: [.58, SOLE, 0] },
-  ], leave: 1.4 }, [
+  ], leave: 1.4 },
+  still: [
     { at: s(1.98), hips: [.35, .8], lean: .6, lead: [.17, SOLE, 0], other: [.44, SOLE, 0] },
     { at: s(2.2), hips: [.34, .92], lean: .08, lead: [.17, SOLE, 0], other: [.44, SOLE, 0] },
-  ], s(1.66));
+  ],
+});
+
+/**
+ * "Freehang Climb" as filmed, where there is nothing below the edge: the legs swing through underneath and up in front until it
+ * sits in the air on its bent arms, legs straight out; then they drop back and the body folds over the edge.
+ * `air` = it flew there with this velocity; otherwise it jumps up from the ground, at `speed`.
+ */
+export function freehang(o: Obstacle, way: Facing, lead: number, from: Start, speed: number, heavy: number, air: Vec | null): Move {
+  const a = start(o, way, lead, from), floor = o.floor - o.top, rows: Row[] = [], fast = Math.min(1, Math.max(0, speed - 1) / 3), b = .05; let t = 0;
+  const [vx, vy] = air ? [air.x * way, air.y] : [speed, 0], was = (f: Foot): Foot => [f[0] - vx * b, f[1] - vy * b, f[2]];
+  rows.push({ at: -b, hips: [a.hips[0] - vx * b, a.hips[1] - vy * b], ...(air ? { lead: was(a.lead), other: was(a.other) } : {}) });
+  if (air) rows.push({ at: 0, ...a, hands: EDGE });
+  else {
+    const high = Math.max(-.92, floor + .95), run = speed > 1.6, off = run ? Math.max(.12, (-.62 - a.hips[0]) / speed) : .26 * heavy; t = off + .14 + .16 * Math.max(0, high - floor - .95);
+    rows.push({ at: 0, ...a, hands: [[a.hips[0] + .2, a.hips[1] + .1], [a.hips[0] + .1, a.hips[1]]] });
+    if (!run) rows.push({ at: off * .55, hips: [-.44, floor + .76], lean: .3, hands: [[-.2, floor + .95], [-.2, floor + 1]] });
+    const plant = a.hips[0] + (run ? speed * off * .75 : 0);
+    rows.push({ at: off, hips: [run ? -.62 : -.42, floor + .95], lean: .06, lead: run ? [-.4, floor + .36, -.4] : a.lead, other: run ? [plant, floor + .12, -.7] : a.other, hands: [[-.12, floor + 1.35], [-.1, floor + 1.42]] },
+      { at: t, hips: [-.36, high], lean: .02, lead: [-.2 + .1 * fast, high - .82, -.6], other: [-.34, high - .82, -.8], hands: EDGE });
+  }
+  // The swing: with speed the body itself goes through under the edge, and comes back.
+  const s = (q: number) => t + .2 + .22 * fast + q * PACE * heavy, mix = (p: number, q: number) => p + (q - p) * fast;
+  rows.push(
+    { at: s(0), hips: [mix(-.3, .04), mix(-.94, -1.03)], lean: mix(-.06, -.3), lead: [mix(-.12, .74), mix(-1.74, -1.28), mix(-.5, .5)], other: [mix(-.22, .6), mix(-1.76, -1.46), mix(-.6, .3)], hands: EDGE },
+    { at: s(.26), hips: [-.29, -.72], lean: -.32, lead: [.14, -.98, .1], other: [.04, -1.14, -.2] },
+    { at: s(.44), hips: [-.31, -.58], lean: -.26, lead: [.44, -.68, .7], other: [.32, -.86, .4] },
+    { at: s(.62), hips: [-.38, -.45], lean: -.06, lead: [.45, -.52, 1], other: [.42, -.58, .9] },
+    { at: s(.78), hips: [-.43, -.36], lean: .1, lead: [.36, -.62, .8], other: [.3, -.7, .7] },
+    { at: s(.9), hips: [-.44, -.16], lean: .42, lead: [-.06, -.84, .1], other: [.04, -.84, .1], hands: EDGE });
+  const { rows: over, on, still } = bow(q => s(q + .06));
+  return either(o, way, lead, [...rows, ...over], on, still, s(1.72));
 }
 
 /**

@@ -13,7 +13,7 @@ import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
-import { EDGE, outline, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { EDGE, outline, surface, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import { faceTurn, goalsOf, type Goal } from './goals';
 import { HEAD, HOPS, isFoot, isLeg, LIMB, MASS, PARTS } from './parts';
 
@@ -65,12 +65,13 @@ export class Puppet {
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
-  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = []) {
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = []) {
     this.ropes = ropes.map(r => new Rope(r));
-    this.brain = new Body(ground, x, this.ropes);
+    this.brain = new Body(ground, x, this.ropes, slabs);
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 9 }));
+    for (const s of slabs) earth.createFixture(new Box((s.to - s.from) / 2, s.thick / 2, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }, 0), { friction: .8 });
     this.aim(this.brain.pose);
     PARTS.forEach((p, i) => {
       const g = this.goals[i], b = this.world.createBody({ type: 'dynamic', position: g.pos, angle: g.ang, userData: i, linearDamping: .05, angularDamping: .4 });
@@ -92,6 +93,9 @@ export class Puppet {
       if (Math.abs(k) > 1.5) this.queue.push({ part: hit.part, j: { x: n.x * k, y: n.y * k } });
     });
   }
+
+  /** What is under this point. */
+  private top(p: Vec) { return surface(this.ground, this.slabs, p.x, p.y); }
 
   // ---------- construction ----------
   private shape(i: number) {
@@ -129,7 +133,7 @@ export class Puppet {
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
-      if (m.y < this.ground(m.x) || this.split(i) > .04) { c.setEnabled(false); return; }
+      if (m.y < this.top(m) || this.split(i) > .04) { c.setEnabled(false); return; }
       if (limb && this.state === 'up' && (this.strength[i] > .35 || isLeg(i)) || this.state === 'rising' && this.timer > .3) c.setEnabled(false);
       return;
     }
@@ -368,13 +372,13 @@ export class Puppet {
     const tip = isFoot(i) ? { x: F.toe * this.facing, y: -F.height } : { x: 0, y: PARTS[i].len * (PARTS[i].up ? 1 : -1) };
     for (let d = 0; d < 3; d += .1) for (const a of [ang + d, ang - d]) {
       const t = rotate(tip.x, tip.y, a);
-      if (at.y + t.y > this.ground(at.x + t.x) - .02) return a;
+      if (at.y + t.y > this.top({ x: at.x + t.x, y: at.y }) - .02) return a;
     }
     return ang;
   }
   /** A weakened leg can be pressed into the ground by the body above it: turn it out at its joint, a little every tick. */
   private unbury(b: Rigid, i: number) {
-    const tip = isFoot(i) ? { x: F.toe * this.facing, y: -F.height } : { x: 0, y: -PARTS[i].len }, out = wayOut(this.ground, b.getWorldPoint(tip));
+    const tip = isFoot(i) ? { x: F.toe * this.facing, y: -F.height } : { x: 0, y: -PARTS[i].len }, w = b.getWorldPoint(tip), out = wayOut(x => this.top({ x, y: w.y }), w);
     if (Math.hypot(out.x, out.y) < .05) return;
     const at = b.getPosition(), ang = b.getAngle();
     b.setTransform(at, ang + clamp(this.clearAngle(i, at, ang) - ang, -.12, .12));
@@ -386,7 +390,7 @@ export class Puppet {
       const thick = i === HEAD ? SIZE.head : i < HEAD ? PARTS[i].width * .45 : 0;
       let deep = 0, side = 0, soon = 0;
       for (const [x, y] of pts) {
-        const w = b.getWorldPoint({ x, y }), top = this.ground(w.x), out = wayOut(this.ground, w);
+        const w = b.getWorldPoint({ x, y }), top = this.top(w), out = wayOut(x => this.top({ x, y: w.y }), w);
         if (out.x) { if (Math.abs(out.x) > Math.abs(side)) side = out.x; continue; }
         deep = Math.max(deep, top - w.y + (i === HEAD && !y ? 0 : thick));
         soon = Math.max(soon, top - w.y - b.getLinearVelocityFromWorldPoint(w).y * dt);

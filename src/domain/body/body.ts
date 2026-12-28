@@ -16,7 +16,7 @@ import { RUN } from '../style/run';
 import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
 import { WALK } from '../style/walk';
-import { EDGE, edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground, type Obstacle } from '../terrain';
+import { Decks, EDGE, edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground, type Obstacle, type Slab } from '../terrain';
 import { arc, gapAhead, mark, strideTo, type Gap } from './leap';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
@@ -26,7 +26,7 @@ import { Dash, type Burst } from './dash';
 import { Dismount, Flip, flipLanding, openFlip } from './flip';
 import { GetUp } from './getup';
 import { Handspring, SPRING_ROOM } from './handspring';
-import { clamber, CRAWL_ROOM, haulUp, runUp, RUN_ROOM, swingUp } from './climbs';
+import { clamber, CRAWL_ROOM, freehang, haulUp, runUp, RUN_ROOM, swingUp } from './climbs';
 import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
 import { Swing } from './swing';
@@ -105,6 +105,8 @@ const LEAP = 1.9;
 /** Length of arm that catches an edge, and the hips above it, on reaching the wall, for that to work: any lower is out of reach, any higher and the feet get there. */
 /** Crouch on a rope for less than this lets go, for longer slides down. */
 const QUICK_TAP = .2;
+/** From the hips to the top of the head. */
+const OVERHEAD = .84;
 const HOLDS = .6, LOWEST_HOLD = -1.22, HIGHEST_HOLD = .6;
 /** Seconds before an edge at which jump means leaping over to the next platform, and the highest such a leap goes as a share of the highest jump. */
 const GAP_TIME = .75, GAP_RISE = .67;
@@ -220,7 +222,10 @@ export class Body {
   private lastVx = 0;
   private behindT = 0;
 
-  constructor(private ground: Ground, x = 0, private ropes: Rope[] = []) {
+  private decks: Decks; private ground: Ground;
+
+  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = []) {
+    this.decks = new Decks(base, slabs); const ground = this.ground = this.decks.ground;
     this.x = x;
     this.floor = new Spring(ground(x));
     this.height = new Spring(ground(x) + STAND);
@@ -230,6 +235,8 @@ export class Body {
   }
 
   get feet() { return this.footwork.list; }
+  /** Metres the platform it stands on is above the ground. */
+  get raised() { return this.decks.raised(this.x); }
   /** Losing grip on ground too steep to stand on. */
   get sliding() { return this.slideT >= 0; }
   /** How far the hips are above standing height. */
@@ -262,7 +269,7 @@ export class Body {
 
   step(dt: number) {
     this.crash = 0;
-    this.time += dt;
+    this.time += dt; this.decks.settle(this.height.x);
     this.followTargets(dt);
     this.rollAsk = this.input.crouch && !this.ducking ? .15 : Math.max(0, this.rollAsk - dt);
     this.ducking = this.input.crouch;
@@ -331,7 +338,8 @@ export class Body {
     const { rope } = this.swing; rope.held = null; this.left = { rope, t: .7 }; this.swing = null;
   }
   /** Start again from a low crouch at x, ready to stand up. */
-  place(x: number, facing: Facing, height: number) {
+  place(x: number, facing: Facing, height: number, lying: Pose | null = null) {
+    if (lying) this.decks.settle(lying.pelvis.y, true); else this.decks.clear();
     const g = this.ground(x);
     this.letGoOfRope(); this.left = null;
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
@@ -345,7 +353,7 @@ export class Body {
   /** Get up from lying like this, on the front or on the back. */
   getUp(lying: Pose) {
     const { x } = lying.pelvis, f = lying.facing;
-    this.place(x, f, .5); this.pose = lying;
+    this.place(x, f, .5, lying); this.pose = lying;
     this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.ground, from, way as Facing, far).d, Math.max(0, EDGE - from * way)), this.control);
   }
   /** Face the other way. Lean angles are facing-relative, so negating them keeps the body where it is. */
@@ -461,6 +469,20 @@ export class Body {
     this.ledge = null; this.grounded = true; this.jumpT = this.rising = -1; this.vx = 0;
     return true;
   }
+  /** Flying at the edge of a platform: hold on to it if the hands get there, or slide down along it until they do. */
+  private meetSlab() {
+    const way = Math.sign(this.vx) || this.facing, o = this.decks.ahead(this.x, way, .5), h = this.height; if (!o || h.x > o.top + .35 || h.x + OVERHEAD < o.top - .2) return false;
+    const s = shoulderOf(this.pose.spine), p = this.pose;
+    if (way === this.facing && this.stun < .3 && h.v < 2 && h.x < o.top - .35 && Math.hypot(o.edge + way * .07 - s.x, o.top - s.y) < HOLDS + .06) {
+      const from = { pelvis: { x: this.x + this.offX.x, y: h.x }, ankles: p.ankles, soles: p.soles, lean: this.lean.x };
+      this.start(freehang(o, this.facing, this.footwork.foremost, from, Math.abs(this.vx), this.toil, { x: this.vx, y: h.v }));
+      this.ledge = null; this.grounded = true; this.jumpT = this.rising = -1; this.vx = 0; return true;
+    }
+    if (o.d < .34 && this.vx * way > 0) { this.x -= way * (.34 - o.d) * .2; this.vx = 0; }
+    return false;
+  }
+  /** Weight, and how much longer an unskilled one takes over the hard ones. */
+  private get toil() { return this.heavy * lerp(1.3, 1, clamp(this.control / SKILLED, 0, 1)); }
   /** The nearest rope within `far` metres of the shoulders, and where along it the hands would close. */
   private ropeNear(far: number) {
     if (this.stun >= .3 || Object.keys(this.reach).length) return null;
@@ -569,6 +591,12 @@ export class Body {
     const { input, facing: way } = this, speed = Math.abs(this.vx), running = speed > (this.walkSpeed + this.runSpeed) / 2;
     if (!this.grounded || this.sliding || this.jumpT >= 0 || input.crouch || input.move * way <= 0 || this.stun > .2 || Object.keys(this.reach).length) { this.climbAsk = false; return; }
     if (!input.jump && !this.climbAsk) return;
+    const slab = this.decks.ahead(this.x, way, running ? 2.2 : 1.3);
+    if (slab && slab.top - slab.floor <= (running ? RUN_REACH : JUMP_REACH)) { // up to its edge, and up from there
+      input.jump = false; this.climbAsk = true;
+      if (slab.d - ROOM < (running ? speed * .2 : .1)) this.start(freehang(slab, way, this.footwork.foremost, { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x }, speed, this.toil, null));
+      return;
+    }
     const o = obstacleAhead(this.ground, this.x, way, running ? Math.min(5, speed * FLIP_TIME + ROOM) : 1.3);
     if (!o || edgeAhead(this.ground, this.x, way, o.d) < o.d || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH)) { this.climbAsk = false; return; }
     const lead = this.footwork.foremost, from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x };
@@ -614,7 +642,7 @@ export class Body {
   /** Nothing in the way and no hole or steep slope for this far. */
   private open(way: number, far: number) {
     const { x } = this; let y = this.ground(x); if (Math.abs(x + way * far) > EDGE - .6) return false;
-    for (let u = .1; u <= far; u += .1) { const next = this.ground(x + way * u); if (Math.abs(next - y) > .075) return false; y = next; }
+    for (let u = .1; u <= far; u += .1) { const next = this.ground(x + way * u); if (Math.abs(next - y) > .075 || this.decks.ceiling(x + way * u, .5) - next < 3.2) return false; y = next; }
     return true;
   }
   /** Is there firm, clear ground `far` behind the edge? */
@@ -942,9 +970,11 @@ export class Body {
     const px = this.x + this.offX.x, bounced = this.bounced; this.bounced = this.grounded && feet.moving ? plan.bounce : null;
     if (!this.grounded) {
       if (this.catchRope() || this.catchLedge()) return;
+      if (this.meetSlab()) return;
       this.flyInto();
       h.v -= GRAVITY * dt;
       h.x += h.v * dt;
+      const most = this.decks.ceiling(px, .12) - OVERHEAD; if (h.x > most) { h.x = Math.max(most, h.x - 3 * dt); h.v = Math.min(0, h.v); } // the head against the underside
       const fl = this.flight, ahead = fallTime(h.v, h.x - this.ground(px) - STAND * .93, GRAVITY);
       fl.since += dt; if (fl.over && fl.since > fl.over * 1.2) fl.over = undefined; // fell short
       fl.left = fallTime(h.v, h.x - this.ground(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
