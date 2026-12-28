@@ -17,8 +17,12 @@ import type { Frame } from './frame';
 import { Limbs } from './limbs';
 import { bendSpine, centreOfMass, chestLean, shoulderOf, sideOf, spinePoints, spread, type Trunk } from './trunk';
 
+/** The spring that carries the walking hips, and how many seconds late it follows. */
+const HIP_HZ = 5, HIP_LAG = .85 / (Math.PI * HIP_HZ);
 /** How hard the hips may brake a descent, m/s². Lower starts sinking earlier. */
 const SINK = 4;
+/** The same in a run, where the body is nearly in free fall between steps. */
+const FALL = 9;
 /** Share of the full leg length used when a leg carries the walking body: nearly straight, never locked. */
 const STRAIGHT = .993;
 
@@ -160,11 +164,13 @@ export class Body {
     const accel = (this.vx - this.lastVx) / dt, steep = Math.abs(this.ground(this.x + .4) - this.ground(this.x - .4)) / .8;
     const grade = this.grade.step(clamp(steep, 0, .3), 2, 1, dt);
     this.lastVx = this.vx;
+    // The rhythm of a run is there from a jog on; only the effort keeps growing with speed.
+    const jog = 1 - (1 - run) ** 3;
     return {
       dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run,
       still: 1 - clamp(speed / .5, 0, 1),
       // Shorter, quicker steps on slopes and stairs, as people take.
-      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), .6, run), duty: lerp(.61, .37, run),
+      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), .6 * (1 - .6 * grade), jog), duty: lerp(.61, .37 - .3 * grade, jog),
       grounded: this.grounded,
     };
   }
@@ -217,7 +223,7 @@ export class Body {
     const lean = this.lean.step(
       clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + this.stun * .15 + (this.grounded ? 0 : .12), 2.2 * hz, .8, dt);
     const breath = Math.sin(this.time * 1.7) * .012 * (still * .7 + .3);
-    const baseY = footing + STAND - crouch * .3 - r * .05 - (feet.moving ? r * .035 * feet.beat(c.duty) : 0) + breath * .15;
+    const baseY = footing + STAND - crouch * .3 - r * .02 - (feet.moving ? r * .055 * feet.beat(c.duty, HIP_LAG / hz / c.cycle) : 0) + breath * .15;
     const middle = planted.length ? planted.reduce((s, q) => s + q.x + f * .03, 0) / planted.length : this.x;
 
     const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: lean * .45, rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath] });
@@ -277,9 +283,9 @@ export class Body {
       return;
     }
     const tiptoe = offset.y > .01;
-    const speed = (feet.moving ? 5 : 3) * hz;
+    const speed = (feet.moving ? HIP_HZ : 3) * hz;
     // The spring follows late by a known time, so aim that far ahead.
-    const lag = feet.moving ? .85 / (Math.PI * speed) : 0;
+    const lag = feet.moving ? HIP_LAG / hz : 0;
     const path = (t: number) => feet.path(px + this.vx * t);
     let goal = baseY + offset.y;
     if (feet.moving) goal += path(lag) - footing + .006;
@@ -287,8 +293,8 @@ export class Body {
     // Come down in a smooth curve that bottoms out as the foot lands, instead of dropping onto it.
     // Downhill the whole path sinks as well, so only the rest has to be braked.
     const next = feet.nextLanding();
-    if (feet.moving && next !== null && next > lag)
-      goal = Math.min(goal, feet.ceiling(c, px, STRAIGHT, tiptoe, next + 1e-6) - Math.min(0, path(next) - path(lag)) + SINK / 2 * (next - lag) ** 2);
+    if (feet.moving && next !== null)
+      goal = Math.min(goal, feet.ceiling(c, px, STRAIGHT, tiptoe, next + 1e-6) - Math.min(0, path(Math.max(next, lag)) - path(lag)) + lerp(SINK, FALL, c.run) / 2 * Math.max(0, next - lag) ** 2);
     if (feet.moving) {
       // Climbing, the front leg pushes the body up at a limited speed instead of springing it up.
       const push = .35 + 1.5 * Math.max(0, (path(.1) - path(0)) / .1);

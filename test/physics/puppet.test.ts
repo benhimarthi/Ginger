@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PARTS } from '../../src/physics/parts';
 import { Puppet } from '../../src/physics/puppet';
-import { course } from '../../src/domain/terrain';
+import { course, wayOut } from '../../src/domain/terrain';
 const DT = 1 / 120, D = (a: any, b: any) => Math.hypot(a.x - b.x, a.y - b.y);
 const log = (...a: unknown[]) => process.env.LOG && appendFileSync(process.env.LOG, a.join(' ') + '\n');
 const flat = () => 0;
@@ -18,7 +18,7 @@ function run(p: Puppet, secs: number, each?: (t: number) => void) {
       if (p.brain.feet[i].mode === 'plant' && p.brain.feet[i].since > .04) r.foot = Math.max(r.foot, D(q.ankles[i], g.ankles[i]));
     }
     r.off = Math.max(r.off, D(q.head, g.head), D(q.pelvis, g.pelvis));
-    p.probe().forEach(({ at: c, v }, i) => { expect(Number.isFinite(c.x + c.y)).toBe(true); const h = c.y - (p as any).ground(c.x); if (h < r.low) { r.low = h; r.where = p.state + ' ' + PARTS[i].name; } r.speed = Math.max(r.speed, v); });
+    p.probe().forEach(({ at: c, v }, i) => { expect(Number.isFinite(c.x + c.y)).toBe(true); const o = wayOut((p as any).ground, c), h = o.x || o.y ? -Math.hypot(o.x, o.y) : c.y - (p as any).ground(c.x); if (h < r.low) { r.low = h; r.where = p.state + ' ' + PARTS[i].name; } r.speed = Math.max(r.speed, v); });
   }
   return r;
 }
@@ -59,7 +59,7 @@ describe('physical body', () => {
       if (R() < .008) Object.assign(p.brain.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), crouch: R() < .2, jump: R() < .3 });
       if (Math.abs(p.brain.x) > 11.5) p.brain.input.move = -Math.sign(p.brain.x);
     });
-    show('beating', r, p); expect(r.gap).toBeLessThan(.12); expect(r.low).toBeGreaterThan(-.3);
+    show('beating', r, p); expect(r.gap).toBeLessThan(.12); expect(r.low).toBeGreaterThan(-.2);
     Object.assign(p.brain.input, { move: 0, run: 0, crouch: false }); run(p, 9); standing(p);
   });
 });

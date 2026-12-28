@@ -162,7 +162,7 @@ export class Feet {
     return (a + b) / 2;
   }
   /** Rise and fall of a running body, 1 = lowest. */
-  beat(duty: number) { return Math.cos(4 * Math.PI * (this.phase - duty / 2)); }
+  beat(duty: number, ahead: number) { return Math.cos(4 * Math.PI * (this.phase + ahead - duty / 2)); }
   /** Height of the line through the last, current and next footholds: a staircase becomes a ramp. */
   path(x: number) {
     const pts = this.list.flatMap(q => (q.mode === 'swing' ? [q.x, q.to] : [q.x])).sort((a, b) => a - b);
@@ -180,7 +180,7 @@ export class Feet {
     let top = 99;
     this.list.forEach((q, i) => {
       const turn = (this.phase + i * .5) % 1;
-      if (q.mode === 'plant' ? this.moving && ((c.duty - turn + 1) % 1) * c.cycle < ahead : q.mode !== 'swing' || (1 - q.t) * q.dur > ahead) return;
+      if (q.mode === 'plant' ? this.moving && ((c.duty - turn + 1) % 1) * c.cycle < Math.max(ahead, .02) : q.mode !== 'swing' || (1 - q.t) * q.dur > ahead) return;
       const landing = q.mode === 'swing', x = landing ? q.to : q.x, slope = landing ? this.slopeAt(x) : q.slope;
       // The further the hips are past the foot, the more its heel may lift.
       const heel = tiptoe ? 1 : clamp(((px - x) * this.facing - .03) / .2, 0, 1);

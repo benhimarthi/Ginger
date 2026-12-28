@@ -14,6 +14,14 @@ export const course: Ground = x => {
   return 0;
 };
 
+/** Shortest way out for a point under the ground: straight up, or sideways through a stair's face. */
+export function wayOut(ground: Ground, p: Vec): Vec {
+  const up = ground(p.x) - p.y;
+  if (up <= 0) return { x: 0, y: 0 };
+  for (let d = .02; d < Math.min(up, .3); d += .02) for (const s of [-1, 1]) if (ground(p.x + s * d) <= p.y) return { x: s * d, y: 0 };
+  return { x: 0, y: up };
+}
+
 /** The course runs from -EDGE to EDGE. */
 export const EDGE = 13;
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */

@@ -11,7 +11,7 @@ import { SIZE } from '../domain/anatomy';
 import { Body } from '../domain/body/body';
 import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
-import { EDGE, outline, type Ground } from '../domain/terrain';
+import { EDGE, outline, wayOut, type Ground } from '../domain/terrain';
 import { faceTurn, goalsOf, type Goal } from './goals';
 import { HEAD, HOPS, isFoot, isLeg, LIMB, MASS, PARTS } from './parts';
 
@@ -212,14 +212,15 @@ export class Puppet {
       const q = this.parts[this.tug.part], c = q.getWorldCenter(), v = q.getLinearVelocity(), k = 900, d = 90;
       q.applyForceToCenter({ x: clamp((this.tug.to.x - c.x) * k - v.x * d, -1500, 1500), y: clamp((this.tug.to.y - c.y) * k - v.y * d, -1500, 1500) });
     }
-    this.floor();
+    this.floor(dt);
     this.incoming.clear();
     this.world.step(dt, 10, 6);
     // Safety: a part torn away by a snag is put straight back on its joint.
     this.parts.forEach((q, i) => {
       if (this.split(i) < .05) return;
       const a = this.joints[i].getAnchorA(), b = this.joints[i].getAnchorB(), c = q.getPosition();
-      q.setTransform({ x: c.x + a.x - b.x, y: c.y + a.y - b.y }, q.getAngle());
+      const at = { x: c.x + a.x - b.x, y: c.y + a.y - b.y };
+      q.setTransform(at, this.clearAngle(i, at, q.getAngle()));
       q.setLinearVelocity(this.parts[PARTS[i].parent].getLinearVelocityFromWorldPoint(a));
     });
     const hits = this.queue; this.queue = [];
@@ -286,16 +287,34 @@ export class Puppet {
     const a = j.getAnchorA(), b = j.getAnchorB();
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
-  /** Loose limbs do not always collide with the ground; lift any that end up inside it. */
-  private floor() {
+  /** The nearest angle at which a part hanging from `at` does not point into the ground. */
+  private clearAngle(i: number, at: Vec, ang: number) {
+    const tip = isFoot(i) ? { x: F.toe * this.facing, y: -F.height } : { x: 0, y: PARTS[i].len * (PARTS[i].up ? 1 : -1) };
+    for (let d = 0; d < 3; d += .1) for (const a of [ang + d, ang - d]) {
+      const t = rotate(tip.x, tip.y, a);
+      if (at.y + t.y > this.ground(at.x + t.x) - .02) return a;
+    }
+    return ang;
+  }
+  /** Loose limbs do not always collide with the ground: stop any about to go through it, and bring back any that did. */
+  private floor(dt: number) {
     this.parts.forEach((b, i) => {
       const len = PARTS[i].len * (PARTS[i].up ? 1 : -1), pts = isFoot(i) ? [[-F.heel * this.facing, -F.height], [F.toe * this.facing, -F.height]] : [[0, 0], [0, len]];
       const thick = i === HEAD ? SIZE.head : i < HEAD ? PARTS[i].width * .45 : 0;
-      let deep = 0;
-      for (const [x, y] of pts) { const w = b.getWorldPoint({ x, y }); deep = Math.max(deep, this.ground(w.x) - w.y + (i === HEAD && !y ? 0 : thick)); }
-      if (deep < .012) return;
-      const v = b.getLinearVelocity(), out = this.split(i) > .04 ? Math.min(.6, deep * 5) : Math.min(9, deep * 45);
-      if (v.y < out) b.setLinearVelocity({ x: v.x * .9, y: out });
+      let deep = 0, side = 0, soon = 0;
+      for (const [x, y] of pts) {
+        const w = b.getWorldPoint({ x, y }), top = this.ground(w.x), out = wayOut(this.ground, w);
+        if (out.x) { if (Math.abs(out.x) > Math.abs(side)) side = out.x; continue; }
+        deep = Math.max(deep, top - w.y + (i === HEAD && !y ? 0 : thick));
+        soon = Math.max(soon, top - w.y - b.getLinearVelocityFromWorldPoint(w).y * dt);
+      }
+      let v = b.getLinearVelocity();
+      // Hits can drive a foot down at 14 m/s, more than 10 cm in one tick.
+      if (soon > .03 && deep < .03) b.setLinearVelocity(v = { x: v.x, y: v.y + (soon - .01) / dt } as typeof v);
+      if (side) b.setLinearVelocity({ x: Math.sign(side) * Math.max(v.x * Math.sign(side), Math.min(5, Math.abs(side) * 45)), y: v.y });
+      if (side || deep < .012) return;
+      const lift = this.split(i) > .04 ? Math.min(.6, deep * 5) : Math.min(9, deep * 45);
+      if (v.y < lift) b.setLinearVelocity({ x: v.x * .9, y: lift });
     });
   }
 
