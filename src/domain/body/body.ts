@@ -342,7 +342,7 @@ export class Body {
   getUp(lying: Pose) {
     const { x } = lying.pelvis, f = lying.facing;
     this.place(x, f, .5); this.pose = lying;
-    this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.ground, from, way as Facing, far).d, Math.max(0, EDGE - from * way)));
+    this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.ground, from, way as Facing, far).d, Math.max(0, EDGE - from * way)), this.control);
   }
   /** Face the other way. Lean angles are facing-relative, so negating them keeps the body where it is. */
   private flip() {

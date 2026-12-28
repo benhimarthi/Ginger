@@ -49,6 +49,9 @@ function joints(root: Vec, m: Vec, e: Vec, body: number, mid1: number, mid2: num
   return [near(a + body, mid1), near(hang(m, e) - a, mid2)];
 }
 
+/** How fast it goes with no mastery, and with all of it. Halfway between, the times above are as they are. */
+const HEAVY = .65, NIMBLE = 1 / HEAVY;
+
 /** Lying on its back, rather than on its front? */
 export const onItsBack = (p: Pose) => (p.spine[3].x - p.pelvis.x) * p.facing < 0;
 
@@ -57,7 +60,8 @@ export class GetUp {
   private rows: Row[]; private first: Row; private shift = 0; private x0: number;
   /** The foot that is planted first. */
   readonly lead: number; readonly speed = 0;
-  constructor(from: Pose, private ground: Ground, /** Metres free this way from x, up to `far`. */ free: (x: number, way: number, far: number) => number) {
+  constructor(from: Pose, private ground: Ground, /** Metres free this way from x, up to `far`. */ free: (x: number, way: number, far: number) => number, /** Mastery of movement, 0 to 1. */ mastery: number) {
+    this.rate = HEAVY * (NIMBLE / HEAVY) ** mastery;
     const f = from.facing, back = onItsBack(from), deg = (a: number, near: number) => near + wrap(a - near * RAD) / RAD;
     this.x0 = from.pelvis.x;
     const lean = [0, 1, 2].map(i => Math.atan2((from.spine[i + 1].x - from.spine[i].x) * f, from.spine[i + 1].y - from.spine[i].y));
@@ -73,12 +77,12 @@ export class GetUp {
     const stand = this.x0 + f * this.rows[this.rows.length - 1][1][0];
     for (const way of [-1, 1]) this.shift -= way * (ROOM - free(stand, way, ROOM));
   }
-  private bends: number[]; private legs: number[][]; private arms: number[][];
+  private rate: number; private bends: number[]; private legs: number[][]; private arms: number[][];
   private get end() { return this.rows[this.rows.length - 1][0]; }
   get done() { return this.s >= this.end; }
 
   step(dt: number, f: Facing): Pose {
-    this.s = Math.min(this.end, this.s + dt);
+    this.s = Math.min(this.end, this.s + dt * this.rate);
     const t = this.s, { first, rows, ground } = this, at = (get: (r: Row) => number, start = get(first)) => curve([[0, start], ...rows.map((r): Key => [r[0], get(r)])], t);
     const shift = this.shift * smooth(clamp(t / .6, 0, 1));
     const place = (k: 1 | 4 | 5 | 6 | 7): Vec => { const x = this.x0 + f * at(r => r[k][0]) + shift; return { x, y: ground(x) + at(r => r[k][1]) }; };
