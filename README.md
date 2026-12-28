@@ -41,7 +41,7 @@ Dependencies point inwards only. `test/architecture/layers.test.ts` fails if a f
 
 `src/domain/style` holds movement measured from a reference video, as joint angles over one stride. It never plays back by itself: the brain blends its procedural movement towards it before inverse kinematics and physics, so feet still follow the ground. The sprint uses all of it; the run uses its arms and legs but little of its forward lean. `Body.style` sets the strength, 0 being purely procedural.
 
-Jumps charge while the button is held. Hard landings go into a roll (`roll.ts`) or a deep crouch. Flying into a wall is a crash, unless `Body.control` (the player's skill, 0 to 1) is high enough for the speed: then the character lands on the wall, and jump kicks off it.
+Jumps charge while the button is held. Hard landings go into a roll (`roll.ts`) or a deep crouch. Pressing crouch while running rolls as well. Flying into a wall is a crash, unless `Body.control` (the player's skill, 0 to 1) is high enough for the speed: then the character lands on the wall, and jump kicks off it.
 
 Slopes: the body leans with the hill and loses speed on it. Climbing, a run turns into a walk between 22 and 33 degrees (`HIKE`). Above 40 degrees (`HOLD` in `body.ts`) the feet no longer hold: the character slides unless the player keeps pushing uphill. Then it climbs on all fours, each hand holding one spot until the body has passed it. Above 60 degrees (`LIMIT`) nothing holds and it slips back.
 

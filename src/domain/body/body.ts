@@ -13,7 +13,7 @@ import { clamp, lerp, RAD, smooth, Spring, type Facing, type Vec } from '../math
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
 import { SPRINT } from '../style/sprint';
 import { sample, stridePhase } from '../style/style';
-import { slopeOf, wallAhead, type Ground } from '../terrain';
+import { edgeAhead, slopeOf, wallAhead, type Ground } from '../terrain';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
 import type { Frame } from './frame';
@@ -130,6 +130,10 @@ export class Body {
   /** Seconds since the button was let go and the body waits for a foot to push with. */
   private letGo = 0;
   private roll: Roll | null = null;
+  /** Crouch pressed while running asks for a roll; the wish is kept for a moment. */
+  private rollAsk = 0;
+  private rollLoss = 0;
+  private ducking = false;
   /** Landed on a wall: where it is, which way, and for how long. */
   private perch: { wall: number; way: Facing; t: number } | null = null;
   /** The leg that comes up first out of a roll, or -1. */
@@ -175,6 +179,9 @@ export class Body {
     this.crash = 0;
     this.time += dt;
     this.followTargets(dt);
+    this.rollAsk = this.input.crouch && !this.ducking ? .15 : Math.max(0, this.rollAsk - dt);
+    this.ducking = this.input.crouch;
+    if (this.rollAsk && !this.roll && !this.perch && this.mayDive()) this.dive(this.footwork.foremost, 1);
     if (this.roll) { this.rollOn(this.roll, dt); return; }
     if (this.perch) { this.holdWall(this.perch, dt); return; }
     const c = this.travel(dt);
@@ -198,7 +205,7 @@ export class Body {
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = null; this.slam = this.letGo = 0; this.jumpAsk = this.absorb = 0; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = null; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.twist, ...this.rel]) q.reset();
@@ -411,13 +418,10 @@ export class Body {
     // Flying into a steep slope: too hard is a crash, otherwise only the speed along it is left.
     if (slope * this.vx > 0 && Math.abs(slope) > HOLD && hit / Math.hypot(1, slope) > HARD + this.control * MASTERY) this.crash = this.vx;
     if (slope * this.vx > 0 && Math.abs(slope) > .5) { const left = (this.vx + slope * this.height.v) / (1 + slope * slope); this.vx = left * this.vx > 0 ? left : 0; }
-    const way = Math.sign(this.vx), ahead = x + way * 1.2;
     this.grounded = c.grounded = true;
     this.floor.x = this.ground(x);
-    const clear = Math.abs(slope) < HOLD && Math.abs(slopeOf(this.ground, ahead)) < HOLD && slopeOf(this.ground, ahead) * way < .5;
-    if (hit > HARD && c.speed > ROLLING && way === this.facing && clear) {
-      const first = lead < 0 ? this.footwork.foremost : lead;
-      this.roll = new Roll(this.pose, this.x, first, clamp(2.4 / c.speed, .58, .85), this.ground);
+    if (hit > HARD && c.speed > ROLLING && this.roomToRoll()) {
+      this.dive(lead < 0 ? this.footwork.foremost : lead, 2.5);
       return;
     }
     const hard = clamp((hit - HARD) / 2 + .5, 0, 1) * (hit > HARD ? 1 : 0);
@@ -425,13 +429,28 @@ export class Body {
     this.absorb = Math.max(clamp(hit / 4.2, 0, 1) * (lead < 0 ? 1.15 : .35), hard * 1.7);
     this.footwork.land(c, hard ? -1 : lead);
   }
+  /** Running, on firm ground and not about to jump. */
+  private mayDive() {
+    return this.grounded && !this.sliding && this.jumpT < 0 && this.stun < .3 && Math.abs(this.vx) > (this.walkSpeed + this.runSpeed) / 2 && this.roomToRoll();
+  }
+  /** Moving forwards, on ground gentle enough, with no wall or edge within the length of a roll. */
+  private roomToRoll() {
+    const way = Math.sign(this.vx), far = Math.abs(this.vx) * .6 + 1, ahead = slopeOf(this.ground, this.x + way * 1.2);
+    return way === this.facing && Math.abs(slopeOf(this.ground, this.x)) < HOLD && Math.abs(ahead) < HOLD && ahead * way < .5
+      && wallAhead(this.ground, this.x, way, far).d > far && edgeAhead(this.ground, this.x, way, far) > far;
+  }
+  /** Go into a roll that costs `loss` m/s every second. */
+  private dive(lead: number, loss: number) {
+    this.roll = new Roll(this.pose, this.x, lead, clamp(2.4 / Math.abs(this.vx), .58, .85), this.ground);
+    this.rollLoss = loss; this.rollAsk = 0;
+  }
   private rollOn(roll: Roll, dt: number) {
     const { input } = this, f = this.facing, pace = input.move * f > 0 ? 2.4 : 1;
     if (input.jump) this.jumpAsk = .15;
     input.jump = false;
     this.stun = Math.max(0, this.stun - dt * 1.3);
     // Rolling costs speed, more when the player does not want to go on.
-    this.vx = f * Math.max(Math.min(pace, Math.abs(this.vx)), Math.abs(this.vx) - (pace > 1 ? 2.5 : 6) * dt);
+    this.vx = f * Math.max(Math.min(pace, Math.abs(this.vx)), Math.abs(this.vx) - (pace > 1 ? this.rollLoss : 6) * dt);
     this.stopAtWall();
     this.x += this.vx * dt; this.lastVx = this.vx;
     const p = this.pose = roll.step(this.x, f, dt);

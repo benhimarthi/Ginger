@@ -24,7 +24,7 @@ function run(b: Body, secs: number, each?: (t: number) => void) {
     for (const k of ['pelvis', 'head'] as const) jump = Math.max(jump, D(p[k], prev[k]) / DT);
     if (f0 === b.facing) for (const i of [0, 1]) jump = Math.max(jump, D(p.knees[i], prev.knees[i]) / DT / 2);
     for (const k of p.knees) knee = Math.min(knee, k.y - g(k.x));
-    sink = Math.max(sink, .3 - p.pelvis.y);
+    if (!b.rolling) sink = Math.max(sink, .3 - p.pelvis.y); // rolling, the hips do touch the ground
     prev = p;
   }
   expect(sink).toBeLessThan(.05);

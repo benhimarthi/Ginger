@@ -1,5 +1,5 @@
 /**
- * Rolling out of a hard landing: fold up, go once round over the back, come up on the feet.
+ * Rolling, out of a hard landing or on purpose from a run: fold up, go once round over the back, come up on the feet.
  * The body is posed by joint angles and turned as a whole; whichever part is lowest rests on the ground,
  * so it rolls over its own shape, on a slope as well.
  */
