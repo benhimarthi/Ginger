@@ -96,7 +96,7 @@ shapes.engine.runRenderLoop(() => {
   health.draw(puppet.health / 100, puppet.pose().head, puppet.health < 100);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
   ropes.draw(puppet.ropes);
-  shadows.draw(puppet.pose(), up && brain.streaking, real);
+  shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);
   character.draw(puppet.pose());
   screen.show(controls.held); $('pads').classList.toggle('left', brain.facing < 0);
   report();

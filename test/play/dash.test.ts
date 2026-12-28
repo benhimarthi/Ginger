@@ -42,6 +42,11 @@ describe('dash', () => {
     for (const presses of [[1], [1, 1.17]]) for (const input of [{}, { move: 1, run: 1 }]) { let up = 0, hip = 9, n = 0; dash('forth', presses, { input, each: p => { if (!p.brain.dashing) { n = 0; return; } if (++n < 10) return; const q = p.pose(); up = Math.max(up, ...q.ankles.map(a => a.y - .08)); hip = Math.min(hip, q.pelvis.y); } }); expect(up).toBeLessThan(.045); expect(hip).toBeGreaterThan(.5); expect(hip).toBeLessThan(.85); }
   });
   it('two slow presses are two single dashes', () => { const r = dash('forth', [1, 1.6]); expect(r.shadows).toBe(0); expect(r.far).toBeGreaterThan(3.8); const s = dash('back', [1, 1.6]); expect(s.springs).toBe(0); expect(s.far).toBeLessThan(-2.8); });
+  it('the quick handspring leaves shadows, and so does the recovery after a blast', () => {
+    expect(dash('back', [1, 1.15]).shadows).toBeGreaterThan(30);
+    const p = new Puppet(() => 0, 0), b = p.brain; b.control = 1; for (let i = 0; i < 60; i++) p.step(DT); expect(b.streaking).toBe(false); p.blast({ x: b.x + 2, y: .1 }); let n = 0;
+    for (let i = 0; i < 600; i++) { p.step(DT); if (b.streaking) n++; } expect(n).toBeGreaterThan(100); expect(b.streaking).toBe(false);
+  });
   it('the handspring takes 40% mastery and room; without them it is a longer dash', () => {
     const low = dash('back', [1, 1.15], { control: .35 }); expect(low.springs).toBe(0); expect(low.far).toBeLessThan(-2.4); expect(dash('back', [1, 1.15], { control: .4 }).springs).toBe(1);
     const wall = dash('back', [1, 1.15], { ground: x => (x < -3 ? 4 : 0) }); expect(wall.springs).toBe(0); expect([...wall.states]).toEqual(['up']); expect(wall.b.x).toBeGreaterThan(-2.8);

@@ -3,8 +3,8 @@ import { characterView } from './character-view';
 import { COLOR } from './palette';
 import type { Shapes } from './shapes';
 
-/** Seconds between two shadows, and until one is gone. */
-const EVERY = .032, LIFE = .42, MOST = 9;
+/** Seconds between two shadows of a dash, and of a body turning over, which covers less ground; and until one is gone. */
+const EVERY = .032, TURNING = .06, LIFE = .42, MOST = 9;
 
 /** What a very fast move leaves behind: still figures of the body where it just was, growing paler until they are gone. */
 export function shadowView(S: Shapes) {
@@ -12,7 +12,7 @@ export function shadowView(S: Shapes) {
   let next = 0, wait = 0;
   figures.forEach(g => g.view.show(false));
   return {
-    draw(pose: Pose, fast: boolean, dt: number) {
+    draw(pose: Pose, fast: boolean, turning: boolean, dt: number) {
       for (const g of figures) {
         if (g.age >= LIFE) continue;
         g.age += dt; g.view.show(g.age < LIFE);
@@ -20,7 +20,7 @@ export function shadowView(S: Shapes) {
       }
       wait -= dt;
       if (!fast || wait > 0) return;
-      const g = figures[next = (next + 1) % MOST]; g.age = 0; g.view.tint(COLOR.shadows[0]); g.view.draw(pose); g.view.show(true); wait = EVERY;
+      const g = figures[next = (next + 1) % MOST]; g.age = 0; g.view.tint(COLOR.shadows[0]); g.view.draw(pose); g.view.show(true); wait = turning ? TURNING : EVERY;
     },
   };
 }

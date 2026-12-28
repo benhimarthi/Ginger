@@ -237,7 +237,7 @@ export class Body {
   get flipping() { return this.turn_ !== null && !this.dashing; }
   get dashing() { return this.turn_ instanceof Dash; }
   /** So fast that it leaves shadows behind. */
-  get streaking() { return this.turn_ instanceof Dash && this.turn_.streaking; }
+  get streaking() { return this.turn_ instanceof Handspring || (this.turn_ instanceof Dash && this.turn_.streaking); }
   /** In a handspring, or about to go into one. */
   get recovering() { return this.carried > 0 || this.turn_ instanceof Handspring; }
   /** Enough control for flips. */
