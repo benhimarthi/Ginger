@@ -71,7 +71,7 @@ describe('leaping from one rooftop to the next', () => {
     };
     it('both hands catch the edge and stay on it, the body hangs with the feet on the wall, then climbs up and runs on', { timeout: 20000 }, () => {
       for (const control of [0, 1]) for (const lead of [.15, .25, .35, .5, .7]) {
-        const r = short(lead, b => { b.control = control; }); expect(r.states).toEqual(['up']); expect(r.held).toBeGreaterThan(1.6); expect(r.held).toBeLessThan(2.4);
+        const r = short(lead, b => { b.control = control; }); expect(r.states).toEqual(['up']); expect(r.held).toBeGreaterThan(1.6); expect(r.held).toBeLessThan(control ? 2.2 : 3); // a beginner crawls on from the edge
         expect(r.tight).toBeGreaterThan(.9); expect(r.face).toBe(0); expect(r.low).toBeLessThan(-.8); expect(r.foot).toBeGreaterThan(.03); expect(r.foot).toBeLessThan(.15);
         expect(r.cut).toBeLessThan(.07); expect(r.gap).toBeLessThan(.15); expect(r.past).toBeGreaterThan(1);
       }

@@ -20,7 +20,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Leap to the next platform: jump while running at a gap. The landing takes up the speed it came with: a hop runs on, more puts a hand down, a lot takes a roll. Just short, it grabs the edge and pulls itself up | A / Cross | Space, W or up arrow |
 | Dash forward: closes the distance at once. Twice: further. The fastest moves (this, the quick handspring and the recovery after a blast) leave shadows behind | RB / R1 | R |
 | Dash back, still facing the same way. Twice: a quick back handspring (40% movement mastery; below that a longer dash) | LB / L1 | Q |
-| Rope: jump at it to hang on. Left and right swing it, from a standstill too. Jump lets go, with a backflip from 40% movement mastery, crouch drops | A / Cross, left stick | Space, A and D |
+| Rope: jump at it to hang on. Left and right swing it, from a standstill too. Up climbs it, holding crouch slides down. Jump lets go, with a backflip from 40% movement mastery, a tap on crouch drops | A / Cross, left stick or D-pad | Space, A and D, W or up arrow, S |
 | Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip. All flips take 40% movement mastery: below that this is a jump, and obstacles are vaulted | Y / Triangle | F |
 
 ## Layers
@@ -57,6 +57,16 @@ Jump at an obstacle no higher than the chest gets over it (`Body.tackle`): walki
 Slopes: the body leans with the hill and loses speed on it. Climbing, a run turns into a walk between 22 and 33 degrees (`HIKE`). Above 40 degrees (`HOLD` in `body.ts`) the feet no longer hold: the character slides unless the player keeps pushing uphill. Then it climbs on all fours, each hand holding one spot until the body has passed it. Above 60 degrees (`LIMIT`) nothing holds and it slips back.
 
 The rope is a chain of small weights (`src/domain/rope.ts`). Hanging on it (`src/domain/body/swing.ts`) the body is the weight of a pendulum: it brings its own speed, the player's pushes add to the swing, and letting go gives the speed back.
+
+Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.ts`), as tables of where hips, feet and hands are at each moment:
+
+- standing in front of it: jump to the edge, step up the wall foot by foot, chest over, a leg kicks out behind, crouched on top;
+- running: a foot on the wall, push down, hang tucked, prop up (`scale` in `moves.ts`, after a drawing);
+- sprinting: the run goes on up the wall and over without hanging;
+- caught by the edge after a leap: from 40% mastery both legs are thrown up in front and the body folds over the edge, below that foot by foot;
+- below 40% mastery it comes off the edge crawling, if the top is level for 2.6 m and the stick is still held.
+
+A rope is climbed with the legs below 40% mastery (knees up, push, reach) and with the arms alone above.
 
 Jump poses are in `src/domain/body/air.ts`: a two-footed jump when standing or walking, a leap from one foot when running.
 

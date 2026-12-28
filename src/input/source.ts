@@ -8,6 +8,10 @@ export interface Held {
   sprint: number;
   crouch: boolean;
   jump: boolean;
+  /** Pushing up, to climb a rope. */
+  up: boolean;
+  /** A key for up that jumps as well. */
+  hop?: boolean;
   flip: boolean;
   /** Dash the way it faces, and away from it. */
   forth: boolean;
@@ -15,7 +19,7 @@ export interface Held {
 }
 export interface Source { read(): Held }
 
-export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, flip: false, forth: false, back: false };
+export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, up: false, flip: false, forth: false, back: false };
 
 const DEAD = .18, WALK = .65;
 /** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */
@@ -26,3 +30,4 @@ export function pace(tilt: number): Pick<Held, 'move' | 'run'> {
 }
 /** Pulling the stick clearly down crouches. y is + downwards. */
 export const crouches = (x: number, y: number) => y > .6 && y > Math.abs(x) * .8;
+export const reachesUp = (x: number, y: number) => crouches(x, -y);

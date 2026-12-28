@@ -1,4 +1,4 @@
-import { crouches, NOTHING, pace, type Held, type Source } from './source';
+import { crouches, NOTHING, reachesUp, pace, type Held, type Source } from './source';
 
 /** The parts of a browser Gamepad that are used here. */
 export interface Pad { id: string; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }
@@ -11,7 +11,7 @@ export function readPad(p: Pad): Held {
   return {
     move: cross || stick.move,
     run: Math.max(cross ? 0 : stick.run, squeezed(6)),
-    sprint: squeezed(7), crouch: on(1) || on(13) || crouches(x, y), jump: on(0), flip: on(3), back: on(4), forth: on(5),
+    sprint: squeezed(7), crouch: on(1) || on(13) || crouches(x, y), jump: on(0), up: on(12) || reachesUp(x, y), flip: on(3), back: on(4), forth: on(5),
   };
 }
 

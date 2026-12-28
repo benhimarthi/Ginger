@@ -14,6 +14,13 @@ const HANG: Shape = { tilt: 0, rel: [0, -1, -2], head: 8, thigh: [16, -4], knee:
 const KICK: Shape = { tilt: 0, rel: [6, 7, 6], head: 14, thigh: [84, 66], knee: [22, 40], foot: [-18, -24], arm: [165, 165], elbow: [10, 10] };
 const FOLD: Shape = { tilt: 0, rel: [-5, -6, -5], head: -6, thigh: [-14, -30], knee: [74, 92], foot: [-40, -44], arm: [165, 165], elbow: [10, 10] };
 
+/** Climbing with the legs ("Climbing A Rope"): knees drawn up to the chest, then pushed long. With the arms alone ("Rope Climb") the legs just hang and tread. */
+const TUCK: Shape = { tilt: 0, rel: [7, 9, 8], head: 10, thigh: [104, 88], knee: [112, 98], foot: [-6, -12], arm: [165, 165], elbow: [10, 10] };
+const LONG: Shape = { tilt: 0, rel: [0, 1, 1], head: 16, thigh: [24, 6], knee: [20, 16], foot: [-26, -34], arm: [165, 165], elbow: [10, 10] };
+const TREAD: Shape[] = [[26, -14], [-12, 24]].map((thigh, i) => ({ tilt: 0, rel: [1, 2, 2], head: 16, thigh, knee: i ? [30, 18] : [18, 30], foot: [-24, -30], arm: [165, 165], elbow: [10, 10] }));
+/** How much higher one round of it gets, how near the top it goes, and how fast it slides down. */
+const ROUND = .42, HIGHEST = .7, SLIDE = 1.5;
+
 /** From the upper hand down to the shoulders and to the middle of the body, and from hand to hand. */
 const DROP = .52, BODY = .82, HANDS = .15;
 /** How far the shoulders stay behind the rope, so that it passes in front of the face. */
@@ -35,6 +42,8 @@ export class Swing {
   private grips: { s: number; from: number; t: number }[];
   private top: number;
   private f: number;
+  /** Climbing: how far through a round, where the round began, and how much of the pose it has taken over. */
+  private round = -1; private base = 0; private busy = 0; private tread = 0; private armsOnly = false;
   /** Speed of the body, m/s. */
   v: Vec;
 
@@ -49,6 +58,23 @@ export class Swing {
     let high = -Infinity; for (let d = -4.4; d <= 4.4; d += .2) high = Math.max(high, ground(spec.x + d));
     this.top = Math.max(1, Math.min(s, spec.y - high - CLEAR));
   }
+  /** Hanging as low as it can. */
+  get lowest() { return this.s >= this.top - .02; }
+  /** Up hand over hand for as long as it is asked to, a round at a time; or sliding down. */
+  private climb(dt: number, way: number, seconds: number, armsOnly: boolean) {
+    const { grips, top } = this;
+    if (this.round < 0 && way > 0 && this.s <= top + .001 && this.s - ROUND >= HIGHEST && grips.every(h => h.t >= 1)) { this.round = 0; this.base = this.s; this.armsOnly = armsOnly; }
+    this.busy = clamp(this.busy + (this.round >= 0 ? dt : -dt) / .16, 0, 1);
+    if (this.round < 0) {
+      if (way < 0 && this.s < top) { const to = Math.min(top, this.s + SLIDE * dt * smooth(this.t / .2)); grips.forEach((h, i) => { h.s = h.from = to + i * HANDS; h.t = 1; }); this.s = to; }
+      return;
+    }
+    const q = this.round = Math.min(1, this.round + dt / seconds), up = (from: number, until: number) => this.base - ROUND * smooth((q - from) / (until - from));
+    const [body, high, low] = this.armsOnly ? [this.base - ROUND * q, up(.5, 1), up(0, .5)] : [up(.36, .72), up(.64, .82), up(.8, 1)];
+    this.s = body; [high, low + HANDS].forEach((s, i) => { grips[i].s = grips[i].from = s; grips[i].t = 1; });
+    if (this.armsOnly) this.tread += dt / seconds;
+    if (q >= 1) { this.round = -1; if (way > 0) this.climb(0, way, seconds, armsOnly); }
+  }
   /** From the fixed point to the weight. */
   private get arm() { return this.s + BODY; }
   /** The widest angle it reaches with what speed it has now. */
@@ -57,9 +83,11 @@ export class Swing {
   private shoulder(): Vec { const p = this.point(this.s), a = this.lean.x; return { x: p.x + Math.sin(a) * DROP - this.f * Math.cos(a) * BEHIND, y: p.y - Math.cos(a) * DROP - this.f * Math.sin(a) * BEHIND }; }
   shove(dv: number) { this.turning += dv * Math.cos(this.angle) / this.arm; }
 
-  step(dt: number, move: number, pose: Pose, heavy: number): Pose {
+  /** `climb`: 1 = up, -1 = down. `control` = mastery: from `skilled` on the arms alone do it, and the more of it the quicker. */
+  step(dt: number, move: number, pose: Pose, heavy: number, climb = 0, control = 0, skilled = false): Pose {
     const f = pose.facing, long = this.arm; this.t += dt;
     if (this.s > this.top) { this.s = Math.max(this.top, this.s - CLIMB * dt); this.turning *= (long / this.arm) ** 2; } // shorter, it turns faster
+    else { this.climb(dt, climb, (skilled ? lerp(.8, .5, clamp((control - .4) / .6, 0, 1)) : lerp(1.15, .9, control / .4)) * Math.sqrt(heavy), skilled); this.turning *= long / this.arm; } // on a short rope it would soon go round and round: it keeps its speed, not more
     const slow = Math.abs(this.turning) < .12, along = move * this.turning >= 0 || slow;
     if (move && along) this.turning += move * PUSH * Math.max(0, 1 - (this.reach / WIDEST) ** 4) * dt / Math.sqrt(heavy);
     this.turning += (-this.g / this.arm * Math.sin(this.angle) - this.turning * (AIR + (this.reach > 80 * RAD ? 1.5 : 0))) * dt;
@@ -69,8 +97,10 @@ export class Swing {
     // Kicking while there is a swing to work on; pushing from a standstill, the legs go first.
     const go = clamp(this.turning * f / .9, -1, 1), work = move ? 1 : .45, idle = slow && move ? move * f * .8 : 0;
     const kick = this.kick.step(clamp(go * work + idle * (1 - Math.abs(go)), -1, 1), 1.5, .9, dt);
-    this.lean.step(this.angle + f * kick * .2, 1.7, .7, dt);
-    const k = smooth(this.t / SETTLE), want = kick > 0 ? blend(HANG, KICK, kick) : blend(HANG, FOLD, -kick), s = blend(this.from, want, k);
+    const legs = this.armsOnly ? 0 : this.round < 0 ? 0 : smooth(this.round / .34) * (1 - smooth((this.round - .38) / .34));
+    this.lean.step(this.angle + f * (kick * .2 * (1 - this.busy) + this.busy * (.1 + .24 * legs)), 1.7, .7, dt);
+    const k = smooth(this.t / SETTLE), swing = kick > 0 ? blend(HANG, KICK, kick) : blend(HANG, FOLD, -kick);
+    const climbing = this.armsOnly ? blend(TREAD[0], TREAD[1], .5 - .5 * Math.cos(Math.PI * this.tread)) : blend(LONG, TUCK, legs), want = this.busy ? blend(swing, climbing, smooth(this.busy)) : swing, s = blend(this.from, want, k);
     s.tilt = 0;
     const own = build(s, 0, 0, f), sh = mix(own.shoulders[0], own.shoulders[1], .5), slant = Math.atan2(sh.x * f, sh.y); // the back as a whole follows the lean, however it is bent
     const p = build(s, 0, -f * this.lean.x - slant, f), to = this.shoulder(), r = mix(p.shoulders[0], p.shoulders[1], .5), rest = 1 - k;
@@ -78,7 +108,7 @@ export class Swing {
     // Climbing, one hand lets go and takes hold higher up while the other carries.
     this.grips.forEach((h, i) => {
       const goal = this.s + i * HANDS, other = this.grips[1 - i];
-      if (h.t >= 1 && h.s - goal > .06 && other.t >= 1) { h.from = h.s; h.s = Math.max(this.top + i * HANDS, goal - .2); h.t = 0; }
+      if (h.t >= 1 && h.s - goal > .06 && other.t >= 1) { h.from = h.s; h.s = Math.max(Math.min(this.s, this.top) + i * HANDS, goal - .2); h.t = 0; }
       h.t = Math.min(1, h.t + dt / .16);
       const hold = this.point(lerp(h.from, h.s, smooth(h.t))), out = Math.sin(Math.PI * h.t) * .05, reachK = smooth(this.t / .09);
       const hand = { x: lerp(this.start[i].x + this.v.x * this.t * .5, hold.x + f * out, reachK), y: lerp(this.start[i].y, hold.y, reachK) };
