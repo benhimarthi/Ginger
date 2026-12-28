@@ -25,6 +25,8 @@ const KEYS = [
 ];
 /** Feet leave, hands arrive, hands leave, feet arrive. */
 const OFF = .3, HANDS = .42, PUSH = .76, LAND = .9, END = 1.02;
+/** How much faster than the moments above it is played, and what a full push adds: getting away from danger is quick. */
+const QUICK = 1.8, PUSHED = .35;
 /** How far behind the hands the feet come down, m. */
 const SNAP = .72;
 const F = SIZE.foot, PALM = .035;
@@ -44,8 +46,8 @@ export class Handspring {
   speed = 0;
   /** The more force is behind it, the quicker and longer it is. */
   private rate: number;
-  constructor(pose: Pose, readonly lead: number, force: number, private ground: Ground, /** How much quicker than usual. */ haste = 1) {
-    const push = Math.min(1, force); this.rate = (.95 + .35 * push) * haste;
+  constructor(pose: Pose, readonly lead: number, force: number, private ground: Ground) {
+    const push = Math.min(1, force); this.rate = QUICK + PUSHED * push;
     const f = pose.facing; this.from = shapeOf(pose, lead);
     this.feet = pose.ankles.map((a, i) => ({ a: { ...a }, sole: pose.soles[i] })); this.stand = pose.ankles.map(a => a.x);
     this.x = pose.com.x;

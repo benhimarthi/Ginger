@@ -63,8 +63,6 @@ const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
 const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
-/** How much quicker the handspring out of a dash backwards is than the one after a blast. */
-const HASTE = 1.65;
 /** Flying into something upright faster than this is a crash: no pose can catch it. */
 const CRASH = 2.4;
 /** Highest obstacle that is climbed with the hands, and highest one that is taken at a run. */
@@ -771,7 +769,7 @@ export class Body {
   private springAway() {
     this.tap.twice = false; this.tap.way = 0;
     if (!this.skilled || !this.springRoom(-this.facing)) return false;
-    this.turn_ = new Handspring(this.pose, this.footwork.foremost, 1, this.ground, HASTE); this.absorb = 0; this.climbAsk = false;
+    this.turn_ = new Handspring(this.pose, this.footwork.foremost, 1, this.ground); this.absorb = 0; this.climbAsk = false;
     return true;
   }
   /** Metres of open ground this way, up to `far`: a dash stops short of walls, steps and edges. */
