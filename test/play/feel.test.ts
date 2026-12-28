@@ -47,15 +47,15 @@ describe('feel', () => {
     for (let i = 0; i < 60; i++) { b.step(DT); if (b.grounded) landed = true; else if (landed) again = true; }
     expect(again).toBe(true);
   });
-  for (const agility of [1.6, 3]) it(`stays on its feet through wild stick work, agility ${agility}`, () => {
-    let s = 5; const R = () => (s = s * 16807 % 2147483647) / 2147483647;
+  for (const agility of [1.6, 3]) for (const seed of [5, 11, 23]) it(`stays on its feet through wild stick work, agility ${agility}, seed ${seed}`, () => {
+    let s = seed; const R = () => (s = s * 16807 % 2147483647) / 2147483647;
     const p = new Puppet(course), b = p.brain; b.agility = agility; b.jumpSpeed = 4; let falls = 0;
-    for (let t = 0; t < 60; t += DT) {
+    for (let t = 0; t < 20; t += DT) {
       if (R() < .02) Object.assign(b.input, pace(R() * 2 - 1), { crouch: R() < .15, shortJump: R() < .5 });
       if (R() < .008) b.input.jump = true;
       if (Math.abs(b.x) > 12 && b.x * b.input.move > 0) b.input.move *= -1;
       const was = p.state; p.step(DT); if (was === 'up' && p.state === 'down') falls++;
     }
-    log('wild', agility, 'falls', falls); expect(falls).toBe(0);
+    log('wild', agility, seed, 'falls', falls); expect(falls).toBe(0);
   });
 });
