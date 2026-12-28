@@ -49,7 +49,6 @@ tune();
 // A clicked button must not keep the focus: the next press of Space would click it again.
 addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.target.closest('button')?.blur(); });
 
-// On a small screen the explanation would cover the character.
 
 // ---------- places ----------
 /** From the start to the first rooftop, the platform or the ropes, and back. */
