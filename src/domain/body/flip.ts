@@ -1,49 +1,125 @@
 /**
- * A flip over an obstacle, taken off at a run: the body flies on forwards and turns once, backwards or forwards.
- * Its centre of mass follows a plain ballistic arc, high enough to clear both edges.
+ * A flip over an obstacle at a run, after two reference sheets: both feet come together and push off, the body flies on
+ * and turns once, forwards tucked with the hands on the shins, or backwards arched open with the arms overhead, then
+ * lands on both feet. In the air the centre of mass follows a plain ballistic arc, high enough to clear both edges.
  */
-import { clamp, lerp, smooth, type Facing, type Vec } from '../math';
+import { clamp, lerp, RAD, smooth, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
-import type { Obstacle } from '../terrain';
-import { blend, build, moved, shapeOf, type Shape } from './figure';
+import type { Ground, Obstacle } from '../terrain';
+import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { SIZE } from '../anatomy';
 
-const LEAP: Shape = { tilt: -8, rel: [-6, -8, -8], head: -10, thigh: [34, -4], knee: [30, 22], foot: [-30, -40], arm: [165, 150], elbow: [18, 25] };
-/** Before turning forwards: arms thrown up and over, chest already going down after them. */
-const DIVE: Shape = { tilt: 14, rel: [8, 10, 10], head: 14, thigh: [10, -14], knee: [40, 26], foot: [-34, -44], arm: [150, 135], elbow: [24, 30] };
-const TUCK: Shape = { tilt: 6, rel: [20, 22, 22], head: 8, thigh: [120, 112], knee: [126, 130], foot: [-20, -24], arm: [66, 58], elbow: [66, 74] };
-const LAND: Shape = { tilt: 18, rel: [8, 8, 8], head: -6, thigh: [52, 16], knee: [48, 44], foot: [14, 24], arm: [50, 10], elbow: [50, 60] };
-/** Room the tucked body needs around its centre, and the time a full turn takes. */
-const ROOM = .5, TURN = .95, LONGEST = 1.1;
+const both = (a: number, spread = 0) => [a + spread, a - spread];
+/** Trunk lean, bend of each spine joint, head, thighs, knees, feet, arms, elbows; degrees as in Shape. */
+const shape = (tilt: number, rel: number, head: number, thigh: number, knee: number, foot: number, arm: number, elbow: number, spread = 3): Shape =>
+  ({ tilt, rel: [rel, rel, rel], head, thigh: both(thigh, spread), knee: both(knee, spread), foot: both(foot), arm: both(arm, 4), elbow: both(elbow, 3) });
 
-/** Where behind the edge it comes down: at speed further out, so that the trailing foot clears the far edge as well. */
-export const flipLanding = (o: Obstacle, speed: number) => o.width + Math.max(1.2, .42 * Math.max(speed, (o.d + o.width + 1.2) / LONGEST));
+type Keys = [number, Shape][];
+interface Style { /** On the ground, legs bent. */ crouch: Shape; /** From take-off (0) to landing (1). */ air: Keys; /** When the hands hold the shins. */ hold: [number, number] | null; /** Room it needs around its centre. */ room: number }
+const FRONT: Style = {
+  crouch: shape(14, 5, -6, 56, 58, 6, -32, 14),
+  air: [
+    [0, shape(26, 11, -4, 20, 24, -34, 104, 14)],      // leaning in, arms reaching out in front
+    [.2, shape(14, 16, 14, 110, 122, -18, 66, 60)],    // tucked
+    [.62, shape(10, 17, 14, 114, 126, -18, 62, 62)],
+    [.8, shape(10, 14, -4, 104, 104, -4, 58, 40)],     // still sitting, feet coming down
+    [1, shape(16, 7, -10, 50, 52, 2, -14, 20)],
+  ],
+  hold: [.2, .76], room: .5,
+};
+const BACK: Style = {
+  crouch: shape(40, 9, -26, 84, 78, 4, -58, 12),
+  air: [
+    [0, shape(-6, -5, -14, 4, 14, -32, 158, 26)],      // stretched, arms thrown up
+    [.2, shape(-8, -11, -22, -4, 52, -34, 164, 44)],   // lying back, chest arched open, legs trailing
+    [.4, shape(-4, -3, -8, 44, 86, -28, 150, 62)],     // knees coming over
+    [.6, shape(4, 10, 2, 88, 88, -16, 112, 60)],
+    [.8, shape(6, 13, -4, 92, 58, 4, 74, 34)],         // folded, legs reaching for the ground
+    [1, shape(34, 10, -20, 80, 70, 4, 72, 62)],        // crouched over both feet, arms in front
+  ],
+  hold: null, room: .58,
+};
+/** The time a full turn takes. */
+const TURN = .95, LONGEST = 1.1;
+/** Bringing the feet together takes this long, then the body passes this far over them. */
+const HOP = .13, OVER = .6;
+/** Way covered on the ground before take-off, at this speed. */
+const runIn = (speed: number, d = Infinity) => speed * HOP + clamp(d - speed * HOP - 1.22, .38, OVER); // less of it close to the obstacle, or the feet catch on it
+
+/** Where behind the edge it comes down: at speed further out, so that the feet clear the far edge as well. */
+export const flipLanding = (o: Obstacle, speed: number) => o.width + Math.max(1.2, .42 * Math.max(speed, (o.d - runIn(speed) + o.width + 1.2) / LONGEST));
+
+const at = (keys: Keys, t: number): Shape => { let k = 1; while (k < keys.length - 1 && t > keys[k][0]) k++; const [t0, a] = keys[k - 1], [t1, b] = keys[k]; return blend(a, b, smooth(clamp((t - t0) / (t1 - t0), 0, 1))); };
+const middle = (v: Vec[]): Vec => ({ x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 });
+/** From a to b in time T, arriving and leaving with the given speeds. */
+const glide = (a: number, va: number, b: number, vb: number, T: number, t: number) => {
+  const u = clamp(t / T, 0, 1), u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * T * va + (3 * u2 - 2 * u3) * b + (u3 - u2) * T * vb;
+};
 
 export class Flip {
-  t = 0;
-  readonly seconds: number;
-  /** Speed over the ground. */
-  readonly speed: number;
-  private from: Shape;
-  private a: Vec; private b: Vec; private up: number;
-  constructor(pose: Pose, o: Obstacle, readonly lead: number, speed: number, private g: number, /** 1 = forwards, -1 = backwards. */ private turn: 1 | -1) {
-    const f = pose.facing; this.from = shapeOf(pose, lead);
-    const own = build(this.from, lead, 0, f), end = build(LAND, lead, 0, f);
-    this.a = { x: pose.pelvis.x + own.com.x, y: pose.pelvis.y + own.com.y };
-    this.b = { x: o.edge + f * flipLanding(o, speed), y: o.beyond + SIZE.foot.height + end.com.y - Math.min(...end.ankles.map(v => v.y)) };
-    const far = Math.abs(this.b.x - this.a.x), near = (o.edge - this.a.x) * f;
-    let T = clamp(far / speed, TURN, LONGEST); // from far away it pushes off faster rather than higher
+  /** Seconds since the start. */
+  private s = 0;
+  private from: Shape; private style: Style;
+  /** Centre of mass at the start, at the lowest point, at take-off and at landing. */
+  private start: Vec; private low: number; private a: Vec; private b: Vec;
+  /** Time on the ground and in the air. */
+  private pre: number; private air: number;
+  private fly: number; private up: number;
+  private feet: { a: Vec; sole: number }[]; private stand: Vec[];
+  private x: number;
+  /** Speed over the ground, + = the way it faces. */
+  speed: number;
+  constructor(pose: Pose, o: Obstacle, readonly lead: number, private run: number, private g: number, /** 1 = forwards, -1 = backwards. */ private turn: 1 | -1, private ground: Ground) {
+    const f = pose.facing, foot = SIZE.foot.height; this.from = shapeOf(pose, lead); this.style = turn > 0 ? FRONT : BACK;
+    this.start = { ...pose.com }; this.x = pose.com.x; this.speed = run;
+    this.feet = pose.ankles.map((a, i) => ({ a: { ...a }, sole: pose.soles[i] }));
+    const { air } = this.style, off = build(air[0][1], lead, 0, f), end = build(air[air.length - 1][1], lead, 0, f), way = runIn(run, (o.edge - pose.com.x) * f), x = pose.com.x + f * way, feet = x + middle(off.ankles).x - off.com.x;
+    this.pre = way / run;
+    this.stand = [0, 1].map(i => { const at = feet + f * (i === lead ? .05 : -.05); return { x: at, y: ground(at) + foot }; });
+    this.a = { x, y: ground(feet) + foot + .05 + off.com.y - middle(off.ankles).y };
+    this.b = { x: o.edge + f * flipLanding(o, run), y: o.beyond + foot + end.com.y - Math.min(...end.ankles.map(v => v.y)) };
+    const far = Math.abs(this.b.x - this.a.x), near = (o.edge - this.a.x) * f, top = o.top + this.style.room;
+    let T = clamp(far / run, TURN, LONGEST); // from far away it pushes off faster rather than higher
     const high = (s: number) => { const t = s / far * T; return this.a.y + ((this.b.y - this.a.y) / T + g * T / 2) * t - g * t * t / 2; };
-    while (T < 1.6 && (high(Math.max(.1, near - .15)) < o.top + ROOM || high(near + o.width + .15) < o.top + ROOM)) T += .02;
-    this.seconds = T; this.speed = far / T; this.up = (this.b.y - this.a.y) / T + g * T / 2;
+    while (T < 1.6 && (high(Math.max(.1, near - .15)) < top || high(near + o.width + .15) < top)) T += .02;
+    this.air = T; this.fly = far / T; this.up = (this.b.y - this.a.y) / T + g * T / 2;
+    this.low = this.a.y - Math.min(.34, this.up * this.pre * .22);
   }
-  get done() { return this.t >= 1; }
+  get done() { return this.s >= this.pre + this.air; }
   step(dt: number, f: Facing): Pose {
-    this.t = Math.min(1, this.t + dt / this.seconds);
-    const t = this.t, s = t * this.seconds, q = clamp((t - .08) / .84, 0, 1), turned = this.turn * 2 * Math.PI * (.6 * smooth(q) + .4 * q);
-    const leap = this.turn > 0 ? DIVE : LEAP;
-    const shape = t < .16 ? blend(this.from, leap, smooth(t / .16)) : t < .4 ? blend(leap, TUCK, smooth((t - .16) / .24)) : blend(TUCK, LAND, smooth((t - .64) / .34));
-    const p = build(shape, this.lead, turned, f);
-    return moved(p, lerp(this.a.x, this.b.x, t) - p.com.x, this.a.y + this.up * s - this.g * s * s / 2 - p.com.y);
+    this.s = Math.min(this.pre + this.air, this.s + dt);
+    const p = this.s < this.pre ? this.push(this.s, f) : this.turnOver(this.s - this.pre, f);
+    this.speed = this.done ? this.fly : dt ? (p.com.x - this.x) * f / dt : 0; this.x = p.com.x;
+    return p;
+  }
+  /** Both feet to one place, down over them with the arms back, and up. */
+  private push(s: number, f: Facing): Pose {
+    const { pre, lead, style, a, start, low } = this, down = pre * .55, k = smooth(clamp(s / down, 0, 1)), u = clamp((s - down) / (pre - down), 0, 1);
+    const p = build(u > 0 ? blend(style.crouch, style.air[0][1], u * u * (3 - 2 * u)) : blend(this.from, style.crouch, k), lead, 0, f);
+    const x = glide(start.x, f * this.run, a.x, f * this.fly, pre, s), y = s < down ? glide(start.y, 0, low, 0, down, s) : glide(low, 0, a.y, this.up, pre - down, s - down);
+    const q = moved(p, x - p.com.x, y - p.com.y), hop = smooth(clamp(s / HOP, 0, 1)), rise = smooth(clamp((u - .45) / .55, 0, 1));
+    for (const i of [0, 1]) {
+      const from = this.feet[i], to = this.stand[i], ankle = { x: lerp(from.a.x, to.x, hop) + f * .04 * rise, y: lerp(from.a.y, to.y, hop) + .09 * Math.sin(Math.PI * hop) + .06 * rise };
+      ankle.y = Math.max(ankle.y, this.ground(ankle.x) + SIZE.foot.height);
+      [q.knees[i], q.ankles[i]] = bend(q.hips[i], ankle, SIZE.thigh, SIZE.shin, 1, f);
+      q.soles[i] = lerp(lerp(from.sole, 0, hop), -38 * RAD, rise);
+    }
+    return q;
+  }
+  /** Through the air: one full turn. */
+  private turnOver(s: number, f: Facing): Pose {
+    const t = s / this.air, { air, hold } = this.style, q = clamp((t - .05) / .87, 0, 1);
+    const p = build(at(air, t), this.lead, this.turn * 2 * Math.PI * (.6 * smooth(q) + .4 * q), f);
+    const r = moved(p, lerp(this.a.x, this.b.x, t) - p.com.x, this.a.y + this.up * s - this.g * s * s / 2 - p.com.y);
+    const grip = hold ? smooth(clamp((t - hold[0] + .08) / .08, 0, 1)) * smooth(clamp((hold[1] + .1 - t) / .1, 0, 1)) : 0;
+    if (grip) for (const i of [0, 1]) {
+      const shin = { x: lerp(r.knees[i].x, r.ankles[i].x, .4), y: lerp(r.knees[i].y, r.ankles[i].y, .4) }, to = { x: lerp(r.hands[i].x, shin.x, grip), y: lerp(r.hands[i].y, shin.y, grip) };
+      [r.elbows[i], r.hands[i]] = bend(r.shoulders[i], to, SIZE.upper, SIZE.fore, -1, f);
+    }
+    // Both feet settle where they touch down.
+    const land = smooth(clamp((t - .93) / .07, 0, 1));
+    if (land) r.soles = r.soles.map(v => lerp(Math.atan2(Math.sin(v), Math.cos(v)), 0, land));
+    return r;
   }
 }

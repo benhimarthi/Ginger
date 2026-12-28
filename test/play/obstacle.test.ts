@@ -34,6 +34,24 @@ describe('jump at an obstacle', () => {
       const full = r.turned * (name === 'run' ? -1 : 1); expect(full).toBeGreaterThan(5.6); expect(full).toBeLessThan(7); expect(r.cut).toBeLessThan(.03); expect(r.gap).toBeLessThan(.12); expect(r.slowest).toBeGreaterThan(2); expect(r.top).toBeLessThan(3); expect(r.b.vx * way).toBeGreaterThan(2.5);
     });
   }
+  describe('flips as in the pictures', () => {
+    for (const way of [1, -1]) for (const [name, input, away] of [['backflip', { run: 1 }, 2.6], ['front flip', { sprint: 1 }, 4]] as const) it(`${name}: two feet off the ground, ${name === 'backflip' ? 'arched open, arms overhead' : 'tucked, hands on the shins'}, two feet down (${way})`, () => {
+      const back = name === 'backflip', seen = { gather: 0, slip: 0, turning: 0, land: 0 }; let was: number[] | null = null, last: any = null, flying = false;
+      const r = at(input, away, { way, seconds: 2, each: p => {
+        if (!p.brain.flipping) { if (last && !seen.land) seen.land = Math.abs(last.ankles[0].x - last.ankles[1].x) < .2 && last.ankles.every((a: { y: number }) => a.y < .2) ? 1 : -1; return; }
+        const q = last = p.pose(), len = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y), low = q.ankles.every(a => a.y < .13), X = (v: { x: number }) => v.x * way;
+        if (!flying && low && Math.abs(q.ankles[0].x - q.ankles[1].x) < .16) { // both feet on one spot, arms back, then they stay there
+          if (q.hands.every(h => X(h) < X(q.shoulders[0]) - .1)) seen.gather++;
+          if (was) seen.slip = Math.max(seen.slip, Math.abs(q.ankles[0].x - was[0])); else was = [q.ankles[0].x];
+        } else if (was && q.ankles.every(a => a.y > .4)) flying = true;
+        if (!flying) return;
+        const reach = Math.max(...q.ankles.map(a => len(a, q.hands[0])));
+        if (back && reach > 1.5 && q.pelvis.y > 1.5 && Math.abs(q.pelvis.y - q.spine[3].y) < .25) seen.turning++; // lying back, long from hands to feet
+        if (!back && q.hands.every((h, i) => len(h, { x: (q.knees[i].x + q.ankles[i].x) / 2, y: (q.knees[i].y + q.ankles[i].y) / 2 }) < .16) && q.head.y < q.pelvis.y) seen.turning++;
+      } });
+      expect(r.states).toEqual(['up']); expect(seen.gather).toBeGreaterThan(2); expect(seen.slip).toBeLessThan(.16); expect(seen.turning).toBeGreaterThan(5); expect(seen.land).toBe(1);
+    });
+  });
   it('works for other sizes too', () => { for (const height of [.6, .9, 1.2]) for (const width of [.3, 1.4]) for (const [away, did] of [[1, 'hands'], [2.6, 'flip']] as const) {
     const r = at({ run: 1 }, away, { height, width, seconds: 2 }); expect(r.did).toEqual([did]); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(width + .5); expect(r.cut).toBeLessThan(.12);
   } });

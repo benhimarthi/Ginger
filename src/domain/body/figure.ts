@@ -1,6 +1,6 @@
 /** The whole body posed by joint angles and turned as one piece, for moves in which it goes head over heels. */
 import { SIZE } from '../anatomy';
-import { lerp, RAD, wrap, type Facing, type Vec } from '../math';
+import { clamp, lerp, RAD, wrap, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
 import { centreOfMass, chestLean, shoulderOf, spinePoints, type Trunk } from './trunk';
 
@@ -45,4 +45,10 @@ export function build(s: Shape, lead: number, turned: number, f: Facing): Pose {
 export function moved(p: Pose, x: number, y: number): Pose {
   const move = (v: Vec): Vec => ({ x: v.x + x, y: v.y + y }), all = (v: Vec[]) => v.map(move);
   return { ...p, pelvis: move(p.pelvis), spine: all(p.spine), head: move(p.head), hips: all(p.hips), knees: all(p.knees), ankles: all(p.ankles), shoulders: all(p.shoulders), elbows: all(p.elbows), hands: all(p.hands), com: move(p.com) };
+}
+/** Middle joint and end of a limb reaching for a point. `way` 1 bends like a knee, -1 like an elbow, however the body is turned. */
+export function bend(root: Vec, to: Vec, l1: number, l2: number, way: number, f: Facing): [Vec, Vec] {
+  const dx = (to.x - root.x) * f, dy = root.y - to.y, d = clamp(Math.hypot(dx, dy), .1, (l1 + l2) * .999), a = Math.atan2(dx, dy);
+  const up = a + way * Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
+  return [{ x: root.x + f * Math.sin(up) * l1, y: root.y - Math.cos(up) * l1 }, { x: root.x + f * Math.sin(a) * d, y: root.y - Math.cos(a) * d }];
 }

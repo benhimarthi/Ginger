@@ -438,7 +438,7 @@ export class Body {
       if (this.landing(o.edge, way, close ? vaultLanding(o, speed) : flipLanding(o, speed), o.floor)) {
         input.jump = false;
         if (close) this.start(vault(o, way, lead, from, speed));
-        else this.turn_ = new Flip(this.pose, o, lead, speed, GRAVITY, speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1);
+        else this.turn_ = new Flip(this.pose, o, lead, speed, GRAVITY, speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1, this.ground);
         return;
       }
       if (!close) return; // nowhere to land: an ordinary jump

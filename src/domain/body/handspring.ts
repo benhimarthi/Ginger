@@ -7,7 +7,7 @@ import { SIZE } from '../anatomy';
 import { clamp, lerp, RAD, rotate, smooth, wrap, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
 import type { Ground } from '../terrain';
-import { build, moved, shapeOf, type Shape } from './figure';
+import { bend, build, moved, shapeOf, type Shape } from './figure';
 import { curve, type Key } from './moves';
 
 /** [moment in seconds, tilt, bend of each spine joint, head, thigh, knee, arm, elbow], angles in degrees as in Shape. */
@@ -85,10 +85,4 @@ export class Handspring {
     this.speed = dt ? (q.com.x - this.x) * f / dt : 0; this.x = q.com.x;
     return q;
   }
-}
-/** Middle joint and end of a limb reaching for a point. `way` 1 bends like a knee, -1 like an elbow, however the body is turned. */
-function bend(root: Vec, to: Vec, l1: number, l2: number, way: number, f: Facing): [Vec, Vec] {
-  const dx = (to.x - root.x) * f, dy = root.y - to.y, d = clamp(Math.hypot(dx, dy), .1, (l1 + l2) * .999), a = Math.atan2(dx, dy);
-  const up = a + way * Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
-  return [{ x: root.x + f * Math.sin(up) * l1, y: root.y - Math.cos(up) * l1 }, { x: root.x + f * Math.sin(a) * d, y: root.y - Math.cos(a) * d }];
 }
