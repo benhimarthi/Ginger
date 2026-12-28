@@ -5,9 +5,11 @@ import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
 import { Keyboard } from '../../input/keyboard';
 import { ScreenPad } from '../../input/screen-pad';
-import { Puppet } from '../../physics/puppet';
+import { MAX_GRENADES, Puppet } from '../../physics/puppet';
 import { characterView } from '../../render/character-view';
-import { powerView } from '../../render/power-view';
+import { barView } from '../../render/bar-view';
+import { blastView } from '../../render/blast-view';
+import { COLOR } from '../../render/palette';
 import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
 import { $, num } from '../shared/dom';
@@ -17,14 +19,14 @@ const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
 const puppet = new Puppet(course), { brain } = puppet;
 drawTerrain(shapes, course);
-const power = powerView(shapes);
+const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump') });
 const controls = new Controls([gamepad, new Keyboard(), screen]);
 
 // ---------- feel ----------
-const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'control', 'weight'];
+const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'control', 'blast', 'weight'];
 function tune() {
   brain.agility = num('agility'); brain.runSpeed = num('runspeed'); brain.heavy = num('weight');
   brain.sprintSpeed = num('sprintspeed'); brain.style = num('style') / 100;
@@ -32,6 +34,7 @@ function tune() {
   $('o-style').textContent = num('style') + '%';
   brain.jumpHeight = num('jumpheight') / 100;
   brain.control = num('control') / 100; $('o-control').textContent = num('control') + '%';
+  $('o-blast').textContent = num('blast') + '%';
   $('o-agility').textContent = brain.agility.toFixed(1) + '×';
   $('o-runspeed').textContent = brain.runSpeed.toFixed(1) + ' m/s';
   $('o-jumpheight').textContent = num('jumpheight') + ' cm';
@@ -41,12 +44,21 @@ SLIDERS.forEach(id => $(id).addEventListener('input', tune));
 $('defaults').addEventListener('click', () => { SLIDERS.forEach(id => { const i = $<HTMLInputElement>(id); i.value = i.defaultValue; }); tune(); });
 tune();
 
+// ---------- grenades ----------
+/** One drops in front of the character, or wherever the scene is tapped. */
+const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: course(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
+$('grenade').addEventListener('click', drop);
+addEventListener('keydown', e => { if (e.code === 'KeyG' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) drop(); });
+canvas.addEventListener('pointerdown', e => puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
+
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
 function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons.');
   put('k-jump', on ? n.jump : 'Space'); put('k-crouch', on ? n.crouch : 'S'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
+  const b = puppet.blasted;
+  put('hurt', !b ? '' : puppet.health <= 0 ? `The blast did ${b.damage} damage: out.` : `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : b.result === 'thrown' ? ', thrown.' : '.'));
   put('speed', Math.abs(brain.vx).toFixed(1));
 }
 
@@ -61,6 +73,8 @@ shapes.engine.runRenderLoop(() => {
   const up = puppet.state === 'up';
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift : 0, up ? clamp(brain.vx * .25, -.9, .9) : 0);
   power.draw(up ? brain.charge : 0, puppet.pose().head);
+  health.draw(puppet.health / 100, puppet.pose().head, puppet.health < 100);
+  blasts.draw(puppet.grenadeList(), puppet.blasts);
   character.draw(puppet.pose());
   screen.show(controls.held);
   report();

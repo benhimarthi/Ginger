@@ -15,12 +15,13 @@ import { RUN } from '../style/run';
 import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
 import { WALK } from '../style/walk';
-import { edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground } from '../terrain';
+import { EDGE, edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground } from '../terrain';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
 import { Flip, flipLanding } from './flip';
+import { Handspring, SPRING_ROOM } from './handspring';
 import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
 import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
@@ -82,6 +83,9 @@ const LOW = .74;
 /** Running faster than this, a jump becomes a leap from one foot. */
 const LEAP = 1.9;
 
+/** Force of a blast that one handspring uses up. */
+const SPEND = .22;
+
 /** The pose the trunk is heading for. */
 interface Plan { trunk: Trunk; offset: Vec; baseY: number; footing: number; lean: number; crouch: number }
 
@@ -106,7 +110,7 @@ export class Body {
   grounded = true;
   /** Speed at which the body just flew into a wall, with its direction. 0 = it did not. */
   crash = 0;
-  /** How well it controls its jumps, 0 to 1: the more, the faster it can fly at a wall and still land on it. */
+  /** Mastery of movement, 0 to 1: the more, the faster it can fly at a wall and still land on it, and the bigger the blast it can ride out. */
   control = 0;
   /** 0 = in control, 1 = legs only just keeping up. Fades by itself. */
   stun = 0;
@@ -144,7 +148,10 @@ export class Body {
   private roll: Roll | null = null;
   /** Climbing over an edge. */
   private move: Move | null = null;
-  private turn_: Flip | null = null;
+  private turn_: Flip | Handspring | null = null;
+  /** Force of a blast still in the body, 1 = a grenade right beside it. Each handspring away from it burns some off, until none is left. */
+  carried = 0;
+  private blastX = 0;
   /** Jump was pressed on the way to an obstacle: climb it on getting there. */
   private climbAsk = false;
   /** Crouch pressed while running asks for a roll; the wish is kept for a moment. */
@@ -184,6 +191,8 @@ export class Body {
   /** Climbing onto something with hands and feet. */
   get climbing() { return this.move !== null; }
   get flipping() { return this.turn_ !== null; }
+  /** In a handspring, or about to go into one. */
+  get recovering() { return this.carried > 0 || this.turn_ instanceof Handspring; }
   get rolling() { return this.roll !== null; }
   /** How far the jump is charged, 0 to 1. */
   get charge() { return this.jumpT < 0 ? 0 : clamp((this.jumpT - this.letGo - TAP) / CHARGE, 0, 1); }
@@ -205,6 +214,8 @@ export class Body {
     if (this.roll) { this.rollOn(this.roll, dt); return; }
     if (this.perch) { this.holdWall(this.perch, dt); return; }
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
+    if (this.carried && !this.move && this.grounded) this.spring();
+    if (this.turn_) { this.flipOn(this.turn_, dt); return; }
     if (!this.move) this.tackle();
     if (this.move) { this.moveOn(this.move, dt); return; }
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
@@ -223,13 +234,38 @@ export class Body {
     this.vx += dv; this.lastVx += dv;
     this.stun = Math.max(this.stun, clamp(stun, 0, 1));
   }
+  /** Is it in a position to handspring away from something at x? */
+  canRetreat(from: number) {
+    if (this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
+    if (this.turn_ instanceof Handspring && (from - this.x) * this.facing < 0) return false;
+    return this.springRoom(Math.sign(this.x - from) || -this.facing);
+  }
+  /** Take in the force of a blast at x and work it off in back handsprings, one after the other. In the air or in a roll it finishes that first. */
+  retreat(from: number, force: number) { this.carried += force; this.blastX = from; }
+  /** Level, open ground behind it. */
+  private springRoom(back: number) {
+    const { x } = this, here = this.ground(x);
+    let room = Math.abs(x + back * SPRING_ROOM) < EDGE - .6;
+    for (let u = .1; u < SPRING_ROOM && room; u += .1) room = Math.abs(this.ground(x + back * u) - here) < .12 + u * .3 && Math.abs(this.ground(x + back * u) - this.ground(x + back * (u - .1))) < .1;
+    return room;
+  }
+  private spring() {
+    const turned = (this.blastX - this.x) * this.facing < 0;
+    if (this.sliding || !this.springRoom(turned ? this.facing : -this.facing)) { this.stun = Math.max(this.stun, Math.min(1, this.carried)); this.carried = 0; return; } // no room: the rest makes it stagger
+    if (turned) { // it faces what it backs away from
+      this.flip();
+      this.pose = { ...this.pose, facing: this.facing, tilt: -this.pose.tilt, soles: this.pose.soles.map(a => -a) };
+    }
+    const force = this.carried; this.carried = force > SPEND ? force - SPEND : 0; this.jumpT = -1; this.absorb = 0; this.reach = {}; this.climbAsk = false;
+    this.turn_ = new Handspring(this.pose, this.footwork.foremost, force, this.ground);
+  }
   /** Follow the physical body when it has been pushed off its pose. */
   drift(dx: number) { this.x += dx; }
   /** Start again from a low crouch at x, ready to stand up. */
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.twist, ...this.rel]) q.reset();
@@ -530,7 +566,7 @@ export class Body {
     this.roll = new Roll(this.pose, this.x, lead, clamp(2.4 / Math.abs(this.vx), .58, .85), this.ground);
     this.rollLoss = loss; this.rollAsk = 0;
   }
-  private flipOn(flip: Flip, dt: number) {
+  private flipOn(flip: Flip | Handspring, dt: number) {
     const f = this.facing; this.input.jump = false; this.jumpAsk = this.rollAsk = 0;
     const p = this.pose = flip.step(dt, f);
     this.x = p.com.x; this.vx = this.lastVx = f * flip.speed;
@@ -539,6 +575,10 @@ export class Body {
     this.footwork.carry(p.ankles, p.soles);
     if (!flip.done) return;
     this.turn_ = null;
+    if (flip instanceof Handspring) {
+      this.vx = this.lastVx = 0; this.offX.reset(p.pelvis.x - this.x); this.limbs.reset();
+      if (this.carried) { this.spring(); if (this.turn_) return; }
+    }
     this.comeUp(p, flip.lead);
   }
   private rollOn(roll: Roll, dt: number) {

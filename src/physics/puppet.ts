@@ -9,6 +9,7 @@
 import { Box, Chain, Circle, Edge, Polygon, RevoluteJoint, World, type Body as Rigid, type Contact, type Fixture } from 'planck';
 import { SIZE } from '../domain/anatomy';
 import { Body } from '../domain/body/body';
+import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { EDGE, outline, wallAhead, wayOut, type Ground } from '../domain/terrain';
@@ -17,7 +18,9 @@ import { HEAD, HOPS, isFoot, isLeg, LIMB, MASS, PARTS } from './parts';
 
 const F = SIZE.foot;
 export interface Collider { points: Vec[]; strength: number | null }
-export const MAX_BALLS = 10;
+export const MAX_BALLS = 10, MAX_GRENADES = 6;
+/** Seconds after which a character without health gets up again, and before health comes back. */
+const OUT = 3.5, HEAL = 5;
 export type State = 'up' | 'down' | 'rising';
 
 export class Puppet {
@@ -32,6 +35,15 @@ export class Puppet {
   last = { part: -1, impulse: 0, result: '' };
   /** Pull on one part while the body is down (dragging a ragdoll). */
   tug: { part: number; to: Vec } | null = null;
+
+  /** 0 to 100. At 0 it stays down for a while. */
+  health = 100;
+  /** The last blast it felt. */
+  blasted: Outcome | null = null;
+  private grenades: { body: Rigid; fuse: number; size: number }[] = [];
+  /** Explosions still to be seen. */
+  blasts: { at: Vec; age: number; size: number }[] = [];
+  private unhurt = 0;
 
   private joints: RevoluteJoint[] = [];
   private goals: Goal[] = [];
@@ -187,6 +199,42 @@ export class Puppet {
     if (this.balls.length > MAX_BALLS) this.world.destroyBody(this.balls.shift()!.body);
   }
 
+  // ---------- explosions ----------
+  /** A grenade that goes off when its fuse runs out. It bounces off the ground but not off the character. */
+  throwGrenade(from: Vec, vel: Vec, size = 1, fuse = 1.3) {
+    if (this.grenades.length >= MAX_GRENADES) return;
+    const body = this.world.createBody({ type: 'dynamic', bullet: true, position: { x: from.x, y: Math.max(from.y, this.ground(from.x) + .1) }, linearVelocity: vel, userData: 'grenade', angularDamping: 9 });
+    body.createFixture(new Circle(.08), { density: 20, friction: .9, restitution: .2, filterGroupIndex: -1 });
+    this.grenades.push({ body, fuse, size });
+  }
+  grenadeList() { return this.grenades.map(g => { const p = g.body.getPosition(); return { at: { x: p.x, y: p.y }, fuse: g.fuse }; }); }
+  /** An explosion: depending on its force and on the mastery of movement it staggers, handsprings away, or is thrown. */
+  blast(at: Vec, size = 1) {
+    if (this.blasts.length >= MAX_GRENADES) this.blasts.shift();
+    this.blasts.push({ at, age: 0, size });
+    const b = this.brain, c = this.parts[1].getWorldCenter(), force = blastForce(this.ground, at, c, size), alive = this.health > 0;
+    const o = outcome(force, b.control, alive && this.state === 'up' && b.canRetreat(at.x));
+    if (o.result === 'nothing') return;
+    this.blasted = o; this.unhurt = 0; this.health = Math.max(0, this.health - o.damage);
+    const way = Math.sign(c.x - at.x) || -b.facing;
+    if (this.health > 0 && this.state === 'up' && o.result === 'recover') { b.retreat(at.x, force); return; }
+    if (this.health > 0 && this.state === 'up' && o.result === 'stagger') { b.shove(way * force * 7, force * 2); return; }
+    if (this.state !== 'down') this.fall(0);
+    this.timer = 0; this.last.result = this.health > 0 ? 'thrown by a blast' : 'out';
+    // Thrown: the shock wave pushes every part away from it, and off the ground.
+    for (const q of this.parts) {
+      const p = q.getWorldCenter(), d = Math.hypot(p.x - at.x, p.y - at.y) || 1, v = q.getLinearVelocity(), k = 8 * Math.min(1.3, force);
+      q.setLinearVelocity({ x: v.x * .5 + ((p.x - at.x) / d * .7 + way * .3) * k, y: Math.max(0, v.y) + (Math.max(0, p.y - at.y) / d * .5 + .3) * k });
+    }
+  }
+  private burn(dt: number) {
+    for (const g of this.grenades) if ((g.fuse -= dt) <= 0) { const p = g.body.getPosition(); this.blast({ x: p.x, y: p.y }, g.size); }
+    this.grenades = this.grenades.filter(g => g.fuse > 0 || (this.world.destroyBody(g.body), false));
+    this.blasts = this.blasts.filter(q => (q.age += dt) < .6);
+    this.unhurt += dt;
+    if (this.health > 0 && this.unhurt > HEAL) this.health = Math.min(100, this.health + 25 * dt);
+  }
+
   /** The part under a point, or the nearest one within `slack` metres. */
   partAt(p: Vec, slack = .1): number {
     let best = -1, d = slack;
@@ -200,6 +248,7 @@ export class Puppet {
   step(dt: number) {
     const b = this.brain;
     this.timer += dt;
+    this.burn(dt);
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
@@ -369,6 +418,7 @@ export class Puppet {
     });
   }
   private lie(dt: number) {
+    if (this.health <= 0) { if (this.timer < OUT) return; this.health = 100; }
     let e = 0;
     this.parts.forEach((b, i) => { const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
     this.quiet = e < .35 && !this.tug ? this.quiet + dt : 0;

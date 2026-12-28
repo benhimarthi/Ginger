@@ -7,10 +7,10 @@ import { clamp, type Facing, type Vec } from '../math';
 import type { Obstacle } from '../terrain';
 
 /** A value at each moment, 0 to 1. */
-type Key = [at: number, value: number];
+export type Key = [at: number, value: number];
 
 /** Smooth curve through all keys, without overshooting them. */
-function curve(keys: Key[], t: number) {
+export function curve(keys: Key[], t: number) {
   let k = 1;
   while (k < keys.length - 1 && t > keys[k][0]) k++;
   const rate = (i: number) => (keys[i + 1][1] - keys[i][1]) / (keys[i + 1][0] - keys[i][0]);
