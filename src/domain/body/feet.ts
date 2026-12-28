@@ -171,7 +171,7 @@ export class Feet {
       if ((1 - q.t) * q.dur > time) q.t += c.dt * ((1 - q.t) / time - 1 / q.dur);
     }
     // Keep aiming at where the body will be, so the foot lands under it.
-    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.08, .11, r);
+    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.08, lerp(.16, .11, c.sprint), r);
     // Never onto a wall: stop short of it.
     const wall = wallAhead(this.ground, c.x, c.dir, 1.2).d; if (wall < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, wall - F.toe - .03);
     // Nor over a deep edge: the last step is on it, then the body goes over.
@@ -330,7 +330,7 @@ export class Feet {
       // Out of reach: let the heel come up (or the toes, when the foot is far in front).
       if (far(p)) { const s = past > -.2 ? -1 : 1; for (let k = 0; k < 30 && far(p); k++) p += s * 2 * RAD; }
       this.strained[i] = far(p);
-      const rate = 12 * c.dt;
+      const rate = lerp(12, 22, c.sprint) * c.dt;
       q.pitch = clamp(p, q.pitch - rate, q.pitch + rate);
       q.ankle = this.roll(q.x, q.pitch, q.slope);
     });

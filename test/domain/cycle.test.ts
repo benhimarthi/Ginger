@@ -33,5 +33,16 @@ describe('walk and run follow the drawn cycles', () => {
       expect(Math.max(...air.map(q => q.p.pelvis.y))).toBeGreaterThan(Math.max(...y) - .005);
       const low = c[y.indexOf(Math.min(...y))]; expect(low.down[0] || low.down[1]).toBe(true);
     });
+    for (const [name, input, rise] of [['run', { run: 1 }, [.11, .15]], ['sprint', { sprint: 1 }, [.05, .08]]] as const) it(`${name}: the hips draw a wave, lowest over the bent leg, highest in the air (${way})`, () => {
+      const c = stride(input, way), y = c.map(q => q.p.pelvis.y), low = Math.min(...y), high = Math.max(...y), air = (q: { down: boolean[] }) => !q.down[0] && !q.down[1];
+      expect(high - low).toBeGreaterThan(rise[0]); expect(high - low).toBeLessThan(rise[1]); expect(air(c[y.indexOf(high)])).toBe(true); expect(air(c[y.indexOf(low)])).toBe(false);
+      // Pushing off, it is already on the way up.
+      const off = c.findIndex((q, k) => k > 0 && air(q) && !air(c[k - 1])); expect(y[off]).toBeGreaterThan(low + (high - low) * .4); expect(y[off]).toBeGreaterThan(y[off - 4]);
+    });
+    it(`run, push-off: the leg stretched out long behind, the other knee up in front, the body leaning into it (${way})`, () => {
+      const c = stride({ run: 1 }, way), k = c.findIndex((q, n) => n > 0 && !q.down[0] && c[n - 1].down[0]) - 1, { p } = c[k];
+      expect(ang(p.hips[0], p.ankles[0], way)).toBeLessThan(-24); expect(Math.abs(ang(p.hips[0], p.knees[0], way) - ang(p.knees[0], p.ankles[0], way))).toBeLessThan(24);
+      expect(ang(p.hips[1], p.knees[1], way)).toBeGreaterThan(38); const top = p.spine[p.spine.length - 1], lean = Math.atan2((top.x - p.pelvis.x) * way, top.y - p.pelvis.y) * DEG; expect(lean).toBeGreaterThan(20); expect(lean).toBeLessThan(38);
+    });
   }
 });

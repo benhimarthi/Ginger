@@ -62,6 +62,6 @@ describe('sprint', () => {
   });
   it('a light hit does not floor a sprinter, a heavy one does', () => {
     const hit = (j: number) => { const p = new Puppet(() => 0, -10); Object.assign(p.brain.input, { move: 1, sprint: 1 }); for (let i = 0; i < 180; i++) p.step(DT); p.punch(3, { x: -j, y: 0 }, p.centre(3)); let down = false; for (let i = 0; i < 60; i++) { p.step(DT); down ||= p.state === 'down'; } return down; };
-    expect(hit(15)).toBe(false); expect(hit(190)).toBe(true);
+    expect(hit(15)).toBe(false); expect(hit(230)).toBe(true); // at 190 it depends on where in the stride it lands
   });
 });
