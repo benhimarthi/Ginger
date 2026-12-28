@@ -1,0 +1,22 @@
+/** What one device is holding right now. */
+export interface Held {
+  /** -1 (left) to 1 (right). 1 is a full walk. */
+  move: number;
+  /** 0 = walk, 1 = flat out. */
+  run: number;
+  crouch: boolean;
+  jump: boolean;
+}
+export interface Source { read(): Held }
+
+export const NOTHING: Held = { move: 0, run: 0, crouch: false, jump: false };
+
+const DEAD = .18, WALK = .65;
+/** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */
+export function pace(tilt: number): Pick<Held, 'move' | 'run'> {
+  const t = Math.min(1, (Math.abs(tilt) - DEAD) / (.95 - DEAD)); // worn sticks never quite reach 1
+  if (t <= 0) return { move: 0, run: 0 };
+  return { move: Math.sign(tilt) * Math.min(1, .35 + .65 * t / WALK), run: Math.max(0, (t - WALK) / (1 - WALK)) };
+}
+/** Pulling the stick clearly down crouches. y is + downwards. */
+export const crouches = (x: number, y: number) => y > .6 && y > Math.abs(x) * .8;

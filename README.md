@@ -4,9 +4,18 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 
 ## Commands
 
-- `npm install`, then `npm run dev`: open `/` (hit reaction bench) or `/leg.html` (single leg bench)
+- `npm install`, then `npm run dev`: open `/play.html` (play the character), `/` (hit reaction bench) or `/leg.html` (single leg bench)
 - `npm test`: movement, physics and layer checks
 - `npm run build`: one self-contained page per bench, in `dist/`
+
+## Controls
+
+| Action | Controller | Keyboard |
+| --- | --- | --- |
+| Move | Left stick (light push walks, full push runs) or D-pad | A and D, or arrows |
+| Run | Right trigger | Shift |
+| Crouch | B / Circle, or stick down | S or down arrow |
+| Jump (hold to go higher) | A / Cross | Space, W or up arrow |
 
 ## Layers
 
@@ -17,7 +26,7 @@ Dependencies point inwards only. `test/architecture/layers.test.ts` fails if a f
 | `src/domain` | Maths, IK, anatomy, terrain, and the character's brain (`body/`), which decides the pose it wants | nothing else |
 | `src/physics` | Rigidbodies, joints, colliders and hit reactions (planck) | domain |
 | `src/render` | Drawing (Babylon.js) | domain |
-| `src/input` | Keyboard and buttons, turned into commands | domain |
+| `src/input` | Controller, keyboard and on-screen pad, joined into one set of commands | domain |
 | `src/app` | The bench pages, which connect the rest | all of the above |
 
 ## One tick

@@ -10,7 +10,7 @@
  */
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
 import { clamp, lerp, Spring, type Facing, type Vec } from '../math';
-import type { Commands, Handle, Pose, Targets } from '../pose';
+import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
 import type { Ground } from '../terrain';
 import { Feet } from './feet';
 import type { Frame } from './frame';
@@ -21,12 +21,16 @@ import { bendSpine, centreOfMass, chestLean, shoulderOf, sideOf, spinePoints, sp
 interface Plan { trunk: Trunk; offset: Vec; baseY: number; footing: number; lean: number; crouch: number }
 
 export class Body {
-  input: Commands = { move: 0, run: false, crouch: false, jump: false };
+  input: Commands = { ...IDLE };
   targets: Targets = {};
   /** 1 = normal. Higher is heavier: slower to start, slower to settle. */
   heavy = 1;
   walkSpeed = 1.35;
   runSpeed = 3.6;
+  /** How quickly it starts, stops and turns. 1 = like a real person. */
+  agility = 1;
+  /** Take-off speed, m/s. */
+  jumpSpeed = 3.5;
 
   facing: Facing = 1;
   x = 0;
@@ -53,6 +57,8 @@ export class Body {
   private hand = [0, 1].map(() => ({ x: new Spring(), y: new Spring() }));
   private pull = 0;
   private jumpT = -1;
+  /** Seconds left in which a jump press still counts, so pressing just before landing works. */
+  private jumpAsk = 0;
   private lastVx = 0;
   private behindT = 0;
 
@@ -64,6 +70,9 @@ export class Body {
     this.hand.forEach(h => { h.x.x = x; h.y.x = this.height.x + .45 - .55; });
     this.step(1 / 120);
   }
+
+  /** Set the take-off so a held jump lifts the hips this far above standing. It starts from a dip of about 10 cm. */
+  set jumpHeight(h: number) { this.jumpSpeed = Math.sqrt(2 * 10.5 * (h + .1)); }
 
   get feet() { return this.footwork.list; }
   get moving() { return this.footwork.moving; }
@@ -97,8 +106,8 @@ export class Body {
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = -1; this.reach = {}; this.targets = {}; this.limbs.reset();
-    this.input = { move: 0, run: false, crouch: false, jump: false };
+    this.grounded = true; this.jumpT = -1; this.jumpAsk = 0; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.tilt, this.lean, this.crouch, this.twist, ...this.rel]) q.reset();
     this.footwork.place(x, facing);
@@ -127,12 +136,13 @@ export class Body {
   private travel(dt: number): Frame {
     const { input } = this, hz = 1 / this.heavy, manual = input.move !== 0;
     if (manual) for (const k of ['foot0', 'foot1'] as const) { delete this.reach[k]; delete this.targets[k]; }
-    const top = input.crouch ? this.walkSpeed * .6 : input.run ? this.runSpeed : this.walkSpeed;
-    const want = manual ? input.move * top : this.pull;
-    const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : 1.5) * hz * (1 - .7 * this.stun);
+    const way = Math.sign(input.move), stroll = Math.abs(input.move) * this.walkSpeed;
+    const pace = input.crouch ? stroll * .6 : stroll + (this.runSpeed - this.walkSpeed) * input.run;
+    const want = manual ? way * pace : this.pull;
+    const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
     this.vx += clamp(want - this.vx, -grip * dt, grip * dt);
-    if (manual && this.vx * input.move > -.05 && this.facing !== Math.sign(input.move)) this.flip();
+    if (manual && this.vx * way > -.05 && this.facing !== way) this.flip();
     this.x += this.vx * dt;
     // Something to reach behind: turn round for it.
     const aim = this.reach.hand0 ?? this.reach.hand1;
@@ -152,14 +162,15 @@ export class Body {
   }
 
   private jump(c: Frame) {
-    if (this.input.jump && this.grounded && this.jumpT < 0) this.jumpT = 0;
+    this.jumpAsk = this.input.jump ? .15 : this.jumpAsk - c.dt;
     this.input.jump = false;
+    if (this.jumpAsk > 0 && this.grounded && this.jumpT < 0) { this.jumpT = 0; this.jumpAsk = 0; }
     if (this.jumpT < 0) return;
     this.jumpT += c.dt;
     if (this.jumpT <= .13 * this.heavy) return;
     this.jumpT = -1;
     this.grounded = c.grounded = false;
-    this.height.v = 3.5;
+    this.height.v = this.jumpSpeed;
     this.footwork.leaveGround();
   }
 
@@ -248,7 +259,7 @@ export class Body {
     this.rel.forEach((s, i) => s.step(plan.trunk.rel[i], (4.2 - i * .5) * hz, .7, dt));
     const px = this.x + this.offX.x;
     if (!this.grounded) {
-      h.v -= 10.5 * dt;
+      h.v -= (h.v > 0 && this.input.shortJump ? 26 : 10.5) * dt;
       h.x += h.v * dt;
       if (feet.fly(c, { x: px, y: h.x }, h.v)) {
         this.grounded = c.grounded = true;

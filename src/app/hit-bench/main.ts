@@ -1,7 +1,9 @@
 /** Hit reaction bench: connects the simulation, the drawing and the controls. */
 import { clamp, type Vec } from '../../domain/math';
 import { course, EDGE } from '../../domain/terrain';
-import { Movement } from '../../input/movement';
+import { Controls } from '../../input/controls';
+import { GamepadSource } from '../../input/gamepad';
+import { Keyboard } from '../../input/keyboard';
 import { PART_OF, PARTS } from '../../physics/parts';
 import { MAX_BALLS, Puppet } from '../../physics/puppet';
 import { characterView } from '../../render/character-view';
@@ -11,9 +13,11 @@ import { handlesView } from '../../render/handles-view';
 import { Shapes } from '../../render/shapes';
 import { skeletonView } from '../../render/skeleton-view';
 import { drawTerrain } from '../../render/terrain-view';
-import { $, Panel } from './panel';
+import { $ } from '../shared/dom';
+import { MoveButtons } from './move-buttons';
+import { Panel } from './panel';
 import { handleAt, PointerTools } from './pointer-tools';
-import { ViewWindow } from './view-window';
+import { ViewWindow } from '../shared/view-window';
 
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view');
@@ -27,7 +31,7 @@ const colliders = colliderView(shapes, PARTS.length + MAX_BALLS), handles = hand
 
 // ---------- controls ----------
 const panel = new Panel(), view = new ViewWindow(canvas, shapes, course, puppet.brain.x);
-const movement = new Movement({ left: $('b-left'), right: $('b-right'), run: $('b-run'), crouch: $('b-crouch'), jump: $('b-jump') });
+const controls = new Controls([new Keyboard(), new MoveButtons(), new GamepadSource()]);
 const tools = new PointerTools(canvas, view, panel, {
   pose: () => pose,
   partAt: (p, slack) => puppet.partAt(p, slack),
@@ -67,7 +71,7 @@ function randomHits(dt: number) {
 
 /** Hand the player's wishes to the character. */
 function command() {
-  const { brain } = puppet, want = movement.read(), drag = tools.dragging;
+  const { brain } = puppet, want = controls.read(), drag = tools.dragging;
   if (brain.x * want.move > EDGE - .6) want.move = 0;
   want.jump ||= brain.input.jump;
   Object.assign(brain.input, want);

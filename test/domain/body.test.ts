@@ -40,7 +40,7 @@ describe('full body', () => {
     expect(b.pose.support![1]).toBeGreaterThan(b.pose.com.x);
     expect(b.pose.head.y).toBeGreaterThan(1.5);
   });
-  for (const [name, set] of [['walk', {}], ['run', { run: true }], ['crouch walk', { crouch: true }]] as const)
+  for (const [name, set] of [['walk', {}], ['run', { run: 1 }], ['crouch walk', { crouch: true }]] as const)
     for (const [gname, g] of [['flat', flat], ['course', course]] as const) for (const dir of [1, -1])
       it(`${name} ${dir > 0 ? 'right' : 'left'} on ${gname}: feet do not slide, nothing pops`, () => {
         const b = new Body(g); Object.assign(b.input, set, { move: dir });
@@ -69,9 +69,9 @@ describe('full body', () => {
     const b = new Body(course), keys: Handle[] = ['head', 'chest', 'pelvis', 'hand0', 'hand1', 'foot0', 'foot1'];
     run(b, 90, () => {
       if (R() < .01) { b.targets = {}; if (R() < .6) b.targets[keys[Math.floor(R() * 7)]] = { x: b.x + (R() - .5) * 4, y: R() * 2.5 }; }
-      if (R() < .01) Object.assign(b.input, { move: Math.floor(R() * 3) - 1, run: R() < .5, crouch: R() < .3, jump: R() < .4 });
+      if (R() < .01) Object.assign(b.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), crouch: R() < .3, jump: R() < .4 });
     });
-    b.targets = {}; Object.assign(b.input, { move: 0, crouch: false, run: false }); run(b, 4);
+    b.targets = {}; Object.assign(b.input, { move: 0, crouch: false, run: 0 }); run(b, 4);
     expect(b.pose.head.y - course(b.x)).toBeGreaterThan(1.45);
   });
 });

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Movement bench</title>
+<meta name="claude:search" content="Playable side-view movement test for a physics character made of circles, boxes and triangles. Walk, run, crouch and jump with a game controller, the keyboard or the stick and buttons on screen, over stairs and hills. Sliders tune how the movement feels. White background, blue figure; a platformer movement prototype.">
+<style>
+:root{color-scheme:light;--ink:#15171c;--dim:#565b66;--line:#d9dbe0;--blue:#1f3fd6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.45 "Hanken Grotesk",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+#stage{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#tip{position:absolute;left:20px;top:16px;right:20px;pointer-events:none;color:var(--dim);max-width:52ch}
+h1{font-size:32px;line-height:1.05;margin:0 0 6px;color:var(--ink);font-weight:650;letter-spacing:-.01em}
+#deck{border-top:1px solid var(--line);padding:12px 24px 14px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+#stick{flex:none;width:124px;height:124px;border-radius:50%;border:1px solid var(--ink);background:#eef0f4;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#knob{width:60px;height:60px;border-radius:50%;background:var(--ink);pointer-events:none}
+#feel{flex:0 1 460px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 24px}
+#feel label{display:grid;grid-template-columns:auto auto;justify-content:space-between;font-size:15px}
+#feel input{grid-column:1/-1;width:100%;height:26px;margin:0;accent-color:var(--blue)}
+output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+#feel button{justify-self:start;font:inherit;font-size:15px;min-height:36px;padding:0;border:0;background:none;color:var(--blue);text-decoration:underline;cursor:pointer}
+#pads{flex:none;display:flex;gap:10px}
+#pads button{width:84px;height:84px;border-radius:50%;border:1px solid var(--ink);background:#fff;color:var(--ink);font:inherit;font-weight:600;line-height:1.2;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
+#pads small{display:block;font-size:13px;font-weight:400}
+#pads button.on{background:var(--ink);color:#fff}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media(max-width:860px){#deck{flex-wrap:wrap;padding:10px 16px 12px;gap:10px}#feel{order:3;flex:1 1 100%;gap:0 20px}#feel label{font-size:14px}h1{font-size:25px}#tip{left:16px;top:12px;font-size:14px}}
+@media(max-width:480px){#stick{width:108px;height:108px}#knob{width:52px;height:52px}#pads{gap:6px}#pads button{width:70px;height:70px;font-size:14px}}
+</style>
+</head>
+<body>
+<main id="stage">
+<canvas id="view" aria-label="Side-view character on a course with stairs and hills"></canvas>
+<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><br>Push the stick a little to walk, all the way to run. Hold jump to go higher.<br><b id="speed">0.0</b> m/s</div>
+</main>
+<div id="deck">
+<div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div>
+<div id="feel">
+<label>Agility <output id="o-agility"></output><input id="agility" type="range" min="0.6" max="3" step="0.1" value="1.6"></label>
+<label>Run speed <output id="o-runspeed"></output><input id="runspeed" type="range" min="2.5" max="5" step="0.1" value="3.6"></label>
+<label>Jump height <output id="o-jumpheight"></output><input id="jumpheight" type="range" min="30" max="120" step="5" value="75"></label>
+<label>Body weight <output id="o-weight"></output><input id="weight" type="range" min="0.6" max="1.8" step="0.1" value="1"></label>
+<button id="defaults">Reset sliders</button>
+</div>
+<div id="pads">
+<button id="run">Run<small id="k-run">Shift</small></button><button id="crouch">Crouch<small id="k-crouch">S</small></button><button id="jump">Jump<small id="k-jump">Space</small></button>
+</div>
+</div>
+<script type="module" src="/src/app/play/main.ts"></script>
+</body>
+</html>

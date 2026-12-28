@@ -12,4 +12,15 @@ export interface Pose {
   shoulders: Vec[]; elbows: Vec[]; hands: Vec[];
   com: Vec; support: [number, number] | null;
 }
-export interface Commands { move: number; run: boolean; crouch: boolean; jump: boolean }
+export interface Commands {
+  /** -1 (left) to 1 (right), as a share of walking speed. */
+  move: number;
+  /** 0 = walk, 1 = full run, or anything between. */
+  run: number;
+  crouch: boolean;
+  /** True for one tick per press. */
+  jump: boolean;
+  /** Jump button let go: stop rising early. */
+  shortJump: boolean;
+}
+export const IDLE: Commands = { move: 0, run: 0, crouch: false, jump: false, shortJump: false };

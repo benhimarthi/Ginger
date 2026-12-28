@@ -1,0 +1,42 @@
+import { crouches, NOTHING, pace, type Held, type Source } from './source';
+
+type Button = 'run' | 'crouch' | 'jump';
+
+/** A controller drawn on the page: works with fingers or the mouse, and shows what any other device is doing. */
+export class ScreenPad implements Source {
+  private x = 0; private y = 0; private finger = -1;
+  private down = new Map<Button, boolean>();
+  private tapped = false;
+
+  constructor(private base: HTMLElement, private knob: HTMLElement, private buttons: Record<Button, HTMLElement>) {
+    base.addEventListener('pointerdown', e => { if (this.finger >= 0) return; this.finger = e.pointerId; base.setPointerCapture(e.pointerId); this.tilt(e); });
+    base.addEventListener('pointermove', e => { if (e.pointerId === this.finger) this.tilt(e); });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) base.addEventListener(end, e => {
+      if (e.pointerId === this.finger) { this.finger = -1; this.x = this.y = 0; }
+    });
+    for (const k of Object.keys(buttons) as Button[]) {
+      const b = buttons[k], set = (on: boolean) => { this.down.set(k, on); if (on && k === 'jump') this.tapped = true; };
+      b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); set(true); });
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'keyup', 'blur']) b.addEventListener(end, () => set(false));
+      b.addEventListener('keydown', e => { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) set(true); });
+      b.addEventListener('contextmenu', e => e.preventDefault());
+    }
+    addEventListener('blur', () => { this.down.clear(); this.x = this.y = 0; this.finger = -1; });
+  }
+  private tilt(e: PointerEvent) {
+    const r = this.base.getBoundingClientRect(), k = r.width * .36;
+    const x = (e.clientX - r.left - r.width / 2) / k, y = (e.clientY - r.top - r.height / 2) / k, d = Math.max(1, Math.hypot(x, y));
+    this.x = x / d; this.y = y / d;
+  }
+  read(): Held {
+    const on = (k: Button) => !!this.down.get(k), jump = on('jump') || this.tapped, s = this.finger < 0 ? NOTHING : pace(this.x);
+    this.tapped = false;
+    return { move: s.move, run: on('run') ? 1 : s.run, crouch: on('crouch') || crouches(this.x, this.y), jump };
+  }
+  /** Mirror the final input, whichever device it came from. */
+  show(h: Held) {
+    const x = this.finger >= 0 ? this.x : Math.sign(h.move) * (Math.abs(h.move) * .65 + h.run * .35), y = this.finger >= 0 ? this.y : h.crouch && !h.move ? .8 : 0;
+    this.knob.style.transform = `translate(${x * 60}%, ${y * 60}%)`;
+    for (const k of Object.keys(this.buttons) as Button[]) this.buttons[k].classList.toggle('on', k === 'run' ? h.run >= .99 && !!h.move : h[k]);
+  }
+}

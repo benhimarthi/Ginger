@@ -26,7 +26,7 @@ const show = (n: string, r: any, p: Puppet) => log(n, 'gap', r.gap.toFixed(3), r
 const standing = (p: Puppet) => { const q = p.pose(); expect(p.state).toBe('up'); expect(q.head.y - (p as any).ground(q.head.x)).toBeGreaterThan(1.45); expect(Math.min(...p.strength)).toBeGreaterThan(.99); };
 
 describe('physical body', () => {
-  for (const [n, set] of [['stand', {}], ['walk', { move: 1 }], ['run', { move: 1, run: true }], ['run left', { move: -1, run: true }]] as const)
+  for (const [n, set] of [['stand', {}], ['walk', { move: 1 }], ['run', { move: 1, run: 1 }], ['run left', { move: -1, run: 1 }]] as const)
     it(`${n}: the real parts follow the IK pose`, () => {
       const p = new Puppet(course), go = () => Object.assign(p.brain.input, set, { move: Math.abs(p.brain.x) > 11.5 ? 0 : (set as any).move ?? 0 }); run(p, 1, go); const r = run(p, 4, go); show(n, r, p);
       expect(r.off).toBeLessThan(.06); expect(r.foot).toBeLessThan(.05); expect([...r.states]).toEqual(['up']);
@@ -56,10 +56,10 @@ describe('physical body', () => {
     const r = run(p, 12, () => {
       if (R() < .006) { const i = Math.floor(R() * PARTS.length), a = R() * 6.28, j = 15 + R() * 150; p.punch(i, { x: Math.cos(a) * j, y: Math.sin(a) * j }, p.centre(i)); }
       if (R() < .004) p.throwBall({ x: p.brain.x + (R() < .5 ? -2 : 2), y: p.brain.pose.pelvis.y + R() }, { x: 0, y: 0 }, 2 + R() * 10);
-      if (R() < .008) Object.assign(p.brain.input, { move: Math.floor(R() * 3) - 1, run: R() < .5, crouch: R() < .2, jump: R() < .3 });
+      if (R() < .008) Object.assign(p.brain.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), crouch: R() < .2, jump: R() < .3 });
       if (Math.abs(p.brain.x) > 11.5) p.brain.input.move = -Math.sign(p.brain.x);
     });
     show('beating', r, p); expect(r.gap).toBeLessThan(.12); expect(r.low).toBeGreaterThan(-.35);
-    Object.assign(p.brain.input, { move: 0, run: false, crouch: false }); run(p, 9); standing(p);
+    Object.assign(p.brain.input, { move: 0, run: 0, crouch: false }); run(p, 9); standing(p);
   });
 });

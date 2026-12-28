@@ -1,0 +1,26 @@
+import { expect, it } from 'vitest';
+import { Controls } from '../../src/input/controls';
+import { buttonNames, readPad } from '../../src/input/gamepad';
+import { NOTHING, pace, type Held } from '../../src/input/source';
+
+const pad = (x = 0, y = 0, ...pressed: number[]) => readPad({ id: '', axes: [x, y], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: +pressed.includes(i) })) });
+
+it('ignores a stick that does not rest exactly in the middle', () => { expect(pad(.12, -.1)).toEqual(NOTHING); });
+it('goes faster the further the stick is pushed, without steps back', () => {
+  let last = 0;
+  for (let t = .2; t <= 1; t += .01) { const p = pace(t), v = p.move * 1.35 + p.run * 2.25; expect(v).toBeGreaterThanOrEqual(last); last = v; }
+  expect(pace(-1)).toEqual({ move: -1, run: 1 }); expect(pace(.3).run).toBe(0);
+});
+it('reads the buttons and the D-pad', () => {
+  expect(pad(0, 0, 14)).toMatchObject({ move: -1, run: 0 }); expect(pad(0, 0, 15, 7)).toMatchObject({ move: 1, run: 1 });
+  expect(pad(0, 0, 0).jump).toBe(true); expect(pad(0, 0, 1).crouch).toBe(true); expect(pad(.1, .9).crouch).toBe(true); expect(pad(1, .3).crouch).toBe(false);
+});
+it('names the buttons as printed on the controller', () => {
+  expect(buttonNames('DualSense Wireless Controller (Vendor: 054c)').jump).toBe('Cross'); expect(buttonNames('Xbox Wireless Controller (Vendor: 045e)').jump).toBe('A');
+});
+it('one press is one jump, and devices mix', () => {
+  let a: Held = NOTHING; const c = new Controls([{ read: () => a }, { read: () => ({ ...NOTHING, move: -.4 }) }]);
+  a = { ...NOTHING, move: 1, jump: true };
+  expect(c.read()).toMatchObject({ move: 1, jump: true, shortJump: false }); expect(c.read().jump).toBe(false);
+  a = NOTHING; expect(c.read()).toMatchObject({ move: -.4, shortJump: true });
+});

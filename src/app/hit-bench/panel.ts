@@ -1,3 +1,5 @@
+import { $, num } from '../shared/dom';
+
 export type Tool = 'punch' | 'throw' | 'drag';
 const TOOLS: Tool[] = ['punch', 'throw', 'drag'];
 const HOW: Record<Tool, string> = {
@@ -5,8 +7,6 @@ const HOW: Record<Tool, string> = {
   throw: 'Click where the ball should hit. It flies in from that side of the body.',
   drag: 'Drag any red handle. When the body is down, you can drag it around.',
 };
-export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const num = (id: string) => +$<HTMLInputElement>(id).value;
 const checked = (id: string) => $<HTMLInputElement>(id).checked;
 
 /** The controls under the scene. Reads the page; knows nothing about the simulation. */

@@ -2,7 +2,7 @@ import type { Vec } from '../../domain/math';
 import type { Handle, Pose } from '../../domain/pose';
 import { HANDLES } from '../../render/handles-view';
 import type { Panel } from './panel';
-import type { ViewWindow } from './view-window';
+import type { ViewWindow } from '../shared/view-window';
 
 /** What the pointer can do to the character. */
 export interface Actions {
