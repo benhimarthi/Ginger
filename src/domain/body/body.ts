@@ -52,7 +52,7 @@ const CLIMB_MAX = 1.5, VAULT_MAX = 1.25;
 /** How high an edge the hands reach by jumping up to it, and by running up the wall. Anything above is a wall. */
 const JUMP_REACH = 2.4, RUN_REACH = 3.2;
 /** Widest obstacle that is taken at a run. */
-const WIDEST = 1.6;
+const WIDEST = 1.6, LONGEST_VAULT = 2.9;
 /** Running at an obstacle, seconds away from it: up to here a vault, up to here a backflip. */
 const VAULT_TIME = .4, FLIP_TIME = .9;
 /** How close the middle of the body gets to a wall, standing and flying. */
@@ -431,8 +431,10 @@ export class Body {
     const o = obstacleAhead(this.ground, this.x, way, running ? Math.min(5, speed * FLIP_TIME + ROOM) : 1.3);
     if (!o || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH)) { this.climbAsk = false; return; }
     const lead = this.footwork.foremost, from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x };
-    if (running && !this.climbAsk && o.top - o.floor <= VAULT_MAX && o.width < WIDEST) {
+    const long = o.width >= WIDEST;
+    if (running && (long || !this.climbAsk) && o.top - o.floor <= VAULT_MAX && o.width < LONGEST_VAULT) {
       const close = o.d - ROOM < speed * VAULT_TIME;
+      if (long && !close) { input.jump = false; this.climbAsk = true; return; } // too long to flip over: run up to it and vault
       if (this.landing(o.edge, way, close ? vaultLanding(o, speed) : flipLanding(o, speed), o.floor)) {
         input.jump = false;
         if (close) this.start(vault(o, way, lead, from, speed));
@@ -467,7 +469,7 @@ export class Body {
     this.crouch.step(0, 3, 1, dt);
     if (over) { // on both feet again, up here or back down, or running on behind it
       this.move = null; h.v *= m.leave ? .3 : 0; this.vx = m.done ? way * m.leave : 0; this.floor.reset(this.ground(this.x));
-      if (m.leave) { this.rising = m.lead; this.absorb = .5; } else this.footwork.land(c, -1);
+      if (m.leave) { this.rising = m.lead; this.absorb = .7; } else this.footwork.land(c, -1);
     }
     this.lastVx = this.vx;
     const { lean } = m, trunk: Trunk = { pelvis: p, tilt: lean * .5, rel: [lean * .3, lean * .4, lean * .4] };

@@ -4,7 +4,7 @@ import type { Vec } from './math';
 export type Ground = (x: number) => number;
 
 /** The mountain, corner by corner: foot, steep part, a face too steep to stand on, summit, long slide, run-out. Then a 53 degree slope, close to the limit, below a 70 degree wall nobody gets up. */
-const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 80, y: 6.5 }];
+const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 96, y: 6.5 }];
 /** Metres either side of a corner over which it is rounded. */
 const ROUND = .7;
 function mountain(x: number): number {
@@ -18,7 +18,7 @@ function mountain(x: number): number {
   return y;
 }
 
-/** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, and a wall. */
+/** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, a long box, and a wall. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {
     if (x < 4.8) return .14 * Math.min(4, Math.floor((x - 3) / .45) + 1);
@@ -29,7 +29,8 @@ export const course: Ground = x => {
   if (x > -21 && x < -20) return 1.1;
   if (x > -29.5 && x < -28) return 1.9;
   if (x > -39.5 && x < -38) return 2.8;
-  if (x < -60) return 6.5;
+  if (x > -54.6 && x < -52) return .9;
+  if (x < -76) return 6.5;
   if (x < -3 && x > -11) return .16 * (1 - Math.cos((x + 3) * Math.PI * 2 / 2.667));
   return 0;
 };
@@ -58,7 +59,7 @@ export function edgeAhead(ground: Ground, x: number, way: number, reach: number)
 export interface Obstacle { /** Distance to it, and where it begins. */ d: number; edge: number; floor: number; top: number; width: number; /** Ground height behind it. */ beyond: number }
 export function obstacleAhead(ground: Ground, x: number, way: number, reach: number): Obstacle | null {
   const { d, top } = wallAhead(ground, x, way, reach); if (d === Infinity) return null;
-  const edge = x + way * (d + .02), width = edgeAhead(ground, edge + way * .04, way, 2.5) + .06;
+  const edge = x + way * (d + .02), width = edgeAhead(ground, edge + way * .04, way, 3.2) + .06;
   return { d, edge, floor: ground(x), top, width, beyond: width < Infinity ? ground(edge + way * (width + .1)) : top };
 }
 /** Slope of the ground as the feet feel it, + = rising to the right. Wide enough that stairs are not steep; walls and drops do not count. */
@@ -77,7 +78,7 @@ export function wayOut(ground: Ground, p: Vec): Vec {
 }
 
 /** The course runs from -EDGE to EDGE. */
-export const EDGE = 64;
+export const EDGE = 80;
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */
 export function outline(ground: Ground): Vec[] {
   const pts: Vec[] = [];

@@ -40,6 +40,23 @@ describe('jump at an obstacle', () => {
   it('without the button it still just stops in front of it', () => { for (const input of [{}, { run: 1 }]) { const r = at(input, -9, { seconds: 1 }); expect(r.did).toEqual([]); expect(r.x).toBeLessThan(-.3); expect(r.x).toBeGreaterThan(-.8); } });
   it('from further away it is an ordinary jump', () => { expect(at({ run: 1 }, 5.5, { seconds: .5 }).did).toEqual(['air']); });
   it('a wide block has no far side to run on to: it is climbed', () => { const r = at({ run: 1 }, 1, { width: 30, seconds: 4 }); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(.3); });
+  describe('vault as drawn', () => {
+    const watch = (input: object, away: number, width: number, height = 1.1, way = 1) => {
+      let best = { arm: 0, back: 0, feet: 0, on: 0 }, tuck = 9, sit = 0, pushes = 0, was = false; const r = at(input, away, { width, height, way, each: p => {
+        if (!p.brain.climbing) return; const q = p.pose(), S = q.shoulders[0], H = q.hands[0], x = q.pelvis.x * way, held = Math.abs(H.y - height) < .07 && H.x * way > 0 && H.x * way < width;
+        if (held && !was) pushes++; was = held; tuck = Math.min(tuck, Math.hypot(q.knees[0].x - q.spine[3].x, q.knees[0].y - q.spine[3].y));
+        if (held && x < .1 && Math.abs(S.x - H.x) < .15) best = { arm: Math.hypot(S.x - H.x, S.y - H.y) / .61, back: Math.atan2(Math.abs(q.spine[3].x - q.pelvis.x), q.spine[3].y - q.pelvis.y) * 57.3, feet: Math.max(...q.ankles.map(a => a.x * way)), on: 1 };
+        if (x > width) sit = Math.max(sit, Math.min(...q.ankles.map(a => a.x * way - x)));
+      } }); return { ...r, ...best, tuck, sit, pushes };
+    };
+    for (const way of [1, -1]) for (const [name, input, away] of [['run', { run: 1 }, 1.6], ['sprint', { sprint: 1 }, 2.4]] as const) it(`${name}: straight arm under the shoulders, back at a slant, legs still behind; then knees up, then legs out in front (${way})`, () => {
+      const r = watch(input, away, 1, 1.1, way); expect(r.on).toBe(1); expect(r.arm).toBeGreaterThan(.88); expect(r.back).toBeGreaterThan(38); expect(r.back).toBeLessThan(75); expect(r.feet).toBeLessThan(.12);
+      expect(r.tuck).toBeLessThan(.42); expect(r.sit).toBeGreaterThan(.25); expect(r.states).toEqual(['up']);
+    });
+    for (const [name, input, away] of [['run', { run: 1 }, 1.2], ['run', { run: 1 }, 3], ['sprint', { sprint: 1 }, 2], ['sprint', { sprint: 1 }, 4.5]] as const) it(`${name}, ${away} m away: over a long box with a second push of the hands`, () => {
+      const r = watch(input, away, 2.6, .9); expect(r.did).toEqual(['hands']); expect(r.pushes).toBe(2); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(4); expect(r.cut).toBeLessThan(.1); expect(r.gap).toBeLessThan(.12);
+    });
+  });
   for (const height of [3.4, 6]) it(`${height} m is a wall: no climbing, vaulting or flipping`, () => { for (const [input, away] of [[{}, .9], [{ run: 1 }, 1], [{ run: 1 }, 2.6], [{ sprint: 1 }, 3]] as const) {
     const r = at(input, away, { height, seconds: 3 }); expect(r.did).not.toContain('flip'); expect(r.did).not.toContain('hands'); expect(r.x).toBeLessThan(0);
   } });
@@ -63,8 +80,8 @@ describe('jump at an obstacle', () => {
     it('a hit while hanging makes it fall', () => { let n = 0; const r = at({ run: 1 }, 2, { height: 2.8, width: 30, seconds: 6, each: p => { if (p.brain.climbing && ++n === 90) p.punch(3, { x: -220, y: 0 }, p.centre(3)); } }); expect(r.states).toContain('down'); expect(r.p.state).toBe('up'); });
     it('the whole course to the far wall with the button', { timeout: 30000 }, () => {
       const p = new Puppet(course, -14), b = p.brain; b.agility = 1.6;
-      for (let k = 0; k < 40 / DT; k++) { Object.assign(b.input, { move: -1, run: 1 }); /* the stick is held all along */ if (k % 25 === 0 && [-20, -28, -38].some(face => b.x > face && b.x - face < 2.4)) b.input.jump = true; p.step(DT); }
-      expect(b.x).toBeLessThan(-55); expect(p.state).toBe('up');
+      for (let k = 0; k < 50 / DT; k++) { Object.assign(b.input, { move: -1, run: 1 }); /* the stick is held all along */ if (k % 25 === 0 && [-20, -28, -38, -52].some(face => b.x > face && b.x - face < 2.4)) b.input.jump = true; p.step(DT); }
+      expect(b.x).toBeLessThan(-71); expect(p.state).toBe('up');
     });
   });
   it('turning back early climbs down again', () => {
