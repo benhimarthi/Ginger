@@ -18,6 +18,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Crouch | B / Circle, or stick down | S or down arrow |
 | Jump (hold to charge, let go to jump) | A / Cross | Space, W or up arrow |
 | Leap to the next platform: jump while running at a gap. The landing takes up the speed it came with: a hop runs on, more puts a hand down, a lot takes a roll. Just short, it grabs the edge and pulls itself up | A / Cross | Space, W or up arrow |
+| Rope: jump at it to hang on. Left and right swing it, from a standstill too. Jump lets go and springs off, crouch drops | A / Cross, left stick | Space, A and D |
 | Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip | Y / Triangle | F |
 
 ## Layers
@@ -50,6 +51,8 @@ An explosion (`domain/blast.ts`) puts a force on the character. With enough mast
 Jump at an obstacle no higher than the chest gets over it (`Body.tackle`): walking climbs (`moves.ts`), running close to it vaults (dive onto straight arms, knees to the chest, legs shot out in front; an obstacle 1.6 to 2.9 m long is run up to, then crossed in a few low steps with a leap off the far edge), running from up to about a second away does a flip (`flip.ts`), backwards at a run and forwards at a sprint (both feet together, push off, one turn, both feet down). Something taller is climbed by its edge (`scale` in `moves.ts`): up to 2.4 m by jumping up to it, up to 3.2 m by running up the wall. Both go through the four poses of a drawn sheet: foot and hand on the wall, stretched with one hand reaching, tucked hang, propped on straight arms. Anything above that is a wall. Flying into a wall is a crash, unless `Body.control` (the player's skill, 0 to 1) is high enough for the speed: then the character lands on the wall, and jump kicks off it.
 
 Slopes: the body leans with the hill and loses speed on it. Climbing, a run turns into a walk between 22 and 33 degrees (`HIKE`). Above 40 degrees (`HOLD` in `body.ts`) the feet no longer hold: the character slides unless the player keeps pushing uphill. Then it climbs on all fours, each hand holding one spot until the body has passed it. Above 60 degrees (`LIMIT`) nothing holds and it slips back.
+
+The rope is a chain of small weights (`src/domain/rope.ts`). Hanging on it (`src/domain/body/swing.ts`) the body is the weight of a pendulum: it brings its own speed, the player's pushes add to the swing, and letting go gives the speed back.
 
 Jump poses are in `src/domain/body/air.ts`: a two-footed jump when standing or walking, a leap from one foot when running.
 

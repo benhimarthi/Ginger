@@ -1,6 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
 import { clamp } from '../../domain/math';
-import { course, ROOFS } from '../../domain/terrain';
+import { course, ROOFS, ROPES } from '../../domain/terrain';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
 import { Keyboard } from '../../input/keyboard';
@@ -10,6 +10,7 @@ import { characterView } from '../../render/character-view';
 import { barView } from '../../render/bar-view';
 import { blastView } from '../../render/blast-view';
 import { COLOR } from '../../render/palette';
+import { ropeView } from '../../render/rope-view';
 import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
 import { $, num } from '../shared/dom';
@@ -17,9 +18,9 @@ import { ViewWindow } from '../shared/view-window';
 
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
-let puppet = new Puppet(course), { brain } = puppet;
+let puppet = new Puppet(course, 0, ROPES), { brain } = puppet;
 drawTerrain(shapes, course);
-const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES);
+const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES), ropes = ropeView(shapes, puppet.ropes, course);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip') });
@@ -48,13 +49,15 @@ tune();
 addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.target.closest('button')?.blur(); });
 
 // ---------- places ----------
-/** From the start to the first rooftop, and back. */
-let onRoofs = false;
-$('place').addEventListener('click', () => {
-  onRoofs = !onRoofs;
-  puppet = new Puppet(course, onRoofs ? ROOFS[0].from - 2 : 0); brain = puppet.brain; tune();
-  brain.place(brain.x, onRoofs ? -1 : 1, .9);
-  view.show(brain.x); $('place').textContent = onRoofs ? 'Back to the start' : 'Go to the rooftops';
+/** From the start to the first rooftop or the ropes, and back. */
+const PLACES = { place: { name: 'Go to the rooftops', x: ROOFS[0].from - 2, way: -1 }, ropes: { name: 'Go to the ropes', x: ROPES[0].x - 4, way: 1 } } as const;
+type Place = keyof typeof PLACES;
+let at: Place | null = null;
+for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
+  at = at === id ? null : id; const to = at ? PLACES[at] : { x: 0, way: 1 as const };
+  puppet = new Puppet(course, to.x, ROPES); brain = puppet.brain; tune();
+  brain.place(brain.x, to.way, .9); view.show(brain.x);
+  for (const k of Object.keys(PLACES) as Place[]) $(k).textContent = k === at ? 'Back to the start' : PLACES[k].name;
 });
 
 // ---------- grenades ----------
@@ -84,10 +87,11 @@ shapes.engine.runRenderLoop(() => {
   for (bank += real; bank >= STEP; bank -= STEP) puppet.step(STEP);
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
-  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift : 0, up ? clamp(brain.vx * .25, -.9, .9) : 0);
+  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift : 0, up ? brain.hanging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, up && brain.hanging ? .7 : 0);
   power.draw(up ? brain.charge : 0, puppet.pose().head);
   health.draw(puppet.health / 100, puppet.pose().head, puppet.health < 100);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
+  ropes.draw(puppet.ropes);
   character.draw(puppet.pose());
   screen.show(controls.held);
   report();

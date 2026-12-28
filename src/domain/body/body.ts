@@ -11,6 +11,7 @@
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
 import { clamp, lerp, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
+import type { Rope } from '../rope';
 import { RUN } from '../style/run';
 import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
@@ -25,6 +26,7 @@ import { Flip, flipLanding, openFlip } from './flip';
 import { Handspring, SPRING_ROOM } from './handspring';
 import { grab, climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
+import { Swing } from './swing';
 import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
 
 /** The spring that carries the walking hips, and how many seconds late it follows. */
@@ -194,6 +196,10 @@ export class Body {
   private ledge: Gap | null = null;
   /** How far each hand has turned from flying along with the body to that edge. */
   private aiming = [0, 0];
+  /** Hanging on a rope. */
+  private swing: Swing | null = null;
+  /** The rope it just let go of, and how long until it can be caught again. */
+  private left: { rope: Rope; t: number } | null = null;
   private flight: Flight = { since: 0, left: 1, lead: -1 };
   /** What is left of a landing to absorb, 0 to 1. */
   private absorb = 0;
@@ -202,7 +208,7 @@ export class Body {
   private lastVx = 0;
   private behindT = 0;
 
-  constructor(private ground: Ground, x = 0) {
+  constructor(private ground: Ground, x = 0, private ropes: Rope[] = []) {
     this.x = x;
     this.floor = new Spring(ground(x));
     this.height = new Spring(ground(x) + STAND);
@@ -223,6 +229,8 @@ export class Body {
   get flipping() { return this.turn_ !== null; }
   /** In a handspring, or about to go into one. */
   get recovering() { return this.carried > 0 || this.turn_ instanceof Handspring; }
+  /** Holding on to a rope. */
+  get hanging() { return this.swing !== null; }
   get rolling() { return this.roll !== null; }
   /** How far the jump is charged, 0 to 1. */
   get charge() { return this.jumpT < 0 ? 0 : clamp((this.jumpT - this.letGo - TAP) / CHARGE, 0, 1); }
@@ -242,6 +250,8 @@ export class Body {
     this.ducking = this.input.crouch;
     this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
     if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);
+    if (this.left && (this.left.t -= dt) <= 0) this.left = null;
+    if (this.swing) { this.swingOn(this.swing, dt); return; }
     if (this.roll) { this.rollOn(this.roll, dt); return; }
     if (this.perch) { this.holdWall(this.perch, dt); return; }
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
@@ -263,12 +273,13 @@ export class Body {
   // ---------- outside influence ----------
   /** Knock the whole body: it has to run its feet back under itself. */
   shove(dv: number, stun: number) {
+    this.swing?.shove(dv);
     this.vx += dv; this.lastVx += dv;
     this.stun = Math.max(this.stun, clamp(stun, 0, 1));
   }
   /** Is it in a position to handspring away from something at x? */
   canRetreat(from: number) {
-    if (this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
+    if (this.swing || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
     if (this.turn_ instanceof Handspring && (from - this.x) * this.facing < 0) return false;
     return this.springRoom(Math.sign(this.x - from) || -this.facing);
   }
@@ -292,10 +303,16 @@ export class Body {
     this.turn_ = new Handspring(this.pose, this.footwork.foremost, force, this.ground);
   }
   /** Follow the physical body when it has been pushed off its pose. */
-  drift(dx: number) { this.x += dx; }
+  drift(dx: number) { if (!this.swing) this.x += dx; }
+  /** Let go of the rope. */
+  letGoOfRope() {
+    if (!this.swing) return;
+    const { rope } = this.swing; rope.held = null; this.left = { rope, t: .7 }; this.swing = null;
+  }
   /** Start again from a low crouch at x, ready to stand up. */
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
+    this.letGoOfRope(); this.left = null;
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
     this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
@@ -415,6 +432,41 @@ export class Body {
     this.hand.forEach(h => { if ((h.x.x - l.far) * f > -.06) { h.x.reset(l.far + f * Math.max(.02, (h.x.x - l.far) * f)); h.y.reset(Math.max(h.y.x, l.top + .035)); } }); // closed on the edge: they stay
     this.ledge = null; this.grounded = true; this.jumpT = this.rising = -1; this.vx = 0;
     return true;
+  }
+  /** The nearest rope within `far` metres of the shoulders, and where along it the hands would close. */
+  private ropeNear(far: number) {
+    if (this.stun >= .3 || Object.keys(this.reach).length) return null;
+    const s = this.pose.shoulders[0]; let best: { rope: Rope; s: number; at: Vec; d: number } | null = null;
+    for (const rope of this.ropes) {
+      if (rope === this.left?.rope || Math.abs(rope.spec.x - s.x) > rope.spec.length + far) continue;
+      for (const up of [.5, .4, .3, .2, .1, 0]) { // as high as it reaches
+        const along = rope.reaching(s.y + up); if (along === null || along > rope.spec.length - .15) continue;
+        const at = rope.at(along), d = Math.hypot(at.x - s.x, at.y - s.y);
+        if (d < (best?.d ?? far)) best = { rope, s: along, at, d };
+        if (d < HOLDS - .04) break;
+      }
+    }
+    return best;
+  }
+  /** Flying past a rope: take hold, and keep all the speed. */
+  private catchRope() {
+    const near = this.ropeNear(HOLDS); if (!near || this.height.v > 1.2 && Math.abs(this.vx) < 1) return false; // jumping straight up, it takes hold at the top
+    this.swing = new Swing(near.rope, near.s, this.pose, { x: this.vx, y: this.height.v }, this.ground, GRAVITY);
+    this.ledge = this.gap = this.footwork.mark = null; this.jumpT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = this.slam = 0; this.climbAsk = false;
+    return true;
+  }
+  /** On the rope: left and right swing it, jump lets go and springs off, crouch just drops. */
+  private swingOn(on: Swing, dt: number) {
+    const { input } = this, off = on.t > .12 && (input.jump || input.crouch && this.rollAsk > 0), spring = input.jump;
+    input.jump = false; this.jumpAsk = this.flipAsk = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
+    const p = this.pose = on.step(dt, clamp(input.move, -1, 1), this.pose, this.heavy);
+    this.x = p.pelvis.x; this.vx = this.lastVx = on.v.x; this.height.x = p.pelvis.y; this.height.v = on.v.y;
+    this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
+    this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
+    if (!off) return;
+    this.rollAsk = 0; this.letGoOfRope(); this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0;
+    if (spring) { this.vx *= 1.08; this.height.v += 1.9; }
+    this.lastVx = this.vx; this.grounded = false; this.flight = { since: .1, left: 1, lead: Math.abs(this.vx) > LEAP ? 0 : -1 };
   }
   /** Something upright in the way of a flying body. Slowly it only stops there, fast it crashes. */
   private flyInto() {
@@ -801,7 +853,7 @@ export class Body {
     this.rel.forEach((s, i) => s.step(plan.trunk.rel[i], (4.2 - i * .5) * hz, .7, dt));
     const px = this.x + this.offX.x, bounced = this.bounced; this.bounced = this.grounded && feet.moving ? plan.bounce : null;
     if (!this.grounded) {
-      if (this.catchLedge()) return;
+      if (this.catchRope() || this.catchLedge()) return;
       this.flyInto();
       h.v -= GRAVITY * dt;
       h.x += h.v * dt;
@@ -921,6 +973,11 @@ export class Body {
       x: shoulder.x + f * (Math.sin(a) * SIZE.upper + Math.sin(a + bend) * SIZE.fore),
       y: shoulder.y - Math.cos(a) * SIZE.upper - Math.cos(a + bend) * SIZE.fore,
     };
+    const rope = this.grounded ? null : this.ropeNear(1.5);
+    if (rope && (rope.at.x - shoulder.x) * f > -.2) { // both hands go for the rope
+      const k = this.aiming[i] = smooth((1.5 - rope.d) / .7), y = rope.at.y - i * .13;
+      return { x: lerp(free.x, rope.at.x, k), y: lerp(free.y, y, k) };
+    }
     const l = this.grounded ? null : this.holding;
     if (l) { // both hands go for the edge
       const to = { x: l.far + f * (.04 + i * .06), y: l.top + .1 }, k = this.aiming[i] = smooth((2 - Math.hypot(to.x - shoulder.x, to.y - shoulder.y)) / .8);

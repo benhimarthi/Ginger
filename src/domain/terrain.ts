@@ -1,10 +1,15 @@
 import type { Vec } from './math';
+import type { RopeSpec } from './rope';
 
 /** Ground height at x. */
 export type Ground = (x: number) => number;
 
 /** The mountain, corner by corner: foot, steep part, a face too steep to stand on, summit, long slide, run-out. Then a 53 degree slope, close to the limit, below a 70 degree wall nobody gets up. */
 const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 156, y: 6.5 }];
+/** On the plateau beyond the mountain: a pit too wide to leap over. */
+export const PIT = { from: 70, to: 77, y: 4.6 };
+/** Ropes to swing on: one over level ground, one over the pit. */
+export const ROPES: RopeSpec[] = [{ x: 60, y: 12.5, length: 4.7 }, { x: 73.5, y: 12.5, length: 4.7 }];
 /** Metres either side of a corner over which it is rounded. */
 const ROUND = .7;
 function mountain(x: number): number {
@@ -27,6 +32,7 @@ export const course: Ground = x => {
     if (x < 6) return .56;
     return .56 * (1 - (x - 6) / 3);
   }
+  if (x > PIT.from && x < PIT.to) return PIT.y;
   if (x > 10) return mountain(x);
   if (x > -21 && x < -20) return 1.1;
   if (x > -29.5 && x < -28) return 1.9;

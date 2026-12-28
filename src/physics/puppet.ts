@@ -12,6 +12,7 @@ import { Body } from '../domain/body/body';
 import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
+import { Rope, type RopeSpec } from '../domain/rope';
 import { EDGE, outline, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import { faceTurn, goalsOf, type Goal } from './goals';
 import { HEAD, HOPS, isFoot, isLeg, LIMB, MASS, PARTS } from './parts';
@@ -61,8 +62,12 @@ export class Puppet {
   /** A ball presses for several ticks: they add up to one hit. */
   private impact = { part: -1, x: 0, y: 0, age: 9 };
 
-  constructor(private ground: Ground, x = 0) {
-    this.brain = new Body(ground, x);
+  /** Ropes hanging in this world. */
+  readonly ropes: Rope[];
+
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = []) {
+    this.ropes = ropes.map(r => new Rope(r));
+    this.brain = new Body(ground, x, this.ropes);
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 9 }));
@@ -120,7 +125,7 @@ export class Puppet {
     const part = [a, b].find(q => typeof q.getUserData() === 'number'), other = part === a ? b : a;
     if (part && other.isStatic()) {
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.flipping) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.flipping || this.brain.hanging) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -167,14 +172,14 @@ export class Puppet {
 
     const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
     // A sprint is no easier to knock over than a run.
-    const speed = Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
+    const speed = this.brain.hanging ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
-    const limit = this.brain.grounded ? 2.9 : 1.5;
+    const limit = this.brain.grounded || this.brain.hanging ? 2.9 : 1.5;
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
     else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
   }
   private fall(dv: number) {
-    this.state = 'down'; this.timer = 0; this.quiet = 0; this.clutch = null;
+    this.state = 'down'; this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope();
     this.last.result = 'knocked down';
     for (const b of this.parts) { const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); }
   }
@@ -271,6 +276,7 @@ export class Puppet {
       this.regain(dt);
       this.drive(old, dt);
     } else this.slump();
+    for (const r of this.ropes) r.step(dt);
 
     if (this.tug) {
       const q = this.parts[this.tug.part], c = q.getWorldCenter(), v = q.getLinearVelocity(), k = 900, d = 90;
