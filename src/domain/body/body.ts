@@ -57,8 +57,8 @@ const HARD = 4.4, ROLLING = 2;
  * less than that, after a leap over a gap, goes into the legs and a hand on the ground.
  */
 const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
-/** After a backflip off a rope it is ready for more: it lands on its feet up to here. */
-const STICK = 8;
+/** Jump control it takes to leave a rope with a backflip, and how much landing it takes on its feet after one, with none and with full control. */
+const SKILLED = .4, STICK = [6.5, 9.5];
 /** Flying into something upright faster than this is a crash: no pose can catch it. */
 const CRASH = 2.4;
 /** Highest obstacle that is climbed with the hands, and highest one that is taken at a run. */
@@ -457,7 +457,7 @@ export class Body {
     this.ledge = this.gap = this.footwork.mark = null; this.jumpT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = this.slam = 0; this.climbAsk = false;
     return true;
   }
-  /** On the rope: left and right swing it, jump leaves with a backflip (or a plain leap where there is no room), crouch just drops. */
+  /** On the rope: left and right swing it, jump leaves with a backflip (a plain leap without the skill or the room for it), crouch just drops. */
   private swingOn(on: Swing, dt: number) {
     const { input } = this, off = on.t > .12 && (input.jump || input.crouch && this.rollAsk > 0), spring = input.jump;
     input.jump = false; this.jumpAsk = this.flipAsk = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
@@ -466,7 +466,7 @@ export class Body {
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
     this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
     if (!off) return;
-    const flip = spring ? Dismount.off(p, on.v, on.turning, GRAVITY, this.ground) : null;
+    const flip = spring && this.control >= SKILLED - 1e-6 ? Dismount.off(p, on.v, on.turning, GRAVITY, this.ground) : null;
     if (flip) { this.rollAsk = 0; this.letGoOfRope(); this.crouch.reset(); this.grounded = true; this.turn_ = flip; return; }
     this.rollAsk = 0; this.letGoOfRope(); this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0;
     if (spring) { this.vx *= 1.08; this.height.v += 1.9; }
@@ -744,8 +744,8 @@ export class Body {
   }
   /** Down from the rope: deep into the legs, a hand on the ground when it came fast, a roll when it was too much. */
   private stick(hit: number) {
-    const f = this.facing, load = Math.hypot(hit, FORWARD * this.vx), k = clamp((load - HAND_DOWN) / (STICK - HAND_DOWN), 0, 1);
-    if (load > STICK && this.vx * f > ROLLING && this.roomToRoll()) { this.rising = -1; this.dive(0, 2.5); return; }
+    const f = this.facing, load = Math.hypot(hit, FORWARD * this.vx), stick = lerp(STICK[0], STICK[1], this.control), k = clamp((load - HAND_DOWN) / (stick - HAND_DOWN), 0, 1);
+    if (load > stick && this.vx * f > ROLLING && this.roomToRoll()) { this.rising = -1; this.dive(0, 2.5); return; }
     this.vx *= lerp(.9, .7, k); this.lastVx = this.vx; this.absorb = lerp(.75, .85, k); this.spread = 1.3;
     if (k > .2 && this.vx * f > .5) { this.slam = .5 + .25 * k; this.touch = { hand: 1, x: shoulderOf(this.pose.spine).x + f * (Math.abs(this.vx) * .24 + .2) }; }
   }

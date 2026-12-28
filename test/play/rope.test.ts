@@ -70,6 +70,15 @@ describe('rope', () => {
     expect(turned).toBeLessThan(-4); expect(turned).toBeGreaterThan(-8); expect(cut).toBeLessThan(.05); expect(knee).toBeGreaterThan(.02); expect(jerk).toBeLessThan(11); expect(Math.abs(r.b.vx)).toBeLessThan(.1);
     if (want) expect((r.b.x - ROPES[0].x) * Math.sign(out)).toBeGreaterThan(4); else expect(Math.abs(r.b.x - ROPES[0].x)).toBeLessThan(1);
   });
+  it('the backflip takes mastery, and more of it lands a faster one on the feet', () => {
+    const go = (control: number, x: number, input: object) => { let flips = 0, rolls = 0, asked = false, a = false, c = false; const r = play(x, 9, (b, t, p) => {
+      if (x > 62) { Object.assign(b.input, { move: 1 }, input); if (b.x > PIT.from - .8 && b.x < PIT.from && b.grounded) b.input.jump = true; if (b.hanging && angle(p, 1) > 30) asked = b.input.jump = true; }
+      else { jumpUp(b, t); if (b.hanging && t > 3 && !asked) asked = b.input.jump = true; }
+      if (b.flipping && !a) flips++; if (b.rolling && !c && asked) rolls++; a = b.flipping; c = b.rolling;
+    }, b => { b.control = control; }); expect(asked).toBe(true); expect([...r.states]).toEqual(['up']); return { flips, rolls, x: r.b.x }; };
+    for (const [control, flips] of [[0, 0], [.35, 0], [.4, 1], [1, 1]]) { expect(go(control, ROPES[0].x - .2, {}).flips).toBe(flips); const run = go(control, 62.5, { run: 1 }); expect(run.flips).toBe(flips); expect(run.x).toBeGreaterThan(PIT.to + 1); }
+    expect(go(.4, 62.5, { sprint: 1 }).rolls).toBe(1); expect(go(1, 62.5, { sprint: 1 }).rolls).toBe(0);
+  });
   it('with a wall in the way of it he leaps off without the flip', () => {
     const ground = (x: number) => (x > 4.6 ? 6 : 0), p = new Puppet(ground, -.2, [{ x: 0, y: 6, length: 4.7 }]), b = p.brain; b.agility = 1.6; b.place(-.2, 1, .95); let flipped = false, asked = false;
     for (let t = 0; t < 14; t += DT) { jumpUp(b, t); if (b.hanging && t > 3) b.input.move = Math.sign(b.vx) || 1; else b.input.move = 0; if (!asked && t > 5 && b.hanging && b.vx > 2.5 && angle(p) > 20) asked = b.input.jump = true; p.step(DT); if (b.flipping) flipped = true; }
