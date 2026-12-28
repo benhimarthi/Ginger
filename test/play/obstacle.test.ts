@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { Puppet } from '../../src/physics/puppet';
+import { course } from '../../src/domain/terrain';
+
+const DT = 1 / 120;
+/** Ground with a block from 0 to `width`, `height` high. Run at it from the left or, mirrored, the right. */
+const block = (height: number, width = 1) => (x: number) => (x > 0 && x < width ? height : 0);
+/** Jump is tapped `away` metres before the block. */
+function at(input: object, away: number, { height = 1.1, width = 1, way = 1, hold = .05, seconds = 4, each = (_: Puppet) => {} } = {}) {
+  const g = block(height, width), ground = (x: number) => g(way > 0 ? x : -x), p = new Puppet(ground, -8 * way), b = p.brain; b.agility = 1.6; Object.assign(b.input, { move: way, ...input });
+  const did = new Set<string>(), states = new Set<string>(); let since = -1, turned = 0, tilt = 0, gap = 0, cut = 0, hands = 9, slowest = 99, top = 0;
+  for (let t = 0; since < seconds && t < 14; t += DT) {
+    if (since < 0 && b.x * way > -away) { since = 0; b.input.jump = true; } if (since >= 0) { since += DT; b.input.charge = since < hold; }
+    p.step(DT); each(p); const q = p.pose(), s = b.flipping ? 'flip' : b.climbing ? 'hands' : b.grounded ? '' : 'air'; if (since >= 0 && s) did.add(s); states.add(p.state);
+    turned += Math.atan2(Math.sin(q.tilt - tilt), Math.cos(q.tilt - tilt)); tilt = q.tilt; top = Math.max(top, q.pelvis.y);
+    gap = Math.max(gap, Math.hypot(q.pelvis.x - b.pose.pelvis.x, q.pelvis.y - b.pose.pelvis.y));
+    if (b.flipping || b.climbing) { slowest = Math.min(slowest, Math.abs(b.vx)); hands = Math.min(hands, Math.max(...q.hands.map(h => Math.hypot(Math.max(0, .05 - h.x * way), h.y - height)))); for (const v of [q.head, q.pelvis, ...q.spine, ...q.ankles]) cut = Math.max(cut, ground(v.x) - v.y); }
+  }
+  return { p, b, did: [...did], states: [...states], turned, gap, cut, hands, slowest, top, x: b.x * way };
+}
+
+describe('jump at an obstacle', () => {
+  for (const way of [1, -1]) {
+    it(`walking: climbs over it with both hands (${way})`, () => {
+      const r = at({}, .9, { way, seconds: 5 }); expect(r.did).toEqual(['hands', 'air']); expect(r.states).toEqual(['up']);
+      expect(r.hands).toBeLessThan(.1); expect(r.cut).toBeLessThan(.08); expect(r.gap).toBeLessThan(.12); expect(r.x).toBeGreaterThan(1.5); expect(r.b.pose.pelvis.y).toBeLessThan(1);
+    });
+    for (const [name, input, away] of [['run', { run: 1 }, .7], ['run', { run: 1 }, 1.5], ['sprint', { sprint: 1 }, 1.2], ['sprint', { sprint: 1 }, 2.4]] as const) it(`${name}, ${away} m away: vaults without stopping (${way})`, () => {
+      const r = at(input, away, { way, seconds: 1.5 }); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']);
+      expect(r.hands).toBeLessThan(.1); expect(r.cut).toBeLessThan(.08); expect(r.gap).toBeLessThan(.12); expect(r.x).toBeGreaterThan(2.5); expect(r.b.vx * way).toBeGreaterThan(2.5);
+    });
+    for (const [name, input, away] of [['run', { run: 1 }, 2.1], ['run', { run: 1 }, 3.3], ['sprint', { sprint: 1 }, 3.2], ['sprint', { sprint: 1 }, 5]] as const) it(`${name}, ${away} m away: one backflip over it, landing on the feet (${way})`, () => {
+      const r = at(input, away, { way, seconds: 2 }); expect(r.did).toEqual(['flip']); expect(r.states).toEqual(['up']);
+      expect(r.turned).toBeLessThan(-5.6); expect(r.turned).toBeGreaterThan(-7); expect(r.cut).toBeLessThan(.03); expect(r.gap).toBeLessThan(.12); expect(r.slowest).toBeGreaterThan(2); expect(r.top).toBeLessThan(3); expect(r.b.vx * way).toBeGreaterThan(2.5);
+    });
+  }
+  it('works for other sizes too', () => { for (const height of [.6, .9, 1.2]) for (const width of [.3, 1.4]) for (const [away, did] of [[1, 'hands'], [2.6, 'flip']] as const) {
+    const r = at({ run: 1 }, away, { height, width, seconds: 2 }); expect(r.did).toEqual([did]); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(width + .5); expect(r.cut).toBeLessThan(.12);
+  } });
+  it('without the button it still just stops in front of it', () => { for (const input of [{}, { run: 1 }]) { const r = at(input, -9, { seconds: 1 }); expect(r.did).toEqual([]); expect(r.x).toBeLessThan(-.3); expect(r.x).toBeGreaterThan(-.8); } });
+  it('from further away it is an ordinary jump', () => { expect(at({ run: 1 }, 5.5, { seconds: .5 }).did).toEqual(['air']); });
+  it('a wide block has no far side to run on to: it is climbed', () => { const r = at({ run: 1 }, 1, { width: 30, seconds: 4 }); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(.3); });
+  for (const height of [1.7, 3, 6]) it(`${height} m is a wall: no climbing, vaulting or flipping`, () => { for (const [input, away] of [[{}, .9], [{ run: 1 }, 1], [{ run: 1 }, 2.6], [{ sprint: 1 }, 3]] as const) {
+    const r = at(input, away, { height, seconds: 3 }); expect(r.did).not.toContain('flip'); expect(r.did).not.toContain('hands'); expect(r.x).toBeLessThan(0);
+  } });
+  it('turning back early climbs down again', () => {
+    const r = at({}, .9, { seconds: 5, each: p => { if (p.brain.climbing && p.brain.pose.pelvis.x > -.48) p.brain.input.move = -1; } }); expect(r.states).toEqual(['up']); expect(r.x).toBeLessThan(-1);
+  });
+  it('being hit on the way over still knocks the character down', () => {
+    const r = at({ run: 1 }, 2.6, { seconds: 5, each: p => { if (p.brain.flipping && !p.last.impulse) p.punch(3, { x: -220, y: 0 }, p.centre(3)); } }); expect(r.states).toContain('down'); expect(r.p.state).toBe('up');
+  });
+  it('on the course: back and forth with the button, never stuck or fallen', { timeout: 30000 }, () => {
+    let s = 5; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, -14), b = p.brain; b.agility = 1.6; b.input.move = -1; let over = 0, side = 1;
+    for (let k = 0; k < 60 / DT; k++) {
+      if (b.x < -25) b.input.move = 1; if (b.x > -15) b.input.move = -1; if (k % 200 === 0) Object.assign(b.input, { run: +(R() < .7), sprint: +(R() < .3) });
+      const d = Math.abs(b.x + 20.5) - .5; if (d < 3 && R() < .03) b.input.jump = true; p.step(DT);
+      if (p.state !== 'up') expect(p.last.result).toBe('hit a wall'); if (Math.sign(b.x + 20.5) !== side && d > .5) { side = -side; over++; }
+    }
+    expect(over).toBeGreaterThan(4);
+  });
+});

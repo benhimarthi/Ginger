@@ -52,6 +52,13 @@ export function edgeAhead(ground: Ground, x: number, way: number, reach: number)
   }
   return Infinity;
 }
+/** Something standing on the ground that can be got over. `width` is Infinity when it does not end soon. */
+export interface Obstacle { /** Distance to it, and where it begins. */ d: number; edge: number; floor: number; top: number; width: number; /** Ground height behind it. */ beyond: number }
+export function obstacleAhead(ground: Ground, x: number, way: number, reach: number): Obstacle | null {
+  const { d, top } = wallAhead(ground, x, way, reach); if (d === Infinity) return null;
+  const edge = x + way * (d + .02), width = edgeAhead(ground, edge + way * .04, way, 2.5) + .06;
+  return { d, edge, floor: ground(x), top, width, beyond: width < Infinity ? ground(edge + way * (width + .1)) : top };
+}
 /** Slope of the ground as the feet feel it, + = rising to the right. Wide enough that stairs are not steep; walls and drops do not count. */
 export function slopeOf(ground: Ground, x: number, half = .3) {
   const n = Math.ceil(half / .1), pts = Array.from({ length: 2 * n + 1 }, (_, i) => ground(x + (i - n) * half / n));

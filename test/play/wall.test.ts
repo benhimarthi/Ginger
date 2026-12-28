@@ -31,7 +31,7 @@ describe('walls', () => {
   it('a charged leap clears the low wall', () => {
     const { p, hit } = go(-12, { move: -1, run: 1 }, 1.2, .75, 5); expect(hit).toBe(0); expect(p.brain.x).toBeLessThan(-22);
   });
-  it('a small jump into the low wall crashes', () => { const r = go(-12, { move: -1, run: 1 }, 1.98, .03, 4); expect(r.result).toBe('hit a wall'); });
+  it('a leap that is too short crashes into the low wall', () => { const r = go(-12, { move: -1, run: 1 }, .6, .6, 4); expect(r.result).toBe('hit a wall'); });
   for (const x of [-20.8, -20.65, -20.5, -20.35]) for (const move of [1, -1]) for (const pace of [{}, { run: 1 }, { sprint: 1 }]) it(`goes off the low wall from ${x} to ${move > 0 ? 'the right' : 'the left'} (${Object.keys(pace)[0] ?? 'walk'}), falls and lands on its feet`, () => {
     let air = 0, gap = 0; const { p, hit } = go(x, { move, ...pace }, 99, 0, 2.5, q => { if (!q.brain.grounded) air++; gap = Math.max(gap, Math.abs(q.brain.pose.pelvis.y - q.pose().pelvis.y)); });
     expect(air).toBeGreaterThan(20); expect(hit).toBe(0); expect(gap).toBeLessThan(.12); expect(p.brain.x * move).toBeGreaterThan(move > 0 ? -19 : 22); expect(p.pose().pelvis.y - course(p.brain.x)).toBeLessThan(1);

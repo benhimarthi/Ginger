@@ -108,7 +108,7 @@ export class Puppet {
     const part = [a, b].find(q => typeof q.getUserData() === 'number'), other = part === a ? b : a;
     if (part && other.isStatic()) {
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && this.brain.rolling && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.flipping) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
