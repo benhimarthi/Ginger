@@ -11,9 +11,9 @@ export class Controls {
     const was = this.held;
     this.held = this.sources.map(s => s.read()).reduce((a, b) => ({
       move: Math.abs(b.move) > Math.abs(a.move) ? b.move : a.move,
-      run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, jump: a.jump || b.jump, flip: a.flip || b.flip,
+      run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, jump: a.jump || b.jump, flip: a.flip || b.flip, forth: a.forth || b.forth, back: a.back || b.back,
     }), NOTHING);
-    const { move, run, sprint, crouch, jump, flip } = this.held;
-    return { move, run, sprint, crouch, jump: jump && !was.jump, charge: jump, flip: flip && !was.flip };
+    const { move, run, sprint, crouch, jump, flip, forth, back } = this.held;
+    return { move, run, sprint, crouch, jump: jump && !was.jump, charge: jump, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back };
   }
 }

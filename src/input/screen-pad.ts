@@ -1,6 +1,6 @@
 import { crouches, NOTHING, pace, type Held, type Source } from './source';
 
-type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip';
+type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back';
 
 /** A controller drawn on the page: works with fingers or the mouse, and shows what any other device is doing. */
 export class ScreenPad implements Source {
@@ -29,9 +29,9 @@ export class ScreenPad implements Source {
     this.x = x / d; this.y = y / d;
   }
   read(): Held {
-    const on = (k: Button) => !!this.down.get(k), jump = on('jump') || this.tapped.has('jump'), flip = on('flip') || this.tapped.has('flip'), s = this.finger < 0 ? NOTHING : pace(this.x);
+    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), s = this.finger < 0 ? NOTHING : pace(this.x);
     this.tapped.clear();
-    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: on('crouch') || crouches(this.x, this.y), jump, flip };
+    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: on('crouch') || crouches(this.x, this.y), jump, flip, forth, back };
   }
   /** Mirror the final input, whichever device it came from. */
   show(h: Held) {

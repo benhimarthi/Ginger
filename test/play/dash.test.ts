@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { course } from '../../src/domain/terrain';
+import { Puppet } from '../../src/physics/puppet';
+
+const DT = 1 / 120, FLAT = () => 0;
+type Way = 'forth' | 'back';
+/** Presses a dash button at these moments and watches the real body. */
+function dash(way: Way, presses: number[], { ground = FLAT as (x: number) => number, x = 0, facing = 1 as 1 | -1, control = .5, heavy = 1, input = {}, seconds = 3.5, each = (_: Puppet, __: number) => {} } = {}) {
+  const p = new Puppet(ground, x), b = p.brain; b.agility = 1.6; b.control = control; b.heavy = heavy; b.place(x, facing, .95); Object.assign(b.input, input);
+  const r = { p, b, states: new Set<string>(), far: 0, time: 0, fast: 0, gap: 0, low: 9, springs: 0, shadows: 0, turned: 0 }; let x0 = x, was = false, tilt = 0, before = 0;
+  for (let t = 0; t < seconds; t += DT) {
+    if (presses.some(q => Math.abs(q - t) < DT / 2)) { if (Math.abs(presses[0] - t) < DT / 2) x0 = b.x; b.input[way] = true; }
+    each(p, t); p.step(DT); r.states.add(p.state); const q = p.pose(), busy = b.dashing || b.flipping;
+    if (t > presses[0] - DT) { r.gap = Math.max(r.gap, Math.hypot(q.pelvis.x - b.pose.pelvis.x, q.pelvis.y - b.pose.pelvis.y)); r.fast = Math.max(r.fast, Math.abs(q.pelvis.x - before) / DT); r.low = Math.min(r.low, ...[...q.knees, ...q.hands].map(v => v.y - ground(v.x))); }
+    before = q.pelvis.x; if (busy) { r.time += DT; r.far = (b.x - x0) * facing; } if (b.flipping && !was) r.springs++; was = b.flipping; if (b.streaking) r.shadows++;
+    r.turned += Math.atan2(Math.sin(q.tilt - tilt), Math.cos(q.tilt - tilt)); tilt = q.tilt;
+  }
+  return r;
+}
+
+describe('dash', () => {
+  for (const facing of [1, -1] as const) {
+    it(`forward: at once, far faster than a sprint, and it stops there (${facing})`, () => {
+      const r = dash('forth', [1], { facing }); expect(r.far).toBeGreaterThan(1.9); expect(r.far).toBeLessThan(2.6); expect(r.time).toBeLessThan(.3); expect(r.fast).toBeGreaterThan(10); expect(r.shadows).toBe(0);
+      expect([...r.states]).toEqual(['up']); expect(r.gap).toBeLessThan(.1); expect(r.low).toBeGreaterThan(.1); expect(Math.abs(r.b.vx)).toBeLessThan(.1); expect(r.b.facing).toBe(facing);
+    });
+    it(`forward twice: further, and it leaves shadows (${facing})`, () => {
+      for (const second of [1.08, 1.17, 1.25, 1.34]) { const r = dash('forth', [1, second], { facing }); expect(r.far).toBeGreaterThan(4); expect(r.far).toBeLessThan(7); expect(r.time).toBeLessThan(.7); expect(r.shadows).toBeGreaterThan(20); expect(r.fast).toBeGreaterThan(12); expect([...r.states]).toEqual(['up']); expect(r.gap).toBeLessThan(.12); }
+    });
+    it(`back: away from the front, still facing it (${facing})`, () => {
+      const r = dash('back', [1], { facing }); expect(r.far).toBeLessThan(-1.4); expect(r.far).toBeGreaterThan(-2.1); expect(r.time).toBeLessThan(.3); expect(r.b.facing).toBe(facing); expect([...r.states]).toEqual(['up']); expect(r.springs).toBe(0); expect(r.shadows).toBe(0); expect(r.gap).toBeLessThan(.1);
+    });
+    it(`back twice: one quick back handspring (${facing})`, () => {
+      for (const second of [1.08, 1.17, 1.25, 1.34]) { const r = dash('back', [1, second], { facing }); expect(r.springs).toBe(1); expect(r.far).toBeLessThan(-3); expect(r.time).toBeLessThan(.85); expect(Math.abs(r.turned + 2 * Math.PI)).toBeLessThan(.6); expect([...r.states]).toEqual(['up']); expect(r.b.facing).toBe(facing); expect(r.gap).toBeLessThan(.25); expect(r.low).toBeGreaterThan(-.06); }
+    });
+  }
+  it('two slow presses are two single dashes', () => { const r = dash('forth', [1, 1.6]); expect(r.shadows).toBe(0); expect(r.far).toBeGreaterThan(3.8); const s = dash('back', [1, 1.6]); expect(s.springs).toBe(0); expect(s.far).toBeLessThan(-2.8); });
+  it('the handspring takes 40% mastery and room; without them it is a longer dash', () => {
+    const low = dash('back', [1, 1.15], { control: .35 }); expect(low.springs).toBe(0); expect(low.far).toBeLessThan(-2.4); expect(dash('back', [1, 1.15], { control: .4 }).springs).toBe(1);
+    const wall = dash('back', [1, 1.15], { ground: x => (x < -3 ? 4 : 0) }); expect(wall.springs).toBe(0); expect([...wall.states]).toEqual(['up']); expect(wall.b.x).toBeGreaterThan(-2.8);
+  });
+  it('stops short of a wall and of an edge, twice as well, and does nothing right in front of one', () => {
+    for (const presses of [[1], [1, 1.15]]) for (const far of [.7, 1.5, 3, 4.5]) for (const end of [4, .2, -3]) { const r = dash('forth', presses, { ground: x => (x > far ? end : 0) }); expect([...r.states], `${far} ${end}`).toEqual(['up']); expect(r.b.x).toBeLessThan(far - .15); expect(r.b.pose.pelvis.y).toBeGreaterThan(.8); }
+  });
+  it('from a run and a sprint it runs on, and back out of a run it turns the speed around', () => {
+    for (const input of [{ move: 1, run: 1 }, { move: 1, sprint: 1 }]) { const r = dash('forth', [2, 2.15], { input }); expect([...r.states]).toEqual(['up']); expect(r.b.vx).toBeGreaterThan(3); expect(r.gap).toBeLessThan(.15); const s = dash('back', [2], { input }); expect([...s.states]).toEqual(['up']); expect(s.far).toBeLessThan(-1.2); }
+  });
+  it('follows gentle ground up and down, at any weight', () => { for (const slope of [-.3, .3]) for (const heavy of [.6, 1.8]) for (const way of ['forth', 'back'] as const) { const r = dash(way, [1], { ground: x => x * slope, heavy }); expect([...r.states]).toEqual(['up']); expect(Math.abs(r.far)).toBeGreaterThan(1.2); expect(r.gap).toBeLessThan(.15); } });
+  it('not in the air', () => { const r = dash('forth', [1.45], { each: (p, t) => { if (Math.abs(t - 1) < DT / 2) p.brain.input.jump = true; } }); expect(r.time).toBe(0); });
+  it('a heavy hit during it knocks the character down', () => { const r = dash('forth', [1, 1.1], { seconds: 6, each: (p, t) => { if (Math.abs(t - 1.2) < DT / 2) p.punch(3, { x: -260, y: 0 }, p.centre(3)); } }); expect(r.states.has('down')).toBe(true); expect(r.p.state).toBe('up'); });
+  for (const seed of [4, 23]) it(`mashed with everything else it never breaks, seed ${seed}`, { timeout: 30000 }, () => {
+    let s = seed; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, seed > 9 ? -20 : 0), b = p.brain; b.agility = 1.6; b.control = .5;
+    for (let k = 0; k < 60 / DT; k++) {
+      if (R() < .008) Object.assign(b.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), sprint: +(R() < .3), crouch: R() < .1 }); if (R() < .008) b.input.jump = true; if (R() < .004) b.input.flip = true; if (R() < .02) b.input[R() < .5 ? 'forth' : 'back'] = true;
+      p.step(DT); const q = p.pose(); for (const v of [q.head, q.pelvis, ...q.hands, ...q.ankles]) if (!Number.isFinite(v.x + v.y)) throw new Error('broken pose');
+      if ((b.dashing || b.flipping) && q.pelvis.y < course(q.pelvis.x) + .1) throw new Error(`in the ground at ${b.x}`);
+    }
+  });
+});

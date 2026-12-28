@@ -1,9 +1,9 @@
 import type { Held, Source } from './source';
 
-type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump' | 'flip';
+type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back';
 const KEYS: Record<string, Key> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyS: 'crouch', ArrowDown: 'crouch',
-  ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'sprint', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump', KeyF: 'flip',
+  ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'sprint', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump', KeyF: 'flip', KeyQ: 'back', KeyR: 'forth',
 };
 
 export class Keyboard implements Source {
@@ -25,8 +25,8 @@ export class Keyboard implements Source {
     addEventListener('blur', () => this.down.clear());
   }
   read(): Held {
-    const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), jump = on('jump') || this.tapped.has('jump'), flip = on('flip') || this.tapped.has('flip');
+    const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), hit = (k: Key) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back');
     this.tapped.clear();
-    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch: on('crouch'), jump, flip };
+    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch: on('crouch'), jump, flip, forth, back };
   }
 }

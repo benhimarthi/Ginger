@@ -41,6 +41,8 @@ export class Shapes {
     m.material = mat; m.position.z = z;
     return m;
   }
+  /** Another flat colour for a shape. */
+  tint(m: Mesh, hex: string) { this.paint(m, hex, m.position.z); }
   circle(hex: string, z: number, r: number) {
     const m = this.paint(CreateDisc('circle', { radius: 1, tessellation: 40 }, this.scene), hex, z);
     m.scaling.set(r, r, 1);

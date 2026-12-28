@@ -5,7 +5,8 @@ import type { Pose } from '../domain/pose';
 import { COLOR } from './palette';
 import { put, span, type Shapes } from './shapes';
 
-const limb = (S: Shapes, hex: string, z: number, w1: number, w2: number) => ({
+type Maker = Pick<Shapes, 'box' | 'circle' | 'triangle'>;
+const limb = (S: Maker, hex: string, z: number, w1: number, w2: number) => ({
   a: S.box(hex, z), b: S.box(hex, z), root: S.circle(hex, z, w1 / 2), mid: S.circle(hex, z, (w1 + w2) / 4), end: S.circle(hex, z, w2 / 2), w1, w2,
 });
 type Limb = ReturnType<typeof limb>;
@@ -13,8 +14,11 @@ const drawLimb = (l: Limb, r: Vec, m: Vec, e: Vec) => {
   span(l.a, r, m, l.w1); span(l.b, m, e, l.w2); put(l.root, r); put(l.mid, m); put(l.end, e);
 };
 
-/** The character, built only from boxes, circles and triangles. */
-export function characterView(S: Shapes) {
+/** The character, built only from boxes, circles and triangles; or only its outline filled with one colour. */
+export function characterView(shapes: Shapes, flat?: { hex: string; z: number }) {
+  const S = !flat ? shapes : {
+    box: (_: string, z: number) => shapes.box(flat.hex, flat.z + z * .01), circle: (_: string, z: number, r: number) => shapes.circle(flat.hex, flat.z + z * .01, r), triangle: (_: string, z: number) => shapes.triangle(flat.hex, flat.z + z * .01),
+  };
   const legs = [limb(S, COLOR.near, 1.4, .135, .095), limb(S, COLOR.far, 2.6, .135, .095)];
   const arms = [limb(S, COLOR.near, .6, .095, .075), limb(S, COLOR.far, 3, .095, .075)];
   const palms = [S.circle(COLOR.skin, .5, .05), S.circle(COLOR.skin, 2.95, .05)];
@@ -50,5 +54,6 @@ export function characterView(S: Shapes) {
     put(eye, hd(.062, .025));
   };
   const fade = (alpha: number) => bodyMeshes.forEach(m => { m.visibility = alpha; });
-  return { draw, fade };
+  const show = (on: boolean) => bodyMeshes.forEach(m => m.setEnabled(on)), tint = (hex: string) => bodyMeshes.forEach(m => shapes.tint(m, hex));
+  return { draw, fade, show, tint };
 }

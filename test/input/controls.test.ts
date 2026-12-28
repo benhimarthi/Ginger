@@ -23,5 +23,6 @@ it('one press is one jump, and devices mix', () => {
   a = { ...NOTHING, move: 1, jump: true };
   expect(c.read()).toMatchObject({ move: 1, jump: true, charge: true }); expect(c.read().jump).toBe(false);
   a = { ...NOTHING, flip: true }; expect(c.read().flip).toBe(true); expect(c.read().flip).toBe(false);
+  a = { ...NOTHING, forth: true }; expect(c.read().forth).toBe(true); expect(c.read().forth).toBe(false); a = pad(0, 0, 4); expect(c.read()).toMatchObject({ back: true, forth: false }); expect(pad(0, 0, 5).forth).toBe(true);
   a = NOTHING; expect(c.read()).toMatchObject({ move: -.4, charge: false });
 });

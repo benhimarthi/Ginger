@@ -44,8 +44,8 @@ export class Handspring {
   speed = 0;
   /** The more force is behind it, the quicker and longer it is. */
   private rate: number;
-  constructor(pose: Pose, readonly lead: number, force: number, private ground: Ground) {
-    const push = Math.min(1, force); this.rate = .95 + .35 * push;
+  constructor(pose: Pose, readonly lead: number, force: number, private ground: Ground, /** How much quicker than usual. */ haste = 1) {
+    const push = Math.min(1, force); this.rate = (.95 + .35 * push) * haste;
     const f = pose.facing; this.from = shapeOf(pose, lead);
     this.feet = pose.ankles.map((a, i) => ({ a: { ...a }, sole: pose.soles[i] })); this.stand = pose.ankles.map(a => a.x);
     this.x = pose.com.x;

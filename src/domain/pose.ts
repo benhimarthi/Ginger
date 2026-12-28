@@ -24,7 +24,10 @@ export interface Commands {
   jump: boolean;
   /** True for one tick per press: a flip on open ground. */
   flip: boolean;
+  /** Dash the way it faces, and away from it. Twice in a row goes further, or turns into a handspring. */
+  forth: boolean;
+  back: boolean;
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false, flip: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false, flip: false, forth: false, back: false };

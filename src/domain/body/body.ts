@@ -22,6 +22,7 @@ import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
+import { Dash } from './dash';
 import { Dismount, Flip, flipLanding, openFlip } from './flip';
 import { Handspring, SPRING_ROOM } from './handspring';
 import { grab, climb, scale, vault, vaultLanding, type Move } from './moves';
@@ -59,6 +60,10 @@ const HARD = 4.4, ROLLING = 2;
 const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
+/** A dash and the push after a second press: metres and seconds. A second press counts for this long. */
+const FORTH = { far: 2.3, time: .26 }, BACK = { far: 1.8, time: .25 }, ON = { far: 3.4, time: .3 }, AWAY = { far: 1.6, time: .22 }, DOUBLE = .38;
+/** How much quicker the handspring out of a dash backwards is than the one after a blast. */
+const HASTE = 1.65;
 /** Flying into something upright faster than this is a crash: no pose can catch it. */
 const CRASH = 2.4;
 /** Highest obstacle that is climbed with the hands, and highest one that is taken at a run. */
@@ -166,7 +171,7 @@ export class Body {
   private roll: Roll | null = null;
   /** Climbing over an edge. */
   private move: Move | null = null;
-  private turn_: Flip | Dismount | Handspring | null = null;
+  private turn_: Flip | Dismount | Handspring | Dash | null = null;
   /** Force of a blast still in the body, 1 = a grenade right beside it. Each handspring away from it burns some off, until none is left. */
   carried = 0;
   private blastX = 0;
@@ -176,6 +181,8 @@ export class Body {
   private rollAsk = 0;
   /** Seconds left in which a pressed flip still counts. */
   private flipAsk = 0;
+  /** The dash button pressed last, how long ago, and whether twice; `ask` is how long it still counts. */
+  private tap = { way: 0, t: 9, twice: false, ask: 0 };
   private rollLoss = 0;
   private ducking = false;
   /** Landed on a wall: where it is, which way, and for how long. */
@@ -228,7 +235,10 @@ export class Body {
   get perched() { return this.perch !== null; }
   /** Climbing onto something with hands and feet. */
   get climbing() { return this.move !== null; }
-  get flipping() { return this.turn_ !== null; }
+  get flipping() { return this.turn_ !== null && !this.dashing; }
+  get dashing() { return this.turn_ instanceof Dash; }
+  /** So fast that it leaves shadows behind. */
+  get streaking() { return this.turn_ instanceof Dash && this.turn_.way > 0 && this.turn_.twice; }
   /** In a handspring, or about to go into one. */
   get recovering() { return this.carried > 0 || this.turn_ instanceof Handspring; }
   /** Enough control for flips. */
@@ -254,6 +264,7 @@ export class Body {
     this.ducking = this.input.crouch;
     this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
     if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);
+    this.tapped(dt);
     if (this.left && (this.left.t -= dt) <= 0) this.left = null;
     if (this.swing) { this.swingOn(this.swing, dt); return; }
     if (this.roll) { this.rollOn(this.roll, dt); return; }
@@ -261,6 +272,7 @@ export class Body {
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
     if (this.carried && !this.move && this.grounded) this.spring();
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
+    if (this.tap.ask) this.dash();
     if (this.flipAsk) this.somersault();
     if (!this.move && !this.turn_) this.tackle();
     if (this.move) { this.moveOn(this.move, dt); return; }
@@ -729,7 +741,45 @@ export class Body {
     this.roll = new Roll(this.pose, this.x, lead, clamp(2.4 / Math.abs(this.vx), .58, .85), this.ground);
     this.rollLoss = loss; this.rollAsk = 0;
   }
-  private flipOn(flip: Flip | Dismount | Handspring, dt: number) {
+  /** The dash buttons: one press goes at once, a second one soon after makes more of it. */
+  private tapped(dt: number) {
+    const { input, tap, turn_: on } = this, way = input.forth ? 1 : input.back ? -1 : 0; input.forth = input.back = false;
+    tap.t += dt; tap.ask = Math.max(0, tap.ask - dt);
+    if (!way) return;
+    tap.twice = way === tap.way && tap.t < DOUBLE && !tap.twice; tap.way = way; tap.t = 0; tap.ask = .15;
+    if (!tap.twice || !(on instanceof Dash) || on.way !== way) return;
+    tap.ask = 0;
+    if (way < 0 && this.skilled && this.springRoom(-this.facing)) return; // once this step is done
+    const more = way > 0 ? ON : AWAY, far = this.clear(way * this.facing, more.far);
+    if (far > on.left + .3) on.further(far, more.time * Math.max(.5, far / more.far));
+    tap.twice = false; tap.way = 0;
+  }
+  private dash() {
+    const { tap, facing: f } = this, way = tap.way as 1 | -1, along = this.vx * f;
+    if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.stun > .3 || Object.keys(this.reach).length) return;
+    tap.ask = 0;
+    if (tap.twice && way < 0 && this.springAway()) return;
+    const { far: most, time } = way > 0 ? FORTH : BACK, far = this.clear(way * f, most + Math.max(0, along * way) * .15);
+    if (far < .4) return;
+    const onward = this.input.move * f * way > 0 ? Math.max(this.walkSpeed, along * way) : .7;
+    this.turn_ = new Dash(this.pose, way, this.footwork.foremost, far, time * Math.max(.6, Math.min(1, far / most)), onward, this.ground);
+    this.absorb = 0; this.climbAsk = false;
+    if (tap.twice && way > 0) { this.turn_.further(this.clear(f, ON.far + 1), ON.time * 1.15); tap.way = 0; }
+  }
+  /** A quick back handspring away from whatever is in front. It takes the same skill as a flip. */
+  private springAway() {
+    this.tap.twice = false; this.tap.way = 0;
+    if (!this.skilled || !this.springRoom(-this.facing)) return false;
+    this.turn_ = new Handspring(this.pose, this.footwork.foremost, 1, this.ground, HASTE); this.absorb = 0; this.climbAsk = false;
+    return true;
+  }
+  /** Metres of open ground this way, up to `far`: a dash stops short of walls, steps and edges. */
+  private clear(way: number, far: number) {
+    const { x } = this; let y = this.ground(x), u = .1;
+    for (; u <= far + .5; u += .1) { const next = this.ground(x + way * u); if (Math.abs(next - y) > .075 || Math.abs(x + way * u) > EDGE - .6) break; y = next; }
+    return clamp(u - .6, 0, far);
+  }
+  private flipOn(flip: Flip | Dismount | Handspring | Dash, dt: number) {
     const f = this.facing; this.input.jump = false; this.jumpAsk = this.rollAsk = 0;
     const p = this.pose = flip.step(dt, f);
     this.x = p.com.x; this.vx = this.lastVx = f * flip.speed;
@@ -738,12 +788,14 @@ export class Body {
     this.footwork.carry(p.ankles, p.soles);
     if (!flip.done) return;
     this.turn_ = null;
+    if (flip instanceof Dash && flip.way < 0 && this.tap.twice && this.springAway()) return;
     if (flip instanceof Handspring) {
       this.vx = this.lastVx = 0; this.offX.reset(p.pelvis.x - this.x); this.limbs.reset();
       if (this.carried) { this.spring(); if (this.turn_) return; }
     }
     this.comeUp(p, flip.lead);
     if (flip instanceof Dismount) this.stick(flip.hit);
+    if (flip instanceof Dash) { this.crouch.reset(.4); this.absorb = .3; }
   }
   /** Down from the rope: deep into the legs, a hand on the ground when it came fast, a roll when it was too much. */
   private stick(hit: number) {

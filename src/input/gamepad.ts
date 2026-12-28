@@ -3,7 +3,7 @@ import { crouches, NOTHING, pace, type Held, type Source } from './source';
 /** The parts of a browser Gamepad that are used here. */
 export interface Pad { id: string; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }
 
-/** Standard layout: 0 = A / cross, 1 = B / circle, 3 = Y / triangle, 6 and 7 = triggers, 12-15 = D-pad. */
+/** Standard layout: 0 = A / cross, 1 = B / circle, 3 = Y / triangle, 4 and 5 = shoulder buttons, 6 and 7 = triggers, 12-15 = D-pad. */
 export function readPad(p: Pad): Held {
   const on = (i: number) => !!p.buttons[i]?.pressed, x = p.axes[0] ?? 0, y = p.axes[1] ?? 0;
   const cross = +on(15) - +on(14), stick = pace(x);
@@ -11,16 +11,16 @@ export function readPad(p: Pad): Held {
   return {
     move: cross || stick.move,
     run: Math.max(cross ? 0 : stick.run, squeezed(6)),
-    sprint: squeezed(7), crouch: on(1) || on(13) || crouches(x, y), jump: on(0), flip: on(3),
+    sprint: squeezed(7), crouch: on(1) || on(13) || crouches(x, y), jump: on(0), flip: on(3), back: on(4), forth: on(5),
   };
 }
 
 const SONY = /054c|dualsense|dualshock|playstation/i, NINTENDO = /057e|nintendo|joy-con|pro controller/i;
 /** What the buttons are called on this controller. Browsers number them by position, not by letter. */
 export function buttonNames(id: string) {
-  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', crouch: 'Circle', run: 'L2', sprint: 'R2' };
-  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', crouch: 'A', run: 'ZL', sprint: 'ZR' };
-  return { jump: 'A', flip: 'Y', crouch: 'B', run: 'LT', sprint: 'RT' };
+  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', crouch: 'Circle', run: 'L2', sprint: 'R2', back: 'L1', forth: 'R1' };
+  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', crouch: 'A', run: 'ZL', sprint: 'ZR', back: 'L', forth: 'R' };
+  return { jump: 'A', flip: 'Y', crouch: 'B', run: 'LT', sprint: 'RT', back: 'LB', forth: 'RB' };
 }
 
 /** The first connected controller. A browser reveals it only after one of its buttons is pressed. */
