@@ -1,6 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
 import { clamp } from '../../domain/math';
-import { course, EDGE } from '../../domain/terrain';
+import { course } from '../../domain/terrain';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
 import { Keyboard } from '../../input/keyboard';
@@ -24,13 +24,14 @@ const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'
 const controls = new Controls([gamepad, new Keyboard(), screen]);
 
 // ---------- feel ----------
-const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'weight'];
+const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'control', 'weight'];
 function tune() {
   brain.agility = num('agility'); brain.runSpeed = num('runspeed'); brain.heavy = num('weight');
   brain.sprintSpeed = num('sprintspeed'); brain.style = num('style') / 100;
   $('o-sprintspeed').textContent = brain.sprintSpeed.toFixed(1) + ' m/s';
   $('o-style').textContent = num('style') + '%';
   brain.jumpHeight = num('jumpheight') / 100;
+  brain.control = num('control') / 100; $('o-control').textContent = num('control') + '%';
   $('o-agility').textContent = brain.agility.toFixed(1) + '×';
   $('o-runspeed').textContent = brain.runSpeed.toFixed(1) + ' m/s';
   $('o-jumpheight').textContent = num('jumpheight') + ' cm';
@@ -53,15 +54,13 @@ function report() {
 let bank = 0;
 shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
-  // Brake in time for the end of the course.
-  const room = EDGE - .8 - brain.vx ** 2 / (12 * brain.agility);
-  if (brain.x * want.move > 0 && Math.abs(brain.x) > room) want.move = 0;
   want.jump ||= brain.input.jump; // not used yet: a frame can pass without a tick
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) puppet.step(STEP);
   // Look a little ahead when moving fast.
-  view.follow(brain.x + clamp(brain.vx * .25, -.9, .9), false, real, brain.lift);
-  power.draw(puppet.state === 'up' ? brain.charge : 0, puppet.pose().head);
+  const up = puppet.state === 'up';
+  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift : 0, up ? clamp(brain.vx * .25, -.9, .9) : 0);
+  power.draw(up ? brain.charge : 0, puppet.pose().head);
   character.draw(puppet.pose());
   screen.show(controls.held);
   report();

@@ -18,7 +18,7 @@ function mountain(x: number): number {
   return y;
 }
 
-/** Test course: flat in the middle; stairs, a ramp and the mountain to the right; small hills to the left. */
+/** Test course: flat in the middle; stairs, a ramp and the mountain to the right; small hills, a low wall and a tall one to the left. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {
     if (x < 4.8) return .14 * Math.min(4, Math.floor((x - 3) / .45) + 1);
@@ -26,18 +26,44 @@ export const course: Ground = x => {
     return .56 * (1 - (x - 6) / 3);
   }
   if (x > 10) return mountain(x);
+  if (x > -21 && x < -20) return 1.1;
+  if (x < -38) return 6.5;
   if (x < -3 && x > -11) return .16 * (1 - Math.cos((x + 3) * Math.PI * 2 / 2.667));
   return 0;
 };
 
-/** Slope of the ground as the feet feel it, + = rising to the right. Wide enough that stairs are not a cliff. */
-export const slopeOf = (ground: Ground, x: number) => (ground(x + .3) - ground(x - .3)) / .6;
+/** An upright face at least this high is a wall: it is walked up to or run into, never climbed as a slope. */
+const WALL = .5;
+/** Distance to the first wall going `way` from x, up to `reach`. Infinity = none. `top` is how high it stands. */
+export function wallAhead(ground: Ground, x: number, way: number, reach: number): { d: number; top: number } {
+  for (let d = 0, y = ground(x); d < reach; d += .04) {
+    const next = ground(x + way * (d + .04));
+    if (next - y > WALL) return { d, top: next };
+    y = next;
+  }
+  return { d: Infinity, top: -Infinity };
+}
+/** Distance to the first edge going `way` that is too deep to step down from. Infinity = none within `reach`. */
+export function edgeAhead(ground: Ground, x: number, way: number, reach: number): number {
+  for (let d = 0, y = ground(x); d < reach; d += .04) {
+    const next = ground(x + way * (d + .04));
+    if (y - next > WALL) return d;
+    y = next;
+  }
+  return Infinity;
+}
+/** Slope of the ground as the feet feel it, + = rising to the right. Wide enough that stairs are not steep; walls and drops do not count. */
+export function slopeOf(ground: Ground, x: number, half = .3) {
+  const n = Math.ceil(half / .1), pts = Array.from({ length: 2 * n + 1 }, (_, i) => ground(x + (i - n) * half / n));
+  if (pts.some((y, i) => i && Math.abs(y - pts[i - 1]) > WALL)) return 0;
+  return (pts[2 * n] - pts[0]) / (2 * half);
+}
 
 /** Shortest way out for a point under the ground: straight up, or sideways through a stair's face. */
 export function wayOut(ground: Ground, p: Vec): Vec {
   const up = ground(p.x) - p.y;
   if (up <= 0) return { x: 0, y: 0 };
-  for (let d = .02; d < Math.min(up, .3); d += .02) for (const s of [-1, 1]) if (ground(p.x + s * d) <= p.y) return { x: s * d, y: 0 };
+  for (let d = .02; d < Math.min(up, 1.2); d += .02) for (const s of [-1, 1]) if (ground(p.x + s * d) <= p.y) return { x: s * d, y: 0 };
   return { x: 0, y: up };
 }
 

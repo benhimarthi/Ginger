@@ -67,7 +67,7 @@ describe('jump', () => {
       for (let k = 0, st = 'up'; k < 40 / DT; k++) {
         if (k % 120 === 0) Object.assign(b.input, { move: R() < .15 ? 0 : R() < .3 ? -Math.sign(b.input.move || 1) : b.input.move || 1, run: +(R() < .7), sprint: +(R() < .4) });
         if (held <= 0 && R() < .01) { held = R() * 1.3; b.input.jump = true; } held -= DT; b.input.charge = held > 0;
-        p.step(DT); if (p.state !== st) { st = p.state; if (st === 'down') falls++; } if (b.rolling && !was) rolls++; was = b.rolling;
+        p.step(DT); if (p.state !== st) { st = p.state; if (st === "down" && p.last.result !== "hit a wall") falls++; } if (b.rolling && !was) rolls++; was = b.rolling;
         for (const q of p.probe()) { expect(Number.isFinite(q.at.x + q.at.y)).toBe(true); expect(q.split).toBeLessThan(.3); }
       }
       expect(rolls).toBeGreaterThan(1); expect(falls).toBe(0);

@@ -4,7 +4,7 @@ import { clamp, lerp, RAD, rotate, smooth, wrap, type Facing, type Vec } from '.
 import type { Targets } from '../pose';
 import { SPRINT } from '../style/sprint';
 import { swingAnkle } from '../style/style';
-import type { Ground } from '../terrain';
+import { edgeAhead, slopeOf, wallAhead, type Ground } from '../terrain';
 import { airLeg, type Flight } from './air';
 import type { Frame } from './frame';
 import { sideOf } from './trunk';
@@ -165,6 +165,10 @@ export class Feet {
     q.t += c.dt / q.dur;
     // Keep aiming at where the body will be, so the foot lands under it.
     if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.05, .11, r);
+    // Never onto a wall: stop short of it.
+    const wall = wallAhead(this.ground, c.x, c.dir, 1.2).d; if (wall < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, wall - F.toe - .03);
+    // Nor over a deep edge: the last step is on it, then the body goes over.
+    const edge = edgeAhead(this.ground, c.x, c.dir, 1.2); if (edge < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, edge - .06);
     const strike = lerp(18, 4, r) * clamp(c.vx * f / 1.2, 0, 1) * RAD;
     q.strike = strike;
     if (q.t >= 1) { this.plant(i, q.to, strike); return; }
@@ -273,12 +277,24 @@ export class Feet {
       q.pitch += clamp(wrap(want.sole - q.pitch - q.slope), -16 * c.dt, 16 * c.dt); q.slope *= 1 - k;
       const free = q.ankle.y;
       q.ankle = this.clear(q.ankle, q.pitch + q.slope);
-      if (vy < 0 && q.ankle.y > free + 1e-4) touched = true;
+      // A foot brushing the edge of a wall the hips are not above is no landing.
+      if (vy < 0 && q.ankle.y > free + 1e-4 && q.ankle.y - this.ground(q.ankle.x) < .3 + .4 * Math.abs(slopeOf(this.ground, q.ankle.x)) && Math.abs(this.ground(q.ankle.x) - Math.min(this.ground(pelvis.x), this.ground(c.x))) < .5) touched = true;
     });
     return touched;
   }
   /** The feet go wherever the rolling body takes them. */
   carry(ankles: Vec[], soles: number[]) { this.moving = false; this.list.forEach((q, i) => Object.assign(q, { mode: 'air', push: false, ankle: { ...ankles[i] }, x: ankles[i].x, pitch: wrap(soles[i]), slope: 0 })); }
+  /** Both soles flat against a wall, one high and one low. */
+  brace(c: Frame, wall: number, hipY: number) {
+    const k = 1 - Math.exp(-c.dt * 26), high = this.foremost;
+    this.moving = false;
+    this.list.forEach((q, i) => {
+      const to = { x: wall - c.facing * F.height, y: hipY - (i === high ? .1 : .47) };
+      q.mode = 'air'; q.push = false;
+      q.ankle = { x: lerp(q.ankle.x, to.x, k), y: Math.max(this.ground(c.x) + F.height, lerp(q.ankle.y, to.y, k)) };
+      q.pitch += wrap(Math.PI / 2 - q.pitch - q.slope) * k; q.slope *= 1 - k; q.x = q.ankle.x;
+    });
+  }
   /** Come down on both feet, or on the leading one and straight into the next stride. */
   land(c: Frame, lead: number) {
     if (lead < 0) {

@@ -11,7 +11,7 @@ import { SIZE } from '../domain/anatomy';
 import { Body } from '../domain/body/body';
 import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
-import { EDGE, outline, wayOut, type Ground } from '../domain/terrain';
+import { EDGE, outline, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import { faceTurn, goalsOf, type Goal } from './goals';
 import { HEAD, HOPS, isFoot, isLeg, LIMB, MASS, PARTS } from './parts';
 
@@ -166,6 +166,16 @@ export class Puppet {
     this.last.result = 'knocked down';
     for (const b of this.parts) { const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); }
   }
+  /** Flew into a wall: limp at once, thrown back off it, the legs and arms still carried on a little. */
+  private smash(v: number) {
+    this.last = { part: 3, impulse: MASS * Math.abs(v), result: '' };
+    this.fall(0); this.last.result = 'hit a wall';
+    this.parts.forEach((b, i) => {
+      const own = b.getLinearVelocity(), back = i <= HEAD ? .42 : isLeg(i) ? .22 : .3;
+      b.setLinearVelocity({ x: -v * back, y: own.y * .6 + (i <= HEAD ? .6 : .2) });
+      b.setAngularVelocity(b.getAngularVelocity() * .3 + Math.sign(v) * (i <= HEAD ? .8 : 0));
+    });
+  }
   /** Go limp on purpose. */
   drop() { if (this.state !== 'down') { this.last = { part: -1, impulse: 0, result: '' }; this.fall(0); } }
 
@@ -205,6 +215,7 @@ export class Puppet {
       }
       b.step(dt);
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
+      if (b.crash && this.state === 'up') this.smash(b.crash);
       const old = this.goals;
       this.aim(b.pose);
       if (b.facing !== this.facing) this.turnTo(b.facing);
@@ -368,7 +379,9 @@ export class Puppet {
   private rise() {
     const hip = this.parts[0].getPosition(), head = this.parts[HEAD].getWorldCenter();
     const f = Math.abs(head.x - hip.x) > .15 ? (head.x > hip.x ? 1 : -1) : this.facing;
-    const x = clamp(hip.x + f * .1, -EDGE + .8, EDGE - .8), b = this.brain, keep = { ...b.input };
+    let x = clamp(hip.x + f * .1, -EDGE + .8, EDGE - .8);
+    for (const way of [-1, 1]) { const { d } = wallAhead(this.ground, x, way, .8); if (d < .8) x -= way * (.8 - d); } // room to get up beside a wall
+    const b = this.brain, keep = { ...b.input };
     b.place(x, f, .5);
     for (const [k, d] of [['hand0', .5], ['hand1', .4]] as const) b.targets[k] = { x: x + f * d, y: this.ground(x + f * d) + .06 };
     for (let i = 0; i < 90; i++) b.step(1 / 120);

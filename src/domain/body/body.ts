@@ -13,7 +13,7 @@ import { clamp, lerp, RAD, smooth, Spring, type Facing, type Vec } from '../math
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
 import { SPRINT } from '../style/sprint';
 import { sample, stridePhase } from '../style/style';
-import { slopeOf, type Ground } from '../terrain';
+import { slopeOf, wallAhead, type Ground } from '../terrain';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
 import type { Frame } from './frame';
@@ -40,6 +40,12 @@ const CHARGE = .9, TAP = .12;
 const LEAST = .32, THRUST = .35;
 /** Landing speeds, m/s: from HARD on the legs alone cannot absorb it; moving at least ROLLING, the body rolls out of it. */
 const HARD = 4.4, ROLLING = 2;
+/** Flying into something upright faster than this is a crash: no pose can catch it. */
+const CRASH = 2.4;
+/** How close the middle of the body gets to a wall, standing and flying. */
+const ROOM = .46, REACH = .3;
+/** Speed that full jump control adds to what can be caught on a wall, and from how far the legs reach for it. */
+const MASTERY = 7, BRACE = .72;
 /** Share of the ground's angle the body leans into a climb, and back on the way down: more when running, to hold back the extra speed. */
 const LEAN_UP = 1.05, LEAN_DOWN = .85, LEAN_DOWN_RUN = 1.5;
 /** The most a hill can add to the lean, approached gently. */
@@ -86,6 +92,10 @@ export class Body {
   x = 0;
   vx = 0;
   grounded = true;
+  /** Speed at which the body just flew into a wall, with its direction. 0 = it did not. */
+  crash = 0;
+  /** How well it controls its jumps, 0 to 1: the more, the faster it can fly at a wall and still land on it. */
+  control = 0;
   /** 0 = in control, 1 = legs only just keeping up. Fades by itself. */
   stun = 0;
   pose!: Pose;
@@ -120,6 +130,8 @@ export class Body {
   /** Seconds since the button was let go and the body waits for a foot to push with. */
   private letGo = 0;
   private roll: Roll | null = null;
+  /** Landed on a wall: where it is, which way, and for how long. */
+  private perch: { wall: number; way: Facing; t: number } | null = null;
   /** The leg that comes up first out of a roll, or -1. */
   private rising = -1;
   /** What is left of a landing hard enough to put a hand down, 0 to 1. */
@@ -146,6 +158,8 @@ export class Body {
   get sliding() { return this.slideT >= 0; }
   /** How far the hips are above standing height. */
   get lift() { return this.grounded ? 0 : Math.max(0, this.height.x - this.ground(this.x) - STAND); }
+  /** Holding on to a wall. */
+  get perched() { return this.perch !== null; }
   get rolling() { return this.roll !== null; }
   /** How far the jump is charged, 0 to 1. */
   get charge() { return this.jumpT < 0 ? 0 : clamp((this.jumpT - this.letGo - TAP) / CHARGE, 0, 1); }
@@ -158,9 +172,11 @@ export class Body {
   }
 
   step(dt: number) {
+    this.crash = 0;
     this.time += dt;
     this.followTargets(dt);
     if (this.roll) { this.rollOn(this.roll, dt); return; }
+    if (this.perch) { this.holdWall(this.perch, dt); return; }
     const c = this.travel(dt);
     if (this.rising >= 0) { this.footwork.land(c, c.speed > 1 ? this.rising : -1); this.rising = -1; }
     this.jump(c);
@@ -182,7 +198,7 @@ export class Body {
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = null; this.slam = this.letGo = 0; this.jumpAsk = this.absorb = 0; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = null; this.slam = this.letGo = 0; this.jumpAsk = this.absorb = 0; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.twist, ...this.rel]) q.reset();
@@ -215,7 +231,7 @@ export class Body {
     const way = Math.sign(input.move), stroll = Math.abs(input.move) * this.walkSpeed;
     const pace = input.crouch ? stroll * .6 : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
     // Slope under the body and a little ahead, along the way it faces. Faster means looking further.
-    const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = (this.ground(eye + this.facing * .45) - this.ground(eye - this.facing * .45)) / .9;
+    const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = slopeOf(this.ground, eye, .45) * this.facing;
     const climb = this.climb.step(this.grounded ? clamp(rise, -.8, .8) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);
     const slope = slopeOf(this.ground, this.x), scramble = this.scramble.step(this.scrambling(slope) ? 1 : 0, 2.5, 1, dt);
     const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
@@ -230,7 +246,9 @@ export class Body {
     this.stopAtWall();
     const skid = this.skid.step(this.sliding ? 1 : 0, 3, 1, dt), hold = this.sliding ? 1 - clamp(skid, 0, 1) : 1 - hike * clamp((2.8 - Math.abs(this.vx)) / .8, 0, 1); // back on its feet, the stride must fit the speed at once
     if (manual && this.vx * way > -.05 && this.facing !== way) this.flip();
+    const under = this.ground(this.x);
     this.x += this.vx * dt;
+    if (this.grounded && under - this.ground(this.x) > .5) this.dropOff();
     // Something to reach behind: turn round for it.
     const aim = this.reach.hand0 ?? this.reach.hand1;
     this.behindT = !manual && aim && this.grounded && (aim.x - this.x) * this.facing < -.3 ? this.behindT + dt : 0;
@@ -256,15 +274,75 @@ export class Body {
 
   /** Nobody runs up a wall: slow down in time to reach the point where it gets too steep with no speed left. */
   private stopAtWall() {
-    const way = Math.sign(this.vx), foot = this.grounded ? -99 : this.height.x - .5;
-    if (!way) return;
+    const way = Math.sign(this.vx);
+    if (!way || !this.grounded) return;
+    const wall = wallAhead(this.ground, this.x, way, 2).d - ROOM, limit = Math.sqrt(2 * 16 * Math.max(0, wall));
+    if (Math.abs(this.vx) > limit) this.vx = way * limit;
     for (let d = 0; d < 1.5; d += .05) {
       const x = this.x + way * d;
-      if (slopeOf(this.ground, x) * way < LIMIT || this.ground(x) < foot) continue;
+      if (slopeOf(this.ground, x) * way < LIMIT) continue;
       const most = Math.sqrt(2 * 16 * d);
       if (Math.abs(this.vx) > most) this.vx = way * most;
       return;
     }
+  }
+
+  /** Walked off an edge: from here on it falls. */
+  private dropOff() {
+    this.grounded = false; this.jumpT = this.slideT = -1; this.height.v = Math.min(0, this.height.v);
+    this.flight = { since: .1, left: 1, lead: Math.abs(this.vx) > LEAP ? this.footwork.foremost : -1 };
+    this.footwork.leaveGround();
+  }
+  /** Something upright in the way of a flying body. Slowly it only stops there, fast it crashes. */
+  private flyInto() {
+    const way = Math.sign(this.vx); if (!way) return;
+    const { d, top } = wallAhead(this.ground, this.x, way, BRACE), v = Math.abs(this.vx);
+    // Skill enough for this speed: legs forward, and land on the wall instead of against it.
+    if (d < BRACE && v > CRASH && v < CRASH + this.control * MASTERY && way === this.facing && this.stun < .3 && top > this.height.x - .1 && this.height.x - this.ground(this.x) > STAND + .1) {
+      this.perch = { wall: this.x + way * d, way: this.facing, t: 0 };
+      return;
+    }
+    if (d > REACH || top < this.height.x - .5) return;
+    if (Math.abs(this.vx) > CRASH) this.crash = this.vx;
+    this.vx = 0; this.x -= way * (REACH - d);
+  }
+
+  /** On the wall: the legs soak up the speed, a hand steadies, then the grip slowly goes. Jump kicks off. */
+  private holdWall(on: { wall: number; way: Facing; t: number }, dt: number) {
+    const { input } = this, h = this.height, { way } = on, hz = 1 / this.heavy;
+    on.t += dt;
+    // The speed goes into the legs like into a spring.
+    const gap = (on.wall - this.x) * way, pull = (2 * Math.PI * 3) ** 2 * (gap - .5) - 2 * .8 * 2 * Math.PI * 3 * this.vx * way;
+    this.vx += way * pull * dt; this.x += this.vx * dt;
+    if ((on.wall - this.x) * way < .3) { this.x = on.wall - way * .3; this.vx = Math.min(0, this.vx * way) * way; }
+    this.lastVx = this.vx;
+    const slipping = on.t > .45 + .75 * this.control || input.move * way < 0;
+    h.v = slipping ? Math.max(-2.6, h.v - 5 * dt) : h.v * Math.exp(-dt * 11);
+    h.x += h.v * dt;
+    if (input.jump && on.t > .12) { // kick off, away from the wall
+      input.jump = false; this.perch = null;
+      this.flip();
+      this.vx = -way * 3.8; h.v = 4.6;
+      this.flight = { since: 0, left: 1, lead: this.footwork.foremost };
+      return this.step(dt);
+    }
+    input.jump = false; this.jumpAsk = 0;
+    const c: Frame = {
+      dt, heavy: this.heavy, hz, facing: this.facing, x: this.x, vx: 0, speed: 0, dir: way, accel: 0, run: 0, sprint: 0, style: 0, bow: 0,
+      still: 1, cycle: 1, duty: .6, climb: 0, slide: 0, scramble: 0, grounded: false,
+    };
+    this.offX.step(0, 5 * hz, 1, dt);
+    this.footwork.brace(c, on.wall, h.x);
+    if (h.x < this.ground(this.x) + STAND * .96) { // down at the foot of the wall
+      this.perch = null; this.grounded = c.grounded = true; this.vx = 0; this.floor.reset(this.ground(this.x)); this.absorb = .5;
+      this.footwork.carry([0, 1].map(i => ({ x: on.wall - way * (.4 + i * .14), y: this.ground(this.x) + SIZE.foot.height })), [0, 0]);
+      this.footwork.land(c, -1);
+    }
+    const lean = .3 + clamp(.5 - (on.wall - this.x) * way, 0, .3), trunk: Trunk = { pelvis: { x: this.x, y: h.x }, tilt: lean * .5, rel: [lean * .3, lean * .4, lean * .4] };
+    const plan: Plan = { trunk, offset: { x: 0, y: 0 }, baseY: h.x, footing: this.ground(this.x), lean, crouch: 0 };
+    this.lean.step(lean, 4 * hz, .9, dt); this.crouch.step(.4, 4 * hz, .9, dt);
+    this.tilt.step(trunk.tilt, 5 * hz, .8, dt); this.rel.forEach((s, i) => s.step(trunk.rel[i], 5 * hz, .8, dt));
+    this.pose = this.solveLimbs(c, plan);
   }
 
   /** Climbing ground that is too steep to walk on, for as long as the player keeps pushing uphill. */
@@ -330,7 +408,8 @@ export class Body {
   /** The legs take what they can. A hard landing goes into a deep crouch with a hand on the ground, or into a roll when there is speed to carry it. */
   private touchDown(c: Frame, x: number, lead: number) {
     const slope = slopeOf(this.ground, x), hit = slope * this.vx - this.height.v;
-    // Flying into a steep slope: only the speed along it is left.
+    // Flying into a steep slope: too hard is a crash, otherwise only the speed along it is left.
+    if (slope * this.vx > 0 && Math.abs(slope) > HOLD && hit / Math.hypot(1, slope) > HARD + this.control * MASTERY) this.crash = this.vx;
     if (slope * this.vx > 0 && Math.abs(slope) > .5) { const left = (this.vx + slope * this.height.v) / (1 + slope * slope); this.vx = left * this.vx > 0 ? left : 0; }
     const way = Math.sign(this.vx), ahead = x + way * 1.2;
     this.grounded = c.grounded = true;
@@ -457,6 +536,7 @@ export class Body {
     this.rel.forEach((s, i) => s.step(plan.trunk.rel[i], (4.2 - i * .5) * hz, .7, dt));
     const px = this.x + this.offX.x;
     if (!this.grounded) {
+      this.flyInto();
       h.v -= GRAVITY * dt;
       h.x += h.v * dt;
       const fl = this.flight, ahead = fallTime(h.v, h.x - this.ground(px) - STAND * .93, GRAVITY);
@@ -537,6 +617,10 @@ export class Body {
   /** A free arm swings against its own leg, and the elbow folds up when running. */
   private hangingHand(c: Frame, plan: Plan, i: number, shoulder: Vec, pelvisX: number, chest: number, r: number): Vec {
     const f = c.facing, leg = clamp((this.feet[i].ankle.x - pelvisX) * f / .45, -1, 1) * (1 - c.still);
+    if (this.perch) { // one hand on the wall above, the other arm swept back
+      if (!i) return { x: this.perch.wall - f * .035, y: shoulder.y + .2 };
+      return { x: shoulder.x - f * .42, y: shoulder.y + .22 };
+    }
     const toil = Math.max(0, c.climb); // climbing, the arms pump harder
     let a = -leg * lerp(.38, .8, r) * (1 + 1.6 * toil) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
     let bend = lerp(.28, 1.5, r) + toil * 1.6 * (1 - r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
