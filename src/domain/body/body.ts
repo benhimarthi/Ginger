@@ -11,6 +11,7 @@
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
 import { clamp, lerp, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
+import { railOf, type LadderSpec } from '../ladder';
 import type { Rope } from '../rope';
 import { RUN } from '../style/run';
 import { SPRINT } from '../style/sprint';
@@ -30,6 +31,7 @@ import { Handspring, SPRING_ROOM } from './handspring';
 import { clamber, CRAWL_ROOM, freehang, haulUp, runUp, RUN_ROOM, swingUp } from './climbs';
 import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
+import { Rungs } from './rungs';
 import { Swing } from './swing';
 import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
 
@@ -108,6 +110,8 @@ const LEAP = 1.9;
 /** Length of arm that catches an edge, and the hips above it, on reaching the wall, for that to work: any lower is out of reach, any higher and the feet get there. */
 /** Crouch on a rope for less than this lets go, for longer slides down. */
 const QUICK_TAP = .2;
+/** Speed on a ladder with none and with full mastery, m/s, and how much more with the run or sprint button. How near its rungs it has to be, and how long it takes pushing against them. */
+const LADDER = [.8, 1.35], HURRY = 1.4, NEAR = .85, PUSHING = .2;
 /** From the hips to the top of the head. */
 const OVERHEAD = .84;
 const HOLDS = .6, LOWEST_HOLD = -1.22, HIGHEST_HOLD = .6;
@@ -227,6 +231,9 @@ export class Body {
   private aiming = [0, 0];
   /** Hanging on a rope. */
   private swing: Swing | null = null;
+  /** On a ladder; the one it just left, until when; and how long it has been walking against one. */
+  private rungs: Rungs | null = null;
+  private offLadder = 0; private pushing = 0;
   /** The rope it just let go of, and how long until it can be caught again. */
   private left: { rope: Rope; t: number } | null = null;
   /** In the air, in a jump with poses of its own. */
@@ -245,7 +252,7 @@ export class Body {
 
   private decks: Decks; private ground: Ground;
 
-  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = []) {
+  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = [], private ladders: readonly LadderSpec[] = []) {
     this.decks = new Decks(base, slabs); const ground = this.ground = this.decks.ground;
     this.x = x;
     this.floor = new Spring(ground(x));
@@ -261,11 +268,13 @@ export class Body {
   /** Losing grip on ground too steep to stand on. */
   get sliding() { return this.slideT >= 0; }
   /** How far the hips are above standing height. */
-  get lift() { return this.grounded && !this.move && !this.turn_ ? 0 : Math.max(0, this.height.x - this.ground(this.x) - STAND); }
+  get lift() { return this.grounded && !this.move && !this.turn_ && !this.rungs ? 0 : Math.max(0, this.height.x - this.ground(this.x) - STAND); }
   /** Holding on to a wall. */
   get perched() { return this.perch !== null; }
   /** Climbing onto something with hands and feet. */
-  get climbing() { return this.move !== null; }
+  get climbing() { return this.move !== null || this.rungs !== null; }
+  /** Going up or down a ladder. */
+  get laddering() { return this.rungs !== null; }
   get flipping() { return this.turn_ !== null && !this.dashing && !this.gettingUp; }
   get gettingUp() { return this.turn_ instanceof GetUp; }
   get dashing() { return this.turn_ instanceof Dash; }
@@ -299,6 +308,8 @@ export class Body {
     this.tapped(dt);
     if (this.left && (this.left.t -= dt) <= 0) this.left = null;
     if (this.swing) { this.swingOn(this.swing, dt); return; }
+    if (!this.rungs) this.findLadder(dt);
+    if (this.rungs) { this.ladderOn(this.rungs, dt); return; }
     this.upHeld = this.input.up; this.downT = 0;
     if (this.roll) { this.rollOn(this.roll, dt); return; }
     if (this.perch) { this.holdWall(this.perch, dt); return; }
@@ -328,7 +339,7 @@ export class Body {
   }
   /** Is it in a position to handspring away from something at x? */
   canRetreat(from: number) {
-    if (this.swing || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
+    if (this.swing || this.rungs || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
     if (this.turn_ instanceof Handspring && (from - this.x) * this.facing < 0) return false;
     return this.springRoom(Math.sign(this.x - from) || -this.facing);
   }
@@ -353,8 +364,9 @@ export class Body {
   }
   /** Follow the physical body when it has been pushed off its pose. */
   drift(dx: number) { if (!this.swing) this.x += dx; }
-  /** Let go of the rope. */
+  /** Let go of the rope or the ladder. */
   letGoOfRope() {
+    this.rungs = null;
     if (!this.swing) return;
     const { rope } = this.swing; rope.held = null; this.left = { rope, t: .7 }; this.swing = null;
   }
@@ -362,7 +374,7 @@ export class Body {
   place(x: number, facing: Facing, height: number, lying: Pose | null = null) {
     if (lying) this.decks.settle(lying.pelvis.y, true); else this.decks.clear();
     const g = this.ground(x);
-    this.letGoOfRope(); this.left = null;
+    this.letGoOfRope(); this.left = null; this.rungs = null; this.pushing = 0;
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
     this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
@@ -547,6 +559,45 @@ export class Body {
     this.rollAsk = 0; this.letGoOfRope(); this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0;
     if (spring) { this.vx *= 1.08; this.height.v += 1.9; }
     this.lastVx = this.vx; this.grounded = false; this.flight = { since: .1, left: 1, lead: Math.abs(this.vx) > LEAP ? 0 : -1 };
+  }
+  /** At the foot of a ladder: up, jump or walking on against it steps onto it. Over its top: crouch climbs down. In the air it takes hold of what it flies at. */
+  private findLadder(dt: number) {
+    this.offLadder = Math.max(0, this.offLadder - dt);
+    const { input } = this, l = this.ladders.find(q => Math.abs(q.wall - this.x) < 2), busy = this.roll || this.perch || this.turn_ || this.move || this.sliding || this.stun >= .3 || Object.keys(this.reach).length;
+    if (!l || busy || this.offLadder) { this.pushing = 0; return; }
+    const { way } = l, away = (railOf(l) - this.x) * way, toward = input.move * way > 0, facing = this.facing === way;
+    if (!this.grounded) { if (facing && away > .1 && away < NEAR && Rungs.within(l, this.height.x) && this.height.v < 2 && (this.vx * way > .3 || input.up || toward)) this.mount(l, 'air'); return; }
+    if (this.jumpT >= 0 && !input.jump) return;
+    if (Math.abs(this.ground(this.x) - l.floor) < .3 && away > .1 && away < NEAR && facing) {
+      this.pushing = toward && Math.abs(this.vx) < .6 ? this.pushing + dt : 0;
+      if (!input.crouch && (input.jump || input.up || this.pushing > PUSHING)) this.mount(l, 'foot');
+    } else if (Math.abs(this.ground(this.x) - l.top) < .1 && (this.x - l.wall) * way < .75 && (this.x - l.wall) * way > 0 && input.crouch && Math.abs(this.vx) < 2) {
+      if (!facing) { this.flip(); this.pose = { ...this.pose, facing: this.facing, tilt: -this.pose.tilt, soles: this.pose.soles.map(a => -a) }; }
+      this.mount(l, 'top');
+    }
+  }
+  private mount(l: LadderSpec, from: 'foot' | 'top' | 'air') {
+    this.rungs = new Rungs(l, this.pose, this.lean.x, { x: this.vx, y: from === 'air' ? this.height.v : 0 }, from); this.offX.reset();
+    this.upHeld = true; this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.rising = -1; this.pushing = this.spread = 0; this.grounded = true; this.settling = false; this.climbAsk = false;
+  }
+  /** On the ladder: up or towards it climbs, crouch goes down, jump pushes off backwards. */
+  private ladderOn(on: Rungs, dt: number) {
+    const { input, height: h } = this, { way } = on.spec, fresh = input.up && !this.upHeld, off = input.jump && !fresh && on.aloft; this.upHeld = input.up;
+    input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
+    const dir = input.crouch ? -1 : input.up || input.move * way > 0 ? 1 : input.move * way < 0 && !on.aloft ? -1 : 0;
+    on.step(dt, dir, lerp(LADDER[0], LADDER[1], this.control) * (Math.max(input.run, input.sprint) > .5 ? HURRY : 1) / Math.sqrt(this.heavy));
+    const { pelvis: p, lean, ankles, soles } = on.now();
+    h.v = (p.y - h.x) / dt; h.x = p.y; this.vx = (p.x - this.x) / dt; this.x = p.x;
+    const c = this.quiet(dt, true);
+    this.footwork.carry(ankles, soles); this.crouch.step(0, 3, 1, dt); this.floor.reset(this.ground(this.x));
+    if (off) {
+      this.rungs = null; this.offLadder = .6; this.flip(); this.vx = -way * 2.6; h.v = 2.4; this.grounded = false;
+      const left = fallTime(h.v, h.x - this.ground(this.x - way) - STAND * .93, GRAVITY); this.flight = { since: 0, left, lead: this.footwork.foremost, how: left > FALL_TIME ? 'fall' : undefined, first: this.footwork.foremost };
+      this.lastVx = this.vx; return;
+    }
+    if (on.offAbove && dir >= 0 || on.offBelow && dir <= 0) { this.rungs = null; this.offLadder = .4; h.v = this.vx = 0; this.footwork.land(c, -1); }
+    this.lastVx = this.vx;
+    this.bendTo(c, { trunk: { pelvis: p, tilt: lean * .5, rel: [lean * .3, lean * .4, lean * .4] }, offset: { x: 0, y: 0 }, baseY: p.y, footing: this.floor.x, lean, crouch: 0, bounce: 0 });
   }
   /** Something upright in the way of a flying body. Slowly it only stops there, fast it crashes. */
   private flyInto() {
@@ -1092,8 +1143,8 @@ export class Body {
     if (this.touch?.hand === i && this.grounded) { speed = 11; damp = 1; }
     if (this.aiming[i]) { speed = lerp(speed, 12, this.aiming[i]); damp = lerp(damp, 1, this.aiming[i]); }
     if (c.scramble > .01 && this.grounded) { speed = lerp(speed, 14, c.scramble); damp = lerp(damp, 1, c.scramble); }
-    if (this.perch || this.move?.hand(i)) { // reach straight for the wall, whatever the arms were doing before
-      speed = this.move?.quick ? 11 : this.perch || this.move?.leave ? 9 : 6; damp = 1;
+    if (this.perch || this.move?.hand(i) || this.rungs?.hand(i)) { // reach straight for the wall, whatever the arms were doing before
+      speed = this.rungs ? this.rungs.pull(i) : this.move?.quick ? 11 : this.perch || this.move?.leave ? 9 : 6; damp = 1;
       if (this.perch && this.perch.t <= dt) { s.x.v *= .3; s.y.v *= .3; }
     }
     s.x.step(goal.x, speed * hz, damp, dt); s.y.step(goal.y, speed * hz, damp, dt);
@@ -1108,7 +1159,7 @@ export class Body {
     const f = c.facing, leg = clamp((this.feet[i].ankle.x - pelvisX) * f / .45, -1, 1) * (1 - c.still);
     // Both hands on the wall, one higher than the other.
     if (this.perch) return { x: this.perch.wall - f * .035, y: shoulder.y + (i ? .3 : .06) };
-    const grip = this.move?.hand(i);
+    const grip = this.rungs?.hand(i) ?? this.move?.hand(i);
     if (grip) return grip;
     const toil = Math.max(0, c.climb); // climbing, the arms pump harder
     let a = -leg * lerp(.38, .8, r) * (1 + 1.6 * toil) + .06 + chest * .35 + plan.crouch * .35 + r * .1;

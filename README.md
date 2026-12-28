@@ -21,6 +21,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Dash forward: closes the distance at once. Twice: further. The fastest moves (this, the quick handspring and the recovery after a blast) leave shadows behind | RB / R1 | R |
 | Dash back, still facing the same way. Twice: a quick back handspring (40% movement mastery; below that a longer dash). Each dash takes 10 seconds to come back, the second press is part of the same use, and a press that does nothing costs nothing | LB / L1 | Q |
 | Rope: jump at it to hang on. Left and right swing it, from a standstill too. Up climbs it, holding crouch slides down. Jump lets go, with a backflip from 40% movement mastery, a tap on crouch drops | A / Cross, left stick or D-pad | Space, A and D, W or up arrow, S |
+| Ladder: walk against it or press up at its foot to climb, crouch climbs down. From above, crouch at the edge steps onto it. Jump lets go backwards, and jumping at it catches it. Run climbs faster | Left stick or D-pad, A / Cross | A and D, W or up arrow, S, Space |
 | Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip. All flips take 40% movement mastery: below that this is a jump, and obstacles are vaulted | Y / Triangle | F |
 
 ## Layers
@@ -70,6 +71,8 @@ Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.
 Beyond the pit there is a course of seven of them: two climbs, a leap, a third climb, and leaps back down. Platforms count as ground (`Decks` in `terrain.ts`) only for a body that is above them; from below they are a ceiling.
 
 A rope is climbed with the legs below 40% mastery (knees up, push, reach) and with the arms alone above.
+
+A ladder (`src/domain/ladder.ts`) is climbed by one number, the height of the hips: hands and feet follow from it, each on its own rung, a hand moving with the opposite foot (`src/domain/body/rungs.ts`). So climbing down is climbing up backwards, and it can stop and turn round anywhere. More mastery climbs faster.
 
 Jump poses are in `src/domain/body/air.ts`. After five reference videos:
 

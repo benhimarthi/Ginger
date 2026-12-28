@@ -6,6 +6,7 @@
  * A hit is an ordinary physics impulse. It also weakens the parts around it, so they give way,
  * and shoves the brain, so the feet have to catch the body. Too big a shove and it falls.
  */
+import type { LadderSpec } from '../domain/ladder';
 import { Box, Chain, Circle, Edge, Polygon, RevoluteJoint, World, type Body as Rigid, type Contact, type Fixture } from 'planck';
 import { SIZE } from '../domain/anatomy';
 import { Body } from '../domain/body/body';
@@ -65,9 +66,9 @@ export class Puppet {
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
-  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = []) {
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = []) {
     this.ropes = ropes.map(r => new Rope(r));
-    this.brain = new Body(ground, x, this.ropes, slabs);
+    this.brain = new Body(ground, x, this.ropes, slabs, ladders);
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 9 }));
@@ -176,7 +177,7 @@ export class Puppet {
 
     const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
     // A sprint is no easier to knock over than a run.
-    const speed = this.brain.hanging ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
+    const speed = this.brain.hanging || this.brain.laddering ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
     const limit = this.brain.grounded || this.brain.hanging ? 2.9 : 1.5;
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
