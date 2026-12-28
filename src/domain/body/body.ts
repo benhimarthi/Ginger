@@ -40,8 +40,13 @@ const MOST_UP = 38 * RAD, MOST_DOWN = 34 * RAD;
 /** Speed lost per unit of slope: climbing is hard work, going down only needs some care. */
 const TOIL = 1.5, CARE = .35;
 
-/** Steepest slope the feet hold on, as rise over run: about 39 degrees. */
-const HOLD = .8;
+/**
+ * What a person can climb, as rise over run. Trained mountain runners lose their balance above 40 degrees without hands;
+ * scrambling on hands and feet ends at about 60, beyond which it takes real rock climbing.
+ */
+const HOLD = Math.tan(40 * RAD), LIMIT = Math.tan(60 * RAD);
+/** How far below the limit the hands and feet start to give way. */
+const GIVE = .1;
 /** Friction of sliding feet on too steep ground, and with the heels dug in where they can hold again. */
 const SLIP = .35, HEELS = .9;
 /** Hip height above the ground in a slide. */
@@ -93,6 +98,8 @@ export class Body {
   private grade = new Spring();
   private climb = new Spring();
   private hand = [0, 1].map(() => ({ x: new Spring(), y: new Spring() }));
+  /** What each hand holds on to in a climb, and how far it is through reaching for it (1 = holding). */
+  private holds: { x: number; from: Vec; t: number }[] = [];
   private pull = 0;
   /** Seconds spent sliding, or -1. */
   private slideT = -1;
@@ -191,13 +198,14 @@ export class Body {
     const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = (this.ground(eye + this.facing * .45) - this.ground(eye - this.facing * .45)) / .9;
     const climb = this.climb.step(this.grounded ? clamp(rise, -.8, .8) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);
     const slope = slopeOf(this.ground, this.x), scramble = this.scramble.step(this.scrambling(slope) ? 1 : 0, 2.5, 1, dt);
-    const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble)) : 1 + CARE * climb;
+    const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * lerp(.35, 1, Math.max(input.run, input.sprint)))) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
     const want = manual ? way * pace * ease : this.pull;
     const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
     this.slip(slope);
     if (this.sliding) this.slideOn(slope, dt);
     else this.vx += clamp(want - this.vx, -grip * dt, grip * dt);
+    this.stopAtWall();
     const skid = this.skid.step(this.sliding ? 1 : 0, 3, 1, dt), hold = this.sliding ? 1 - clamp(skid, 0, 1) : 1; // back on its feet, the stride must fit the speed at once
     if (manual && this.vx * way > -.05 && this.facing !== way) this.flip();
     this.x += this.vx * dt;
@@ -216,7 +224,7 @@ export class Body {
     const jog = 1 - (1 - run) ** 3;
     return {
       dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run, sprint,
-      style: this.style * lerp(run, 1, sprint), bow: this.style * lerp(run * RUN_LEAN, 1, sprint) * (this.grounded ? 1 : .55),
+      style: this.style * lerp(run, 1, sprint) * (1 - .8 * scramble), bow: this.style * (1 - scramble) * lerp(run * RUN_LEAN, 1, sprint) * (this.grounded ? 1 : .55),
       still: 1 - clamp(speed / .5, 0, 1),
       // Shorter, quicker steps on slopes and stairs, as people take.
       cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), lerp(.62, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(.34, SPRINT.duty, sprint) - .3 * grade + .28 * scramble, jog),
@@ -224,10 +232,24 @@ export class Body {
     };
   }
 
-  /** Working hard enough to climb ground that is too steep to walk on. */
+  /** Nobody runs up a wall: slow down in time to reach the point where it gets too steep with no speed left. */
+  private stopAtWall() {
+    const way = Math.sign(this.vx), foot = this.grounded ? -99 : this.height.x - .5;
+    if (!way) return;
+    for (let d = 0; d < 1.5; d += .05) {
+      const x = this.x + way * d;
+      if (slopeOf(this.ground, x) * way < LIMIT || this.ground(x) < foot) continue;
+      const most = Math.sqrt(2 * 16 * d);
+      if (Math.abs(this.vx) > most) this.vx = way * most;
+      return;
+    }
+  }
+
+  /** Climbing ground that is too steep to walk on, for as long as the player keeps pushing uphill. */
   private scrambling(slope: number) {
-    const { move, run, sprint, crouch } = this.input;
-    return this.grounded && !crouch && Math.abs(slope) > HOLD && move * slope > 0 && Math.max(run, sprint) > .5 && this.vx * Math.sign(slope) > -1;
+    const { move, crouch } = this.input, s = Math.abs(slope);
+    if (this.sliding && this.slideT < .45) return false; // it takes a moment to catch a slip
+    return this.grounded && !crouch && s > HOLD && s < LIMIT - GIVE && move * slope > 0 && this.vx * Math.sign(slope) > -2;
   }
   /** Lose grip, or find it again. */
   private slip(slope: number) {
@@ -254,7 +276,7 @@ export class Body {
     this.vx -= clamp(this.vx, -rough * pull, rough * pull);
     this.vx = clamp(this.vx, -8, 8);
     // Slipping back from a climb: turn round once it is clear there is no holding it.
-    if (this.facing !== down && this.vx * down > 1.5 && Math.abs(slope) > HOLD) this.flip();
+    if (this.facing !== down && this.vx * down > 1.5 && this.input.move * down >= 0 && Math.abs(slope) > HOLD) this.flip();
   }
 
   private jump(c: Frame) {
@@ -307,7 +329,7 @@ export class Body {
     const { facing: f, run: r, still, hz, dt } = c, { footwork: feet, input } = this, jumping = this.jumpT >= 0;
     const planted = feet.planted;
     const footing = this.sliding ? (this.floor.reset(this.ground(this.x)), this.floor.x) : this.floor.step(!this.grounded ? this.ground(this.x) : feet.moving ? feet.path(this.x + this.vx * .05) : feet.footing(), feet.moving ? 6 : 3, 1, dt);
-    const crouch = this.crouch.step(input.crouch ? 1 : Math.max(jumping ? (Math.abs(this.vx) > LEAP ? .3 : 1) : this.stun * .35, this.absorb), (jumping || this.absorb ? 4.5 : 2.4) * hz, .95, dt);
+    const crouch = this.crouch.step(input.crouch ? 1 : Math.max(c.scramble * lerp(.95, .45, clamp((Math.abs(slopeOf(this.ground, this.x)) - HOLD) / .5, 0, 1)), jumping ? (Math.abs(this.vx) > LEAP ? .3 : 1) : this.stun * .35, this.absorb), (jumping || this.absorb ? 4.5 : 2.4) * hz, .95, dt);
     const lean = this.lean.step(
       clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + this.stun * .15 + (this.grounded ? 0 : airLean(this.flight)), (this.grounded ? 2.2 : 3.5) * hz, .8, dt);
     const breath = Math.sin(this.time * 1.7) * .012 * (still * .7 + .3);
@@ -317,7 +339,9 @@ export class Body {
     const styled = SPRINT.lean.map((a, i) => (a - (i ? SPRINT.lean[i - 1] : 0)) * RAD), mixed = (own: number, i: number) => lerp(own, styled[i], c.bow);
     // Lean into the hill or back from it. A sprinter is already far forward, so climbing adds less.
     const most = c.climb > 0 ? MOST_UP : MOST_DOWN, steep = Math.atan(c.climb) * (c.climb > 0 ? LEAN_UP * (1 - .5 * c.bow) : lerp(LEAN_DOWN, LEAN_DOWN_RUN, r)), hill = most * Math.tanh(steep / most);
-    const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: mixed(lean * .45, 0) + hill * .55, rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath].map((a, i) => mixed(a, i + 1) + hill * .15) });
+    // Climbing on all fours, the back stays about parallel to the rock, just clear of it.
+    const along = Math.PI / 2 - Math.atan(Math.abs(slopeOf(this.ground, this.x + f * .25))) + 6 * RAD, climbing = (own: number, share: number) => lerp(own, along * share, c.scramble);
+    const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: climbing(mixed(lean * .45, 0) + hill * .55, .7), rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath].map((a, i) => climbing(mixed(a, i + 1) + hill * .15, .1)) });
     const offset = { x: Math.sin(this.time * .55) * .008 * still, y: 0 }, grab = this.reach.pelvis;
     let trunk = rest(), leftover: Vec = { x: 0, y: 0 };
     for (let k = 0; k < 7; k++) {
@@ -436,9 +460,10 @@ export class Body {
       goal = this.hangingHand(c, plan, i, shoulder, pelvisX, chest, r);
       speed = this.grounded && this.jumpT < 0 ? 4.5 + 4 * c.style : 7; damp = .65;
       // Carry the hand with the body so only the swing is springy, not the travel.
-      s.x.x += this.vx * dt; s.y.x += (!this.grounded ? this.height.v : this.sliding ? slopeOf(this.ground, this.x) * this.vx : 0) * dt;
+      s.x.x += this.vx * dt * (1 - c.scramble); s.y.x += (!this.grounded ? this.height.v : this.sliding ? slopeOf(this.ground, this.x) * this.vx : 0) * dt;
       s.x.v = clamp(s.x.v, -6 - 6 * c.style, 6 + 6 * c.style);
     }
+    if (c.scramble > .01 && this.grounded) { speed = lerp(speed, 14, c.scramble); damp = lerp(damp, 1, c.scramble); }
     s.x.step(goal.x, speed * hz, damp, dt); s.y.step(goal.y, speed * hz, damp, dt);
     s.y.x = Math.max(s.y.x, this.ground(s.x.x) + .04);
     return { x: s.x.x, y: s.y.x };
@@ -466,12 +491,21 @@ export class Body {
       x: shoulder.x + f * (Math.sin(a) * SIZE.upper + Math.sin(a + bend) * SIZE.fore),
       y: shoulder.y - Math.cos(a) * SIZE.upper - Math.cos(a + bend) * SIZE.fore,
     };
-    const { scramble } = c;
-    if (scramble < .01 || !this.grounded) return free;
-    // Climbing on all fours: each hand takes hold ahead while the opposite foot swings.
-    const other = this.feet[1 - i], up = other.mode === 'swing' ? Math.sin(Math.PI * clamp(other.t, 0, 1)) * .12 : 0;
-    const x = shoulder.x + f * (.2 - leg * .16);
-    return { x: lerp(free.x, x, scramble), y: lerp(free.y, this.ground(x) + .04 + up, scramble) };
+    if (c.scramble < .01 || !this.grounded) { this.holds = []; return free; }
+    const hold = this.holdOn(c, i, shoulder);
+    return { x: lerp(free.x, hold.x, c.scramble), y: lerp(free.y, hold.y, c.scramble) };
+  }
+  /** Climbing on all fours: a hand keeps its hold while the body pulls past it, then reaches for the next one. One hand always holds. */
+  private holdOn(c: Frame, i: number, shoulder: Vec): Vec {
+    const f = c.facing, on = (x: number) => ({ x, y: this.ground(x) + .035 }), h = this.holds[i] ??= { x: shoulder.x + f * (i ? .1 : .3), from: on(shoulder.x + f * .15), t: 0 };
+    const other = this.holds[1 - i], ahead = (h.x - shoulder.x) * f;
+    if (h.t >= 1 && (ahead < .02 || Math.hypot(ahead, shoulder.y - on(h.x).y) > ARM * .98 && ahead < .3 || ahead > .55) && (!other || other.t >= 1)) { h.from = on(h.x); h.t = 0; }
+    if (h.t < 1) {
+      h.t = Math.min(1, h.t + c.dt / lerp(.3, .17, c.run));
+      h.x = shoulder.x + f * .34 + this.vx * (1 - h.t) * .15;
+    }
+    const to = on(h.x), k = smooth(h.t);
+    return { x: lerp(h.from.x, to.x, k), y: lerp(h.from.y, to.y, k) + Math.sin(Math.PI * k) * .09 };
   }
 
   /** The head stays level and looks at whatever is being moved. */

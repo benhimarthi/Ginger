@@ -11,9 +11,26 @@ function go(x: number, input: object, seconds: number, each: (p: Puppet, t: numb
 }
 
 describe('mountain', () => {
-  it('walking does not get up the steep face: it slips back', () => {
-    let slid = 0, top = 0; go(10, { move: 1 }, 12, p => { slid += p.brain.sliding ? 1 : 0; top = Math.max(top, p.brain.x); });
-    expect(slid).toBeGreaterThan(30); expect(top).toBeLessThan(17.5);
+  it('walking climbs the face slowly, always holding on with a hand that stays where it is', () => {
+    let last: number[] = [], held = 0, n = 0, fastest = 0, slid = false;
+    const p = go(15, { move: 1 }, 12, q => {
+      const b = q.brain, hands = b.pose.hands;
+      if (b.x > 17.3 && b.x < 18.4) {
+        n++; fastest = Math.max(fastest, b.vx); slid ||= b.sliding;
+        if (hands.some((h, i) => h.y - course(h.x) < .07 && Math.abs(h.x - last[i]) / DT < .1)) held++;
+      }
+      last = hands.map(h => h.x);
+    });
+    expect(n).toBeGreaterThan(200); expect(held / n).toBeGreaterThan(.8); expect(fastest).toBeLessThan(.75); expect(slid).toBe(false); expect(p.brain.x).toBeGreaterThan(19.5);
+  });
+  for (const [name, input] of [['walk', {}], ['run', { run: 1 }], ['sprint', { sprint: 1 }], ['jump', { run: 1, hop: true }]] as const) it(`nobody gets up the 70 degree wall: ${name}`, () => {
+    let top = 0, slips = 0, was = false; const { hop, ...rest } = input as any;
+    const p = new Puppet(course, 31); p.brain.agility = 1.6;
+    for (let k = 0; k < 14 / DT; k++) {
+      const b = p.brain; Object.assign(b.input, { move: 1, ...rest }); if (hop && k % 100 === 0) b.input.jump = true;
+      p.step(DT); top = Math.max(top, b.x); expect(p.pose().head.y - course(p.pose().head.x)).toBeGreaterThan(.12); if (b.sliding && !was) slips++; was = b.sliding;
+    }
+    expect(top).toBeGreaterThan(34); expect(top).toBeLessThan(35.6); expect(slips).toBeGreaterThan(1); expect(p.state).toBe('up');
   });
   for (const [name, input] of [['run', { run: 1 }], ['sprint', { sprint: 1 }]] as const) it(`a ${name} scrambles up slowly with the hands on the ground, then slides down the far side`, () => {
     let face = 0, hand = 9, slid = false, far = 0; const states = new Set<string>();

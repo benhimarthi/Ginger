@@ -3,8 +3,8 @@ import type { Vec } from './math';
 /** Ground height at x. */
 export type Ground = (x: number) => number;
 
-/** The mountain, corner by corner: foot, steep part, a face too steep to stand on, summit, long slide, run-out. */
-const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }];
+/** The mountain, corner by corner: foot, steep part, a face too steep to stand on, summit, long slide, run-out. Then a 53 degree slope, close to the limit, below a 70 degree wall nobody gets up. */
+const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 40, y: 6.5 }];
 /** Metres either side of a corner over which it is rounded. */
 const ROUND = .7;
 function mountain(x: number): number {
@@ -42,7 +42,7 @@ export function wayOut(ground: Ground, p: Vec): Vec {
 }
 
 /** The course runs from -EDGE to EDGE. */
-export const EDGE = 36;
+export const EDGE = 42;
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */
 export function outline(ground: Ground): Vec[] {
   const pts: Vec[] = [];
@@ -51,6 +51,7 @@ export function outline(ground: Ground): Vec[] {
     if (Math.abs(pts[i].y - pts[i - 1].y) < .06) continue;
     let lo = pts[i - 1].x, hi = pts[i].x;
     for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (Math.abs(ground(m) - pts[i].y) < .03) hi = m; else lo = m; }
+    if (Math.abs(ground(hi + 1e-4) - ground(hi - 1e-4)) < .03) continue; // steep, but not a step
     pts.splice(i, 0, { x: hi, y: pts[i - 1].y }, { x: hi, y: pts[i].y });
   }
   return pts;
