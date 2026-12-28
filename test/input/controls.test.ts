@@ -13,7 +13,7 @@ it('goes faster the further the stick is pushed, without steps back', () => {
 });
 it('reads the buttons and the D-pad', () => {
   expect(pad(0, 0, 14)).toMatchObject({ move: -1, run: 0 }); expect(pad(0, 0, 15, 6)).toMatchObject({ move: 1, run: 1, sprint: 0 }); expect(pad(1, 0, 7)).toMatchObject({ move: 1, sprint: 1 });
-  expect(pad(0, 0, 0).jump).toBe(true); expect(pad(0, 0, 1).crouch).toBe(true); expect(pad(.1, .9).crouch).toBe(true); expect(pad(1, .3).crouch).toBe(false);
+  expect(pad(0, 0, 0).jump).toBe(true); expect(pad(0, 0, 1).crouch).toBe(true); expect(pad(0, 0, 3).flip).toBe(true); expect(pad(.1, .9).crouch).toBe(true); expect(pad(1, .3).crouch).toBe(false);
 });
 it('names the buttons as printed on the controller', () => {
   expect(buttonNames('DualSense Wireless Controller (Vendor: 054c)').jump).toBe('Cross'); expect(buttonNames('Xbox Wireless Controller (Vendor: 045e)').jump).toBe('A');
@@ -22,5 +22,6 @@ it('one press is one jump, and devices mix', () => {
   let a: Held = NOTHING; const c = new Controls([{ read: () => a }, { read: () => ({ ...NOTHING, move: -.4 }) }]);
   a = { ...NOTHING, move: 1, jump: true };
   expect(c.read()).toMatchObject({ move: 1, jump: true, charge: true }); expect(c.read().jump).toBe(false);
+  a = { ...NOTHING, flip: true }; expect(c.read().flip).toBe(true); expect(c.read().flip).toBe(false);
   a = NOTHING; expect(c.read()).toMatchObject({ move: -.4, charge: false });
 });

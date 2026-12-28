@@ -22,7 +22,7 @@ drawTerrain(shapes, course);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
 
-const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump') });
+const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip') });
 const controls = new Controls([gamepad, new Keyboard(), screen]);
 
 // ---------- feel ----------
@@ -56,7 +56,7 @@ function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons.');
-  put('k-jump', on ? n.jump : 'Space'); put('k-crouch', on ? n.crouch : 'S'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
+  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   const b = puppet.blasted;
   put('hurt', !b ? '' : puppet.health <= 0 ? `The blast did ${b.damage} damage: out.` : `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : b.result === 'thrown' ? ', thrown.' : '.'));
   put('speed', Math.abs(brain.vx).toFixed(1));
@@ -66,7 +66,7 @@ function report() {
 let bank = 0;
 shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
-  want.jump ||= brain.input.jump; // not used yet: a frame can pass without a tick
+  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; // not used yet: a frame can pass without a tick
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) puppet.step(STEP);
   // Look a little ahead when moving fast.

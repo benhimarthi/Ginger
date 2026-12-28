@@ -20,7 +20,7 @@ import { airArm, airLean, fallTime, type Flight } from './air';
 import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
-import { Flip, flipLanding } from './flip';
+import { Flip, flipLanding, openFlip } from './flip';
 import { Handspring, SPRING_ROOM } from './handspring';
 import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
@@ -156,6 +156,8 @@ export class Body {
   private climbAsk = false;
   /** Crouch pressed while running asks for a roll; the wish is kept for a moment. */
   private rollAsk = 0;
+  /** Seconds left in which a pressed flip still counts. */
+  private flipAsk = 0;
   private rollLoss = 0;
   private ducking = false;
   /** Landed on a wall: where it is, which way, and for how long. */
@@ -210,13 +212,15 @@ export class Body {
     this.followTargets(dt);
     this.rollAsk = this.input.crouch && !this.ducking ? .15 : Math.max(0, this.rollAsk - dt);
     this.ducking = this.input.crouch;
-    if (this.rollAsk && !this.roll && !this.perch && this.mayDive()) this.dive(this.footwork.foremost, 1);
+    this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
+    if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);
     if (this.roll) { this.rollOn(this.roll, dt); return; }
     if (this.perch) { this.holdWall(this.perch, dt); return; }
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
     if (this.carried && !this.move && this.grounded) this.spring();
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
-    if (!this.move) this.tackle();
+    if (this.flipAsk) this.somersault();
+    if (!this.move && !this.turn_) this.tackle();
     if (this.move) { this.moveOn(this.move, dt); return; }
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
     const c = this.travel(dt);
@@ -265,7 +269,7 @@ export class Body {
   place(x: number, facing: Facing, height: number) {
     const g = this.ground(x);
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = false; this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.twist, ...this.rel]) q.reset();
@@ -438,7 +442,7 @@ export class Body {
       if (this.landing(o.edge, way, close ? vaultLanding(o, speed) : flipLanding(o, speed), o.floor)) {
         input.jump = false;
         if (close) this.start(vault(o, way, lead, from, speed));
-        else this.turn_ = new Flip(this.pose, o, lead, speed, GRAVITY, speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1, this.ground);
+        else this.turn_ = new Flip(this.pose, { over: o, run: speed }, lead, GRAVITY, speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1, this.ground);
         return;
       }
       if (!close) return; // nowhere to land: an ordinary jump
@@ -451,6 +455,28 @@ export class Body {
       return;
     }
     if (o.d < ROOM + .1 && speed < .5) this.start(climb(o, way, lead, from, this.heavy));
+  }
+  /** The flip button: a backflip backwards when standing or walking; at a run backwards but flying on, at a sprint forwards. At a wall it is the same as jump. */
+  private somersault() {
+    const { facing: way } = this, speed = Math.abs(this.vx), running = speed > (this.walkSpeed + this.runSpeed) / 2, lead = this.footwork.foremost;
+    if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.input.crouch || this.stun > .2 || Object.keys(this.reach).length) return;
+    if (running) {
+      const o = openFlip(this.ground, this.x, way, speed);
+      if (obstacleAhead(this.ground, this.x, way, Math.min(5, speed * FLIP_TIME + ROOM))) this.input.jump = true;
+      else if (this.open(way, (o.edge - this.x) * way + flipLanding(o, speed) + .8)) this.turn_ = new Flip(this.pose, { over: o, run: speed }, lead, GRAVITY, speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1, this.ground);
+      else return;
+    } else {
+      const back = [1.7, 1.1, .6].find(far => this.open(-way, far + 1)); // with less room it turns more on the spot
+      if (back === undefined) return;
+      this.turn_ = new Flip(this.pose, { back, run: this.vx * way }, lead, GRAVITY, -1, this.ground);
+    }
+    this.flipAsk = this.absorb = 0; this.climbAsk = false;
+  }
+  /** Nothing in the way and no hole or steep slope for this far. */
+  private open(way: number, far: number) {
+    const { x } = this; let y = this.ground(x); if (Math.abs(x + way * far) > EDGE - .6) return false;
+    for (let u = .1; u <= far; u += .1) { const next = this.ground(x + way * u); if (Math.abs(next - y) > .075) return false; y = next; }
+    return true;
   }
   /** Is there firm, clear ground `far` behind the edge? */
   private landing(edge: number, way: number, far: number, floor: number) {

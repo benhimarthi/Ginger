@@ -8,10 +8,11 @@ export interface Held {
   sprint: number;
   crouch: boolean;
   jump: boolean;
+  flip: boolean;
 }
 export interface Source { read(): Held }
 
-export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, jump: false };
+export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, flip: false };
 
 const DEAD = .18, WALK = .65;
 /** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */

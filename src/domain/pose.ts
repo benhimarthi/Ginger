@@ -22,7 +22,9 @@ export interface Commands {
   crouch: boolean;
   /** True for one tick per press. */
   jump: boolean;
+  /** True for one tick per press: a flip on open ground. */
+  flip: boolean;
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false, flip: false };

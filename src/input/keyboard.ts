@@ -1,15 +1,15 @@
 import type { Held, Source } from './source';
 
-type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump';
+type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump' | 'flip';
 const KEYS: Record<string, Key> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyS: 'crouch', ArrowDown: 'crouch',
-  ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'sprint', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump',
+  ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'sprint', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump', KeyF: 'flip',
 };
 
 export class Keyboard implements Source {
   private down = new Set<string>();
   /** Pressed since the last read, so a tap shorter than a frame still counts. */
-  private tapped = false;
+  private tapped = new Set<Key>();
 
   constructor() {
     addEventListener('keydown', e => {
@@ -18,15 +18,15 @@ export class Keyboard implements Source {
       if (t.tagName === 'INPUT' && (e.code.startsWith('Arrow') || e.code === 'Space')) return;
       if ((t.tagName === 'BUTTON' || t.tagName === 'SUMMARY') && e.code === 'Space') return;
       e.preventDefault();
-      if (k === 'jump' && !e.repeat) this.tapped = true;
+      if (!e.repeat) this.tapped.add(k);
       this.down.add(e.code);
     });
     addEventListener('keyup', e => this.down.delete(e.code));
     addEventListener('blur', () => this.down.clear());
   }
   read(): Held {
-    const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), jump = on('jump') || this.tapped;
-    this.tapped = false;
-    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch: on('crouch'), jump };
+    const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), jump = on('jump') || this.tapped.has('jump'), flip = on('flip') || this.tapped.has('flip');
+    this.tapped.clear();
+    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch: on('crouch'), jump, flip };
   }
 }

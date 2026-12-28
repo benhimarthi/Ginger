@@ -27,14 +27,15 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 #pads small{display:block;font-size:13px;font-weight:400}
 #pads button.on{background:var(--ink);color:#fff}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media(max-width:1240px){#pads{display:grid;grid-template-columns:repeat(3,auto);gap:8px 10px}#pads button{width:70px;height:70px;font-size:14px}}
 @media(max-width:860px){#deck{flex-wrap:wrap;padding:10px 16px 12px;gap:10px}#feel{order:3;flex:1 1 100%;gap:0 20px}#feel label{font-size:14px}h1{font-size:25px}#tip{left:16px;top:12px;font-size:14px}}
-@media(max-width:480px){#stick{width:108px;height:108px}#knob{width:52px;height:52px}#pads{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 14px}#pads button{width:64px;height:64px;font-size:14px}}
+@media(max-width:480px){#stick{width:108px;height:108px}#knob{width:52px;height:52px}#pads{gap:8px}#pads button{width:64px;height:64px;font-size:14px}}
 </style>
 </head>
 <body>
 <main id="stage">
 <canvas id="view" aria-label="Side-view character on a course with stairs and hills"></canvas>
-<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><br>Hold jump to charge it. Crouch while running to roll. Jump at a wall to climb, vault or flip over it.<br>Tap the scene or press Grenade: with enough mastery it handsprings away from the blast and is hurt less.<br><b id="speed">0.0</b> m/s<br><span id="hurt" role="status"></span></div>
+<div id="tip"><h1>Movement bench</h1><span id="device" role="status"></span><br>Hold jump to charge it. Crouch while running to roll. Jump at a wall to climb, vault or flip over it. Flip works anywhere.<br>Tap the scene or press Grenade: with enough mastery it handsprings away from the blast and is hurt less.<br><b id="speed">0.0</b> m/s<br><span id="hurt" role="status"></span></div>
 </main>
 <div id="deck">
 <div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div>
@@ -50,7 +51,7 @@ output{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 <button id="defaults">Reset sliders</button>
 </div>
 <div id="pads">
-<button id="run">Run<small id="k-run">Shift</small></button><button id="sprint">Sprint<small id="k-sprint">E</small></button><button id="crouch">Crouch<small id="k-crouch">S</small></button><button id="jump">Jump<small id="k-jump">Space</small></button><button id="grenade">Grenade<small>G</small></button>
+<button id="run">Run<small id="k-run">Shift</small></button><button id="sprint">Sprint<small id="k-sprint">E</small></button><button id="crouch">Crouch<small id="k-crouch">S</small></button><button id="jump">Jump<small id="k-jump">Space</small></button><button id="flip">Flip<small id="k-flip">F</small></button><button id="grenade">Grenade<small>G</small></button>
 </div>
 </div>
 <script type="module" src="/src/app/play/main.ts"></script>

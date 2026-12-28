@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { Puppet } from '../../src/physics/puppet';
+import { course } from '../../src/domain/terrain';
+
+const DT = 1 / 120, FLAT = () => 0;
+/** Walks or stands for a while, then presses flip. */
+function flip(input: object, { ground = FLAT as (x: number) => number, x = 0, facing = 1 as 1 | -1, warm = 2.5, seconds = 2.5 } = {}) {
+  const p = new Puppet(ground, x), b = p.brain; b.agility = 1.6; if (b.facing !== facing) { b.input.move = facing * .3; for (let t = 0; t < .5; t += DT) p.step(DT); b.input.move = 0; }
+  Object.assign(b.input, input); for (let t = 0; t < warm; t += DT) p.step(DT);
+  const x0 = b.x, states = new Set<string>(); let turned = 0, tilt = p.pose().tilt, cut = 0, gap = 0, top = 0, arch = 0, flips = 0, was = false, end = x0; b.input.flip = true;
+  for (let t = 0; t < seconds; t += DT) {
+    p.step(DT); const q = p.pose(); states.add(p.state); if (b.flipping && !was) flips++; if (was && !b.flipping) end = b.x; was = b.flipping;
+    turned += Math.atan2(Math.sin(q.tilt - tilt), Math.cos(q.tilt - tilt)); tilt = q.tilt; top = Math.max(top, q.pelvis.y - ground(q.pelvis.x));
+    gap = Math.max(gap, Math.hypot(q.pelvis.x - b.pose.pelvis.x, q.pelvis.y - b.pose.pelvis.y));
+    if (b.flipping) { for (const v of [q.head, ...q.hands, ...q.knees, ...q.ankles]) cut = Math.max(cut, ground(v.x) - v.y); if (Math.abs(q.pelvis.y - q.spine[3].y) < .2 && Math.hypot(q.ankles[0].x - q.hands[0].x, q.ankles[0].y - q.hands[0].y) > 1.5) arch++; }
+  }
+  return { b, p, turned, way: (end - x0) * b.facing, states: [...states], cut, gap, top, arch, flips };
+}
+
+describe('the flip button on open ground', () => {
+  for (const facing of [1, -1] as const) {
+    it(`standing: one backflip, travelling backwards, still facing the same way (${facing})`, () => {
+      const r = flip({}, { facing }); expect(r.b.facing).toBe(facing); expect(r.flips).toBe(1); expect(r.states).toEqual(['up']); expect(r.turned).toBeLessThan(-5.6); expect(r.turned).toBeGreaterThan(-7);
+      expect(r.way).toBeLessThan(-1.2); expect(r.way).toBeGreaterThan(-2.4); expect(r.arch).toBeGreaterThan(4); expect(r.top).toBeGreaterThan(1.5); expect(r.cut).toBeLessThan(.04); expect(r.gap).toBeLessThan(.12); expect(Math.abs(r.b.vx)).toBeLessThan(.1);
+    });
+    it(`walking backwards out of it, running it flies on, sprinting it turns forwards (${facing})`, () => {
+      const walk = flip({ move: facing }, { facing }); expect(walk.turned).toBeLessThan(-5); expect(walk.way).toBeLessThan(-.5);
+      const run = flip({ move: facing, run: 1 }, { facing }); expect(run.turned).toBeLessThan(-5); expect(run.way).toBeGreaterThan(3);
+      const sprint = flip({ move: facing, sprint: 1 }, { facing }); expect(sprint.turned).toBeGreaterThan(5); expect(sprint.way).toBeGreaterThan(4);
+      for (const r of [walk, run, sprint]) { expect(r.flips).toBe(1); expect(r.states).toEqual(['up']); expect(r.cut).toBeLessThan(.06); expect(r.gap).toBeLessThan(.12); }
+    });
+  }
+  it('with a wall behind it turns more on the spot, or not at all', () => {
+    const near = flip({}, { ground: x => (x < -1.9 ? 3 : 0) }); expect(near.flips).toBe(1); expect(near.states).toEqual(['up']); expect(near.way).toBeGreaterThan(-1);
+    const none = flip({}, { ground: x => (x < -1 ? 3 : 0) }); expect(none.flips).toBe(0); expect(none.states).toEqual(['up']);
+  });
+  it('not at an edge behind, in the air or crouched', () => {
+    expect(flip({}, { ground: x => (x < -1 ? -3 : 0) }).flips).toBe(0); expect(flip({ crouch: true }).flips).toBe(0);
+    const p = new Puppet(FLAT, 0), b = p.brain; for (let t = 0; t < 1; t += DT) p.step(DT); b.input.jump = true; for (let t = 0; t < .4; t += DT) p.step(DT); expect(b.grounded).toBe(false); b.input.flip = true; p.step(DT); expect(b.flipping).toBe(false);
+  });
+  it('running at a low block it goes over it like jump does', () => {
+    const r = flip({ move: 1, run: 1 }, { ground: x => (x > 7.5 && x < 8.5 ? 1.1 : 0), warm: 1.6 }); expect(r.states).toEqual(['up']); expect(r.b.x).toBeGreaterThan(8.5);
+  });
+  it('crouch pressed as it lands does not start a roll on top of it', () => {
+    for (let press = .9; press < 1.4; press += .05) {
+      const p = new Puppet(FLAT, 0), b = p.brain; b.agility = 1.6; Object.assign(b.input, { move: 1, run: 1 }); for (let t = 0; t < 2.5; t += DT) p.step(DT); b.input.flip = true;
+      for (let t = 0; t < 3; t += DT) { b.input.crouch = t > press && t < press + .1; p.step(DT); expect(b.flipping && b.rolling).toBe(false); } expect(b.flipping).toBe(false); expect(p.state).toBe('up');
+    }
+  });
+  it('a hit in the middle of it still knocks the character down', () => {
+    const p = new Puppet(FLAT, 0), b = p.brain; for (let t = 0; t < 1; t += DT) p.step(DT); b.input.flip = true; for (let t = 0; t < .9; t += DT) p.step(DT); expect(b.flipping).toBe(true);
+    p.punch(3, { x: -220, y: 0 }, p.centre(3)); const seen = new Set<string>(); for (let t = 0; t < 5; t += DT) { p.step(DT); seen.add(p.state); } expect(seen).toContain('down'); expect(p.state).toBe('up');
+  });
+  it('mashed all over the course with everything else, it never breaks', { timeout: 30000 }, () => {
+    let s = 9; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, 0), b = p.brain; b.agility = 1.6;
+    for (let k = 0; k < 60 / DT; k++) {
+      if (R() < .008) Object.assign(b.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), sprint: +(R() < .3), crouch: R() < .1, jump: R() < .2 }); if (R() < .012) b.input.flip = true; p.step(DT);
+      const q = p.pose(); for (const v of [q.head, q.pelvis, ...q.hands, ...q.ankles]) if (!Number.isFinite(v.x + v.y)) throw new Error('broken pose');
+      if (b.flipping && q.pelvis.y < course(q.pelvis.x) + .1) throw new Error(`in the ground at ${b.x}`);
+    }
+  });
+});
