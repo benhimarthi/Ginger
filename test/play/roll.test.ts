@@ -25,7 +25,7 @@ describe('roll on purpose', () => {
   });
   it('holding crouch rolls once and stays low after it', () => { const r = duck({ move: 1, run: 1 }, 5); expect(r.rolls).toBe(1); expect(r.low).toBeLessThan(.75); });
   it('walking or standing, crouch only crouches', () => { for (const input of [{ move: 1 }, {}]) { const r = duck(input, 5); expect(r.rolls).toBe(0); expect(r.low).toBeLessThan(.75); } });
-  it('does not roll into a wall or over an edge', () => { expect(duck({ move: -1, run: 1 }, .1, -33.6, course).rolls).toBe(0); });
+  it('does not roll into a wall or over an edge', () => { expect(duck({ move: -1, run: 1 }, .1, -55.6, course).rolls).toBe(0); });
   it('rolls again and again over hills, stairs and mountain without falling', { timeout: 30000 }, () => {
     for (const [x, move] of [[-14, 1], [10, -1], [-1, -1], [0, 1]] as const) {
       const p = new Puppet(course, x), b = p.brain; b.agility = 1.6; Object.assign(b.input, { move, run: 1 }); let rolls = 0, was = false;

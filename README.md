@@ -43,7 +43,7 @@ Dependencies point inwards only. `test/architecture/layers.test.ts` fails if a f
 
 Jumps charge while the button is held. Hard landings go into a roll (`roll.ts`) or a deep crouch. Pressing crouch while running rolls as well.
 
-Jump at an obstacle no higher than the chest gets over it (`Body.tackle`): walking climbs (`moves.ts`), running close to it vaults, running from up to about a second away does a flip (`flip.ts`), backwards at a run and forwards at a sprint. Anything taller is a wall. Flying into a wall is a crash, unless `Body.control` (the player's skill, 0 to 1) is high enough for the speed: then the character lands on the wall, and jump kicks off it.
+Jump at an obstacle no higher than the chest gets over it (`Body.tackle`): walking climbs (`moves.ts`), running close to it vaults, running from up to about a second away does a flip (`flip.ts`), backwards at a run and forwards at a sprint. Something taller is climbed by its edge (`scale` in `moves.ts`): up to 2.4 m by jumping up to it, up to 3.2 m by running up the wall. Anything above that is a wall. Flying into a wall is a crash, unless `Body.control` (the player's skill, 0 to 1) is high enough for the speed: then the character lands on the wall, and jump kicks off it.
 
 Slopes: the body leans with the hill and loses speed on it. Climbing, a run turns into a walk between 22 and 33 degrees (`HIKE`). Above 40 degrees (`HOLD` in `body.ts`) the feet no longer hold: the character slides unless the player keeps pushing uphill. Then it climbs on all fours, each hand holding one spot until the body has passed it. Above 60 degrees (`LIMIT`) nothing holds and it slips back.
 

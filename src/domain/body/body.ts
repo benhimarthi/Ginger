@@ -19,7 +19,7 @@ import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
 import { Flip, flipLanding } from './flip';
-import { climb, vault, vaultLanding, type Move } from './moves';
+import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
 import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
 
@@ -46,6 +46,8 @@ const HARD = 4.4, ROLLING = 2;
 const CRASH = 2.4;
 /** Highest obstacle that is climbed with the hands, and highest one that is taken at a run. */
 const CLIMB_MAX = 1.5, VAULT_MAX = 1.25;
+/** How high an edge the hands reach by jumping up to it, and by running up the wall. Anything above is a wall. */
+const JUMP_REACH = 2.4, RUN_REACH = 3.2;
 /** Widest obstacle that is taken at a run. */
 const WIDEST = 1.6;
 /** Running at an obstacle, seconds away from it: up to here a vault, up to here a backflip. */
@@ -386,7 +388,7 @@ export class Body {
     if (!this.grounded || this.sliding || this.jumpT >= 0 || input.crouch || input.move * way <= 0 || this.stun > .2 || Object.keys(this.reach).length) { this.climbAsk = false; return; }
     if (!input.jump && !this.climbAsk) return;
     const o = obstacleAhead(this.ground, this.x, way, running ? Math.min(5, speed * FLIP_TIME + ROOM) : 1.3);
-    if (!o || o.top - o.floor > CLIMB_MAX) { this.climbAsk = false; return; }
+    if (!o || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH)) { this.climbAsk = false; return; }
     const lead = this.footwork.foremost, from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x };
     if (running && !this.climbAsk && o.top - o.floor <= VAULT_MAX && o.width < WIDEST) {
       const close = o.d - ROOM < speed * VAULT_TIME;
@@ -401,6 +403,10 @@ export class Body {
     // There must be level room on top for both feet.
     if ([.1, .25, .4, .5].some(u => Math.abs(this.ground(o.edge + way * u) - o.top) > .1)) { this.climbAsk = false; return; }
     input.jump = false; this.climbAsk = true;
+    if (o.top - o.floor > CLIMB_MAX) {
+      if (running ? o.d - ROOM < speed * .24 : o.d < ROOM + .1 && speed < .5) this.start(scale(o, way, lead, from, running ? speed : 0, this.heavy));
+      return;
+    }
     if (o.d < ROOM + .1 && speed < .5) this.start(climb(o, way, lead, from, this.heavy));
   }
   /** Is there firm, clear ground `far` behind the edge? */
@@ -720,7 +726,7 @@ export class Body {
     }
     if (c.scramble > .01 && this.grounded) { speed = lerp(speed, 14, c.scramble); damp = lerp(damp, 1, c.scramble); }
     if (this.perch || this.move?.hand(i)) { // reach straight for the wall, whatever the arms were doing before
-      speed = this.perch || this.move?.leave ? 9 : 6; damp = 1;
+      speed = this.perch || this.move?.leave ? 9 : this.move?.quick ? 11 : 6; damp = 1;
       if (this.perch && this.perch.t <= dt) { s.x.v *= .3; s.y.v *= .3; }
     }
     s.x.step(goal.x, speed * hz, damp, dt); s.y.step(goal.y, speed * hz, damp, dt);

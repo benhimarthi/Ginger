@@ -40,9 +40,33 @@ describe('jump at an obstacle', () => {
   it('without the button it still just stops in front of it', () => { for (const input of [{}, { run: 1 }]) { const r = at(input, -9, { seconds: 1 }); expect(r.did).toEqual([]); expect(r.x).toBeLessThan(-.3); expect(r.x).toBeGreaterThan(-.8); } });
   it('from further away it is an ordinary jump', () => { expect(at({ run: 1 }, 5.5, { seconds: .5 }).did).toEqual(['air']); });
   it('a wide block has no far side to run on to: it is climbed', () => { const r = at({ run: 1 }, 1, { width: 30, seconds: 4 }); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(.3); });
-  for (const height of [1.7, 3, 6]) it(`${height} m is a wall: no climbing, vaulting or flipping`, () => { for (const [input, away] of [[{}, .9], [{ run: 1 }, 1], [{ run: 1 }, 2.6], [{ sprint: 1 }, 3]] as const) {
+  for (const height of [3.4, 6]) it(`${height} m is a wall: no climbing, vaulting or flipping`, () => { for (const [input, away] of [[{}, .9], [{ run: 1 }, 1], [{ run: 1 }, 2.6], [{ sprint: 1 }, 3]] as const) {
     const r = at(input, away, { height, seconds: 3 }); expect(r.did).not.toContain('flip'); expect(r.did).not.toContain('hands'); expect(r.x).toBeLessThan(0);
   } });
+  describe('taller than the character', () => {
+    /** As `at`, and how far any joint gets into the wall. */
+    const up = (input: object, away: number, height: number, way = 1, extra = {}) => {
+      let into = 0, held = 0, foot = 0; const r = at(input, away, { height, way, width: 30, seconds: 3.6, ...extra, each: p => {
+        if (!p.brain.climbing) return; const q = p.pose();
+        for (const v of [q.head, ...q.knees, ...q.ankles, ...q.elbows, ...q.spine]) if (v.y < height - .05) into = Math.max(into, v.x * way);
+        if (q.hands.every(h => Math.abs(h.y - height) < .1 && h.x * way > 0)) held += DT; if (q.ankles.some(a => a.x * way > -.14 && a.x * way < 0 && a.y > .4 && a.y < height - .4)) foot += DT;
+      } }); return { ...r, into, held, foot };
+    };
+    for (const way of [1, -1]) for (const [name, input, away, heights] of [['walk', {}, .9, [1.6, 1.9, 2.4]], ['run', { run: 1 }, 2, [1.6, 1.9, 2.4, 2.8, 3.2]], ['sprint', { sprint: 1 }, 3.5, [1.9, 2.8, 3.2]]] as const) for (const height of heights)
+      it(`${name}: up ${height} m by the edge (${way})`, () => {
+        const r = up(input, away, height, way); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(.3); expect(r.b.pose.pelvis.y).toBeGreaterThan(height + .8);
+        expect(r.held).toBeGreaterThan(.4); expect(r.foot).toBeGreaterThan(.2); expect(r.into).toBeLessThan(.09); expect(r.gap).toBeLessThan(.12);
+      });
+    it('at a walk 2.8 m is out of reach', () => { const r = up({}, .9, 2.8); expect(r.did).not.toContain('hands'); expect(r.x).toBeLessThan(0); });
+    it('pressed late or at rest in front of it works as well', () => { for (const away of [.6, 1, 3]) expect(up({ run: 1 }, away, 1.9).b.x).toBeGreaterThan(.3); });
+    it('pulling back while hanging lets go and stands below', () => { let n = 0; const r = at({}, .9, { height: 1.9, width: 30, seconds: 4, each: p => { if (p.brain.climbing && ++n > 40) p.brain.input.move = -1; } }); expect(r.states).toEqual(['up']); expect(r.x).toBeLessThan(-1); });
+    it('a hit while hanging makes it fall', () => { let n = 0; const r = at({ run: 1 }, 2, { height: 2.8, width: 30, seconds: 6, each: p => { if (p.brain.climbing && ++n === 90) p.punch(3, { x: -220, y: 0 }, p.centre(3)); } }); expect(r.states).toContain('down'); expect(r.p.state).toBe('up'); });
+    it('the whole course to the far wall with the button', { timeout: 30000 }, () => {
+      const p = new Puppet(course, -14), b = p.brain; b.agility = 1.6;
+      for (let k = 0; k < 40 / DT; k++) { Object.assign(b.input, { move: -1, run: 1 }); /* the stick is held all along */ if (k % 25 === 0 && b.x < -15 && b.x > -40) b.input.jump = true; p.step(DT); }
+      expect(b.x).toBeLessThan(-55); expect(p.state).toBe('up');
+    });
+  });
   it('turning back early climbs down again', () => {
     const r = at({}, .9, { seconds: 5, each: p => { if (p.brain.climbing && p.brain.pose.pelvis.x > -.48) p.brain.input.move = -1; } }); expect(r.states).toEqual(['up']); expect(r.x).toBeLessThan(-1);
   });
