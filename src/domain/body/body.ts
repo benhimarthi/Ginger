@@ -19,6 +19,7 @@ import { WALK } from '../style/walk';
 import { Decks, EDGE, edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground, type Obstacle, type Slab } from '../terrain';
 import { arc, gapAhead, mark, strideTo, type Gap } from './leap';
 import { airArm, airLean, fallTime, type Flight } from './air';
+import { Plunge } from './plunge';
 import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
@@ -113,6 +114,13 @@ const HOLDS = .6, LOWEST_HOLD = -1.22, HIGHEST_HOLD = .6;
 /** Seconds before an edge at which jump means leaping over to the next platform, and the highest such a leap goes as a share of the highest jump. */
 const GAP_TIME = .75, GAP_RISE = .67;
 
+/** Charge from which a running jump goes feet first instead of hurdling; also when it stays up for FLOAT seconds, over a drop. */
+const FEET = .12, FLOAT = .85;
+/** Charge from which it goes headlong into a roll, if it also gets this high, m, and there is this much to take up on landing, m/s. */
+const HEADLONG = .6, HIGH = .9, PLUNGE = 5.2;
+/** Jumping down at least this far, m, the body stretches out; stepping off, a landing faster than this, m/s, takes a hand. */
+const DEEP = .8, STEEP = 6;
+
 /** Force of a blast that one handspring uses up. */
 const SPEND = .22;
 
@@ -178,7 +186,7 @@ export class Body {
   private roll: Roll | null = null;
   /** Climbing over an edge. */
   private move: Move | null = null;
-  private turn_: Flip | Dismount | Handspring | Dash | GetUp | null = null;
+  private turn_: Flip | Dismount | Plunge | Handspring | Dash | GetUp | null = null;
   /** Force of a blast still in the body, 1 = a grenade right beside it. Each handspring away from it burns some off, until none is left. */
   carried = 0;
   private blastX = 0;
@@ -216,6 +224,10 @@ export class Body {
   private swing: Swing | null = null;
   /** The rope it just let go of, and how long until it can be caught again. */
   private left: { rope: Rope; t: number } | null = null;
+  /** In the air, in a jump with poses of its own. */
+  private get leaping() { return !this.grounded && !!this.flight.how && !this.holding; }
+  /** What the arms do in a hard landing: one hand down, both, or held out in front. */
+  private catch: 'hand' | 'hands' | 'arms' = 'hand';
   private flight: Flight = { since: 0, left: 1, lead: -1 };
   /** What is left of a landing to absorb, 0 to 1. */
   private absorb = 0;
@@ -293,7 +305,7 @@ export class Body {
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
     const c = this.travel(dt);
     if (this.rising >= 0) { this.footwork.land(c, c.speed > 1 ? this.rising : -1); this.rising = -1; }
-    this.jump(c);
+    if (this.jump(c)) { this.flipOn(this.turn_!, dt); return; }
     this.footwork.step(c, { x: this.x + this.offX.x, y: this.height.x }, this.reach, this.sliding);
     const plan = this.planTrunk(c);
     this.moveTrunk(c, plan);
@@ -448,7 +460,7 @@ export class Body {
   /** Walked off an edge: from here on it falls. */
   private dropOff() {
     this.ledge = null; this.grounded = false; this.jumpT = this.slideT = -1; this.height.v = Math.min(0, this.height.v);
-    this.flight = { since: .1, left: 1, lead: Math.abs(this.vx) > LEAP ? this.footwork.foremost : -1 };
+    this.flight = { since: .1, left: 1, lead: Math.abs(this.vx) > LEAP ? this.footwork.foremost : -1, how: 'step' };
     this.footwork.leaveGround();
   }
   /** Is the edge it leapt for still within the arms' reach on this way down? */
@@ -707,7 +719,6 @@ export class Body {
     if (this.facing !== down && this.vx * down > 1.5 && this.input.move * down >= 0 && Math.abs(slope) > HOLD) this.flip();
   }
 
-  /** The button loads the legs while it is held; letting go releases them. */
   /** Asked to jump close to a gap: run on to the edge and leap from the last foot that fits. True while busy with it. */
   private runUp(c: Frame) {
     const { facing: f, footwork: feet, input } = this;
@@ -725,31 +736,41 @@ export class Body {
     feet.leaveGround();
     return true;
   }
-  private jump(c: Frame) {
+  /** The button loads the legs while it is held; letting go releases them. True when that is a headlong jump. */
+  private jump(c: Frame): boolean {
     const { input } = this;
     if (input.jump) this.jumpAsk = .15;
     else if (!input.charge) this.jumpAsk -= c.dt; // pressed in the air and still held: starts charging on landing
     input.jump = false;
     this.spread = Math.max(0, this.spread - c.dt * 3.2);
-    if (this.runUp(c)) return;
+    if (this.runUp(c)) return false;
     this.absorb = Math.max(0, this.absorb - c.dt * (this.slam ? 1.7 : 2.8)); this.slam = Math.max(0, this.slam - c.dt * 1.15);
     if (this.jumpAsk > 0 && this.grounded && this.jumpT < 0) { this.jumpT = this.letGo = this.jumpAsk = 0; }
-    if (this.jumpT < 0 || !this.grounded) return;
+    if (this.jumpT < 0 || !this.grounded) return false;
     this.jumpT += c.dt;
-    if (input.charge) return;
+    if (input.charge) return false;
     this.letGo += c.dt;
     const feet = this.footwork, leap = c.speed > LEAP, push = leap ? feet.pusher(this.x) : -1;
     // A leap goes as soon as a foot is under the body; a jump dips first.
-    if (leap ? push < 0 && this.letGo < .14 : this.jumpT <= .15 * this.heavy) return;
+    if (leap ? push < 0 && this.letGo < .14 : this.jumpT <= .15 * this.heavy) return false;
     const power = this.charge;
     this.jumpT = -1; this.ledge = leap ? gapAhead(this.ground, this.x, this.facing, 4) : null;
     this.grounded = c.grounded = false;
     // Whatever height the hips start from, they reach the same top.
-    const top = this.ground(this.x) + STAND + this.jumpHeight * lerp(LEAST, 1, power);
+    const aim = this.jumpHeight * lerp(LEAST, 1, power), top = this.ground(this.x) + STAND + aim;
     this.height.v = Math.sqrt(2 * GRAVITY * Math.max(.05, top - this.height.x));
     if (c.speed > .5) this.vx = clamp(this.vx * (1 + THRUST * power), -9, 9);
-    this.flight = { since: 0, left: 1, lead: leap ? (push < 0 ? feet.foremost : 1 - push) : -1 };
+    const lead = leap ? (push < 0 ? feet.foremost : 1 - push) : -1, f = this.facing, rise = this.height.v, time = (floor: number) => fallTime(rise, this.height.x - floor - STAND * .93, GRAVITY);
+    const floor = this.ground(this.x + this.vx * time(this.ground(this.x))), left = time(floor), far = Math.abs(this.vx) * left;
+    // Something to hold on to or to come up against needs the arms in front.
+    const busy = !!this.ledge || !!this.decks.ahead(this.x, f, far + 1, -Infinity, Infinity) || wallAhead(this.ground, this.x, f, far + 1).d <= far + 1 || this.ropes.some(({ spec: r }) => Math.abs((r.x - this.x) * f - far / 2) < far / 2 + r.length);
+    if (leap && !busy && this.skilled && c.dir === f && Math.hypot(rise, FORWARD * this.vx) > PLUNGE && power > HEADLONG && aim > HIGH && !this.input.crouch) {
+      const plunge = new Plunge(this.pose, lead, Math.abs(this.vx), rise, GRAVITY, this.ground);
+      if (this.open(f, plunge.far + .8)) { this.turn_ = plunge; this.grounded = true; this.height.v = 0; this.absorb = 0; return true; }
+    }
+    this.flight = { since: 0, left, lead, bold: lerp(.45, 1, this.control), how: leap ? (busy ? undefined : power > FEET || left > FLOAT ? 'feet' : 'hurdle') : this.ground(this.x) - floor > DEEP ? 'drop' : undefined };
     feet.leaveGround();
+    return false;
   }
 
   /** The legs take what they can. A hard landing goes into a deep crouch with a hand on the ground, or into a roll when there is speed to carry it. */
@@ -771,9 +792,10 @@ export class Body {
       if (k) { this.slam = .5 + .25 * k; this.touch = { hand: 1 - first, x: shoulderOf(this.pose.spine).x + f * (Math.abs(this.vx) * .24 + .2) }; }
       return;
     }
-    const hard = clamp((hit - HARD) / 2 + .5, 0, 1) * (hit > HARD ? 1 : 0);
+    const hard = clamp((hit - HARD) / 2 + .5, 0, 1) * (hit > HARD ? 1 : 0), { how } = this.flight;
+    this.catch = how === 'drop' ? 'hands' : how === 'step' && hit < STEEP ? 'arms' : 'hand';
     this.slam = hard;
-    this.absorb = Math.max(clamp(hit / 4.2, 0, 1) * (lead < 0 ? 1.15 : .35), hard * 1.7);
+    this.absorb = Math.max(clamp(hit / 4.2, 0, 1) * (lead < 0 ? 1.15 : .35), hard * (this.catch === 'hand' ? 1.7 : 2.1));
     this.footwork.land(c, hard ? -1 : lead);
   }
   /** Running, on firm ground and not about to jump. */
@@ -829,7 +851,7 @@ export class Body {
     for (; u <= far + .5; u += .1) { const next = this.ground(x + way * u); if (Math.abs(next - y) > .075 || Math.abs(x + way * u) > EDGE - .6) break; y = next; }
     return clamp(u - .6, 0, far);
   }
-  private flipOn(flip: Flip | Dismount | Handspring | Dash | GetUp, dt: number) {
+  private flipOn(flip: Flip | Dismount | Plunge | Handspring | Dash | GetUp, dt: number) {
     const f = this.facing; this.input.jump = false; this.jumpAsk = this.rollAsk = 0;
     const p = this.pose = flip.step(dt, f);
     this.x = p.com.x; this.vx = this.lastVx = f * flip.speed;
@@ -913,13 +935,13 @@ export class Body {
     const footing = this.sliding ? (this.floor.reset(this.ground(this.x)), this.floor.x) : this.floor.step(!this.grounded ? this.ground(this.x) : feet.moving ? feet.path(this.x + this.vx * .05) : feet.footing(), feet.moving ? 6 : 3, 1, dt);
     const crouch = this.crouch.step(input.crouch ? 1 : Math.max(c.scramble * lerp(.95, .45, clamp((Math.abs(slopeOf(this.ground, this.x)) - HOLD) / .5, 0, 1)), jumping ? (Math.abs(this.vx) > LEAP ? .3 + .4 * this.charge : 1 + .25 * this.charge) : this.stun * .35, this.absorb), (jumping || this.absorb ? 4.5 : 2.4) * hz, .95, dt);
     const lean = this.lean.step(
-      clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + (this.touch ? 1.2 : this.slam * .85) + this.stun * .15 + (this.grounded ? 0 : this.holding ? -.25 : airLean(this.flight)), (this.touch ? 6.5 : this.grounded && !this.slam ? 2.2 : this.holding ? 5 : 3.5) * hz, .8, dt);
+      this.leaping ? airLean(this.flight) : clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + (this.touch ? 1.2 : this.slam * (this.catch === 'hands' ? 1.25 : .85)) + this.stun * .15 + (this.grounded ? 0 : this.holding ? -.25 : airLean(this.flight)), (this.touch ? 6.5 : this.grounded && !this.slam ? 2.2 : this.holding ? 5 : 3.5) * hz, .8, dt);
     const breath = Math.sin(this.time * 1.7) * .012 * (still * .7 + .3);
     const bounce = feet.moving ? r * lerp(BOUNCE, BOUNCE_SPRINT, c.sprint) * feet.beat(c.duty, lerp(.015, 0, c.sprint)) : 0;
     const baseY = footing + STAND - (this.touch ? .14 : 0) - crouch * .3 - r * lerp(RIDE, SPRINT.low, c.sprint) - bounce + breath * .15;
     const middle = planted.length ? planted.reduce((s, q) => s + q.x + f * .03, 0) / planted.length : this.x;
 
-    const styled = SPRINT.lean.map((a, i) => (a - (i ? SPRINT.lean[i - 1] : 0)) * RAD), bow = c.bow * (1 - this.folded.step(this.touch ? 1 : 0, (this.touch ? 7 : 3) * hz, 1, dt)), mixed = (own: number, i: number) => lerp(own, styled[i], bow);
+    const styled = SPRINT.lean.map((a, i) => (a - (i ? SPRINT.lean[i - 1] : 0)) * RAD), bow = (this.leaping ? 0 : c.bow) * (1 - this.folded.step(this.touch ? 1 : 0, (this.touch ? 7 : 3) * hz, 1, dt)), mixed = (own: number, i: number) => lerp(own, styled[i], bow);
     // Lean into the hill or back from it. A sprinter is already far forward, so climbing adds less.
     const most = c.climb > 0 ? MOST_UP : MOST_DOWN, steep = Math.atan(c.climb) * (c.climb > 0 ? LEAN_UP * (1 - .5 * c.bow) : lerp(LEAN_DOWN, LEAN_DOWN_RUN, r)), hill = most * Math.tanh(steep / most);
     // Climbing on all fours, the back stays about parallel to the rock, just clear of it.
@@ -1107,8 +1129,11 @@ export class Body {
       const { x } = this.touch, d = (x - shoulder.x) * f;
       if (d < -.32 || !this.slam) this.touch = null;
       else return { x, y: this.ground(x) + .035 };
-    } else if (this.slam > .05 && i === 0 && !this.spread && this.grounded) { // a hand on the ground takes its share of a hard landing
-      const k = smooth(this.slam * 2.5), x = shoulder.x + f * .1;
+    } else if (this.slam > .05 && this.catch === 'arms' && !this.spread && this.grounded) { // held out in front for balance
+      const k = smooth(this.slam * 2.5), up = (64 + i * 8) * RAD, to = up + 14 * RAD;
+      return { x: lerp(free.x, shoulder.x + f * (Math.sin(up) * SIZE.upper + Math.sin(to) * SIZE.fore), k), y: lerp(free.y, shoulder.y - Math.cos(up) * SIZE.upper - Math.cos(to) * SIZE.fore, k) };
+    } else if (this.slam > .05 && (i === 0 || this.catch === 'hands') && !this.spread && this.grounded) { // a hand on the ground takes its share of a hard landing
+      const k = smooth(this.slam * 2.5), x = shoulder.x + f * (this.catch === 'hands' ? .02 + i * .1 : .1);
       return { x: lerp(free.x, x, k), y: lerp(free.y, this.ground(x) + .035, k) };
     }
     if (c.scramble < .01 || !this.grounded) { this.holds = []; return free; }

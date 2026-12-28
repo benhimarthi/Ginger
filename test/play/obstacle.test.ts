@@ -131,13 +131,14 @@ describe('jump at an obstacle', () => {
   it('being hit on the way over still knocks the character down', () => {
     const r = at({ run: 1 }, 2.6, { seconds: 5, each: p => { if (p.brain.flipping && !p.last.impulse) p.punch(3, { x: -220, y: 0 }, p.centre(3)); } }); expect(r.states).toContain('down'); expect(r.p.state).toBe('up');
   });
-  it('on the course: back and forth with the button, never stuck or fallen', { timeout: 30000 }, () => {
-    let s = 5; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, -14), b = p.brain; b.agility = 1.6; b.control = .5; b.input.move = -1; let over = 0, side = 1;
+  it('on the course: back and forth with the button, never stuck or fallen', { timeout: 60000 }, () => {
+    let over = 0; for (const seed of [5, 6, 7, 8]) { // luck decides how often it gets a run-up: count them together
+    let s = seed; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, -14), b = p.brain; b.agility = 1.6; b.control = .5; b.input.move = -1; let side = 1;
     for (let k = 0; k < 60 / DT; k++) {
       if (b.x < -25) b.input.move = 1; if (b.x > -15) b.input.move = -1; if (k % 200 === 0) Object.assign(b.input, { run: +(R() < .7), sprint: +(R() < .3) });
       const d = Math.abs(b.x + 20.5) - .5; if (d < 3 && R() < .03) b.input.jump = true; p.step(DT);
       if (p.state !== 'up') expect(p.last.result).toBe('hit a wall'); if (Math.sign(b.x + 20.5) !== side && d > .5) { side = -side; over++; }
     }
-    expect(over).toBeGreaterThan(4);
+    } expect(over).toBeGreaterThan(24);
   });
 });

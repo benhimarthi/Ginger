@@ -29,6 +29,7 @@ export interface Foot {
   t: number; dur: number; from: Vec; fromPitch: number; fromSlope: number; to: number;
   since: number;        // seconds since landing
   strike: number;       // pitch at landing
+  plain?: boolean;      // on its way straight to the next step, without the measured swing
   push: boolean;        // still on the ground, pushing the body into a jump
 }
 
@@ -85,7 +86,7 @@ export class Feet {
   }
   private lift(i: number, dur: number, to: number) {
     const q = this.list[i];
-    Object.assign(q, { mode: 'swing', t: 0, dur, from: { ...q.ankle }, fromPitch: q.pitch, fromSlope: q.slope, to });
+    Object.assign(q, { mode: 'swing', t: 0, dur, from: { ...q.ankle }, fromPitch: q.pitch, fromSlope: q.slope, to, plain: false });
   }
   private plant(i: number, x: number, strike = 0) {
     const q = this.list[i];
@@ -189,7 +190,7 @@ export class Feet {
       x: lerp(q.from.x, end.x, smooth(t) * .75 + t * .25),
       y: q.from.y + dy * climb + bump * Math.sin(Math.PI * Math.pow(t, lerp(.9, .62, r))),
     };
-    if (c.style) {
+    if (c.style && !q.plain) {
       // Offset towards the measured swing, fading out at both ends: lift-off and landing belong to the ground.
       const w = c.style * smooth(t / .15) * smooth((1 - t) / lerp(.3, .2, r * (1 - c.sprint)));
       q.ankle = { x: lerp(q.ankle.x, hip.x + f * blended(c.mix, s => swingAnkle(s, t).x), w), y: lerp(q.ankle.y, hip.y + blended(c.mix, s => swingAnkle(s, t).y), w) };
@@ -314,8 +315,10 @@ export class Feet {
       return;
     }
     this.plant(lead, this.list[lead].ankle.x, clamp(this.list[lead].pitch, -20 * RAD, 10 * RAD));
-    this.lift(1 - lead, .5 * c.cycle, c.x);
-    this.phase = lead * .5; this.moving = true;
+    // The other leg may already be out in front: then it only has to come down.
+    const ahead = (this.list[1 - lead].ankle.x - this.list[lead].ankle.x) * c.facing > .06, on = ahead ? .2 : 0;
+    this.lift(1 - lead, (.5 - on) * c.cycle, c.x); this.list[1 - lead].plain = ahead;
+    this.phase = (lead * .5 + on) % 1; this.moving = true;
   }
 
   /** Planted feet roll from heel to toe under the moving hips. */

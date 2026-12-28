@@ -1,7 +1,8 @@
 /** The whole body posed by joint angles and turned as one piece, for moves in which it goes head over heels. */
 import { SIZE } from '../anatomy';
-import { clamp, lerp, RAD, wrap, type Facing, type Vec } from '../math';
+import { clamp, lerp, RAD, rotate, wrap, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
+import type { Ground } from '../terrain';
 import { centreOfMass, chestLean, shoulderOf, spinePoints, type Trunk } from './trunk';
 
 /** Joint angles in degrees, + = forward, each measured from the part it hangs on. Pairs are [leading, trailing]. */
@@ -45,6 +46,15 @@ export function build(s: Shape, lead: number, turned: number, f: Facing): Pose {
 export function moved(p: Pose, x: number, y: number): Pose {
   const move = (v: Vec): Vec => ({ x: v.x + x, y: v.y + y }), all = (v: Vec[]) => v.map(move);
   return { ...p, pelvis: move(p.pelvis), spine: all(p.spine), head: move(p.head), hips: all(p.hips), knees: all(p.knees), ankles: all(p.ankles), shoulders: all(p.shoulders), elbows: all(p.elbows), hands: all(p.hands), com: move(p.com) };
+}
+/** Hip height at which the lowest part of a pose built around (0, 0) just touches the ground, with the hips at px. */
+export function resting(p: Pose, px: number, ground: Ground): number {
+  const F = SIZE.foot, f = p.facing;
+  let y = -99;
+  const touch = (v: Vec, r: number) => { y = Math.max(y, ground(px + v.x) - v.y + r); };
+  p.spine.forEach(v => touch(v, .1)); touch(p.head, SIZE.head); p.knees.forEach(v => touch(v, .06)); p.elbows.forEach(v => touch(v, .04)); p.hands.forEach(v => touch(v, .035));
+  p.ankles.forEach((a, i) => [-F.heel, F.toe].forEach(lx => { const s = rotate(lx, -F.height, p.soles[i]); touch({ x: a.x + f * s.x, y: a.y + s.y }, 0); }));
+  return y;
 }
 /** Middle joint and end of a limb reaching for a point. `way` 1 bends like a knee, -1 like an elbow, however the body is turned. */
 export function bend(root: Vec, to: Vec, l1: number, l2: number, way: number, f: Facing): [Vec, Vec] {
