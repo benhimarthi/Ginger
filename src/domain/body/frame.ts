@@ -24,5 +24,9 @@ export interface Frame {
   cycle: number; duty: number;
   /** Slope being climbed, as rise over run. Negative going down, 0 when standing still. */
   climb: number;
+  /** 1 = sliding down ground too steep to stand on. */
+  slide: number;
+  /** 1 = scrambling up it, hands on the ground. */
+  scramble: number;
   grounded: boolean;
 }

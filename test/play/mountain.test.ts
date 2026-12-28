@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { Puppet } from '../../src/physics/puppet';
+import { course } from '../../src/domain/terrain';
+
+const DT = 1 / 120;
+/** The real body on the mountain: foot at 11, face too steep to stand on from 17 to 19, summit to 21.5, long slide to 26. */
+function go(x: number, input: object, seconds: number, each: (p: Puppet, t: number) => void = () => {}) {
+  const p = new Puppet(course, x); p.brain.agility = 1.6;
+  for (let t = 0; t < seconds; t += DT) { Object.assign(p.brain.input, input); if (p.brain.x > 32) p.brain.input.move = 0; p.step(DT); each(p, t); }
+  return p;
+}
+
+describe('mountain', () => {
+  it('walking does not get up the steep face: it slips back', () => {
+    let slid = 0, top = 0; go(10, { move: 1 }, 12, p => { slid += p.brain.sliding ? 1 : 0; top = Math.max(top, p.brain.x); });
+    expect(slid).toBeGreaterThan(30); expect(top).toBeLessThan(17.5);
+  });
+  for (const [name, input] of [['run', { run: 1 }], ['sprint', { sprint: 1 }]] as const) it(`a ${name} scrambles up slowly with the hands on the ground, then slides down the far side`, () => {
+    let face = 0, hand = 9, slid = false, far = 0; const states = new Set<string>();
+    go(10, { move: 1, ...input }, 11, p => {
+      const b = p.brain; states.add(p.state); far = Math.max(far, b.x);
+      if (b.x > 17.3 && b.x < 18.4) { face = Math.max(face, b.vx); hand = Math.min(hand, ...p.pose().hands.map(h => h.y - course(h.x))); }
+      if (b.sliding && b.x > 22) slid = true;
+    });
+    expect(face).toBeLessThan(name === 'run' ? 1.5 : 2.6); expect(hand).toBeLessThan(.08); expect(slid).toBe(true); expect(far).toBeGreaterThan(30); expect([...states]).toEqual(['up']);
+  });
+  it('letting go on the face slides all the way off it, facing down, and stops by itself', () => {
+    let fastest = 0; const p = go(18.3, {}, 5, q => { fastest = Math.max(fastest, -q.brain.vx); });
+    expect(fastest).toBeGreaterThan(2.5); expect(p.brain.x).toBeLessThan(16.6); expect(p.brain.facing).toBe(-1);
+    expect(p.brain.sliding).toBe(false); expect(Math.abs(p.brain.vx)).toBeLessThan(.02); expect(p.state).toBe('up');
+  });
+  it('slides on both feet, leaning back from the slope', () => {
+    let n = 0; go(23, {}, 1.1, (p, t) => {
+      if (t < .7 || !p.brain.sliding) return; n++;
+      const q = p.brain.pose; for (const a of q.ankles) { expect(a.y - course(a.x)).toBeGreaterThan(.02); expect(a.y - course(a.x)).toBeLessThan(.16); }
+      expect(q.tilt).toBeLessThan(-.1);
+    });
+    expect(n).toBeGreaterThan(30);
+  });
+  it('can jump out of a slide', () => {
+    let air = 0; const p = go(23, {}, 5, (q, t) => { if (Math.abs(t - .6) < DT / 2) q.brain.input.jump = true; if (!q.brain.grounded) air++; });
+    expect(air).toBeGreaterThan(30); expect(p.state).toBe('up');
+  });
+  for (const x of [18, 24]) it(`knocked down on steep ground at ${x}, it still gets up again`, () => {
+    const p = new Puppet(course, x); for (let t = 0; t < 12; t += DT) { if (Math.abs(t - .5) < DT / 2) p.drop(); p.step(DT); }
+    expect(p.state).toBe('up'); expect(p.pose().head.y - course(p.pose().head.x)).toBeGreaterThan(1.2);
+  });
+  for (const seed of [5, 23, 61]) it(`survives random play on the mountain, ${seed}`, { timeout: 30000 }, () => {
+    let s = seed, falls = 0; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, 14 + R() * 12), b = p.brain; b.agility = 1.6; let input: object = {};
+    for (let k = 0, was = 'up'; k < 40 * 120; k++) {
+      if (k % 90 === 0) input = { move: [-1, 0, 1][Math.floor(R() * 3)], run: R() > .5 ? 1 : 0, sprint: R() > .7 ? 1 : 0, crouch: R() > .85 };
+      Object.assign(b.input, input); if (R() < .004) b.input.jump = true;
+      if (Math.abs(b.x - 21) > 11) b.input.move = Math.sign(21 - b.x);
+      p.step(DT); if (p.state !== was) { was = p.state; if (was === 'down') falls++; }
+      for (const q of p.probe()) { expect(Number.isFinite(q.at.x)).toBe(true); expect(q.at.y).toBeGreaterThan(course(q.at.x) - .3); }
+    }
+    expect(falls).toBe(0);
+  });
+});

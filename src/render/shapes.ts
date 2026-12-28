@@ -8,7 +8,8 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder';
 import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
 import type { Vec } from '../domain/math';
@@ -46,6 +47,14 @@ export class Shapes {
     return m;
   }
   box(hex: string, z: number) { return this.paint(CreatePlane('box', { size: 1 }, this.scene), hex, z); }
+  /** Everything between a line of points, left to right, and a level bottom: one mesh however long. */
+  area(hex: string, z: number, top: Vec[], bottom: number) {
+    const m = new Mesh('area', this.scene), d = new VertexData();
+    d.positions = top.flatMap(p => [p.x, p.y, 0, p.x, bottom, 0]);
+    d.indices = top.slice(1).flatMap((_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k));
+    d.applyToMesh(m);
+    return this.paint(m, hex, z);
+  }
   /** Tip at +x (length 1.5), back edge at -0.5. */
   triangle(hex: string, z: number) { return this.paint(CreateDisc('triangle', { radius: 1, tessellation: 3 }, this.scene), hex, z); }
 }

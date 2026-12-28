@@ -4,7 +4,7 @@ import type { Shapes } from '../../render/shapes';
 
 /** The part of the world on screen: follows the character and converts pointer positions. */
 export class ViewWindow {
-  private x: number; private y = 0; private w = 4; private h = 3;
+  private x: number; private y = 0; private w = 4; private h = 3; private zoom = 1;
   constructor(private canvas: HTMLCanvasElement, private shapes: Shapes, private ground: Ground, x: number) {
     this.x = x;
     new ResizeObserver(() => this.fit()).observe(canvas);
@@ -17,17 +17,23 @@ export class ViewWindow {
     this.shapes.engine.resize();
     this.h = Math.max(3.2, 2.6 * h / w); this.w = this.h * w / h;
   }
+  private get width() { return this.w * this.zoom; }
+  private get height() { return this.h * this.zoom; }
   /** While something is dragged the view waits, so it does not run away from the pointer. */
   follow(x: number, dragging: boolean, dt: number) {
-    const k = 1 - Math.exp(-dt * 4), dx = x - this.x, slack = dragging ? this.w * .32 : 0;
+    const k = 1 - Math.exp(-dt * 4), dx = x - this.x, slack = dragging ? this.width * .32 : 0;
     if (Math.abs(dx) > slack) this.x += (dx - Math.sign(dx) * slack) * k;
-    this.y += (this.ground(x) * .8 + this.h / 2 - .45 - this.y) * k * .6;
-    this.shapes.look(this.x, this.y, this.w, this.h);
+    // Step back near a mountain so its shape can be seen.
+    const near = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(d => this.ground(x + d)), relief = Math.max(...near) - Math.min(...near);
+    this.zoom += (1 + .6 * Math.min(1, Math.max(0, relief - .7) / 2.5) - this.zoom) * k * .35;
+    const g = this.ground(x), off = g - Math.min(.15, g * .2) + this.height / 2 - .45 - (this.zoom - 1) * .9 - this.y;
+    this.y += off * (1 - Math.exp(-dt * (2.4 + 6 * Math.abs(off))));
+    this.shapes.look(this.x, this.y, this.width, this.height);
   }
   toWorld(clientX: number, clientY: number): Vec {
     const r = this.canvas.getBoundingClientRect();
-    return { x: this.x + ((clientX - r.left) / r.width - .5) * this.w, y: this.y - ((clientY - r.top) / r.height - .5) * this.h };
+    return { x: this.x + ((clientX - r.left) / r.width - .5) * this.width, y: this.y - ((clientY - r.top) / r.height - .5) * this.height };
   }
   /** Screen pixels to metres. */
-  metres(px: number) { return px * this.h / this.canvas.clientHeight; }
+  metres(px: number) { return px * this.height / this.canvas.clientHeight; }
 }

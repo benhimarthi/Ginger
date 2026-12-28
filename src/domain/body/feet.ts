@@ -20,7 +20,7 @@ function shinLean(hip: Vec, ankle: Vec, f: Facing) {
 }
 
 export interface Foot {
-  mode: 'plant' | 'swing' | 'held' | 'air';
+  mode: 'plant' | 'swing' | 'held' | 'air' | 'slide';
   x: number;            // ground contact under the ankle while planted
   ankle: Vec;
   pitch: number;        // sole relative to the ground, + = toes up
@@ -56,7 +56,9 @@ export class Feet {
   // ---------- one foot on the ground ----------
   slopeAt(x: number) {
     const f = this.facing, a = this.ground(x - f * F.heel), b = this.ground(x + f * F.ball);
-    return Math.abs(b - a) < .075 ? Math.atan2(b - a, F.heel + F.ball) : 0; // an edge, not a slope
+    // Straight between heel and ball, however steep: a slope. Otherwise a stair's edge, where the foot stays level.
+    const bent = Math.abs(this.ground(x + f * (F.ball - F.heel) / 2) - (a + b) / 2);
+    return Math.abs(b - a) < .075 || bent < .015 ? Math.atan2(b - a, F.heel + F.ball) : 0;
   }
   private restY(x: number, slope: number) {
     const f = this.facing;
@@ -90,7 +92,8 @@ export class Feet {
 
   // ---------- both feet, every tick ----------
   /** Advance the gait, or take a balancing step when standing. */
-  step(c: Frame, hip: Vec, reach: Targets) {
+  step(c: Frame, hip: Vec, reach: Targets, sliding = false) {
+    if (sliding) { this.ride(c, hip); return; }
     this.advanceGait(c);
     this.list.forEach((q, i) => {
       const held = reach[i ? 'foot1' : 'foot0'];
@@ -100,6 +103,29 @@ export class Feet {
       if (q.mode === 'swing') this.swing(q, i, c, hip);
     });
     this.keepBalance(c);
+  }
+
+  /** Sliding: both soles stay on the slope, one foot ahead, and travel with the body. */
+  private ride(c: Frame, hip: Vec) {
+    const f = c.facing, k = 1 - Math.exp(-c.dt * 9), front = this.foremost;
+    this.moving = false;
+    this.list.forEach((q, i) => {
+      if (q.mode !== 'slide') { q.x = q.ankle.x; q.mode = 'slide'; }
+      const high = Math.max(0, q.ankle.y - this.roll(q.x, q.pitch, q.slope).y); // a foot caught in mid-step comes down
+      q.x = lerp(q.x + c.vx * c.dt, hip.x + f * (i === front ? .34 : .02), 1 - Math.exp(-c.dt * ((hip.x - q.x) * f > .25 ? 16 : 9)));
+      const slope = this.slopeAt(q.x);
+      q.slope = lerp(q.slope, slope, 1 - Math.exp(-c.dt * 25));
+      q.pitch = lerp(q.pitch, (i === front ? 9 : 2) * RAD, k);
+      q.ankle = this.roll(q.x, q.pitch, q.slope);
+      q.ankle.y += Math.max(0, high - 2.5 * c.dt);
+      q.ankle = this.clear(q.ankle, q.pitch + q.slope);
+    });
+  }
+  /** Grip again: the feet stay where they are and the gait carries on from there. */
+  stopSliding() { this.list.forEach((q, i) => { if (q.mode === 'slide') this.plant(i, q.x, q.pitch); }); }
+  /** Highest hips from which both sliding feet are in reach. */
+  slideCeiling(px: number) {
+    return Math.min(...this.list.map(q => q.ankle.y + Math.sqrt(Math.max(.05, (LEG * .97) ** 2 - (px - q.ankle.x) ** 2))));
   }
 
   private advanceGait(c: Frame) {
@@ -230,7 +256,7 @@ export class Feet {
   /** Which leg goes first when there is no foot to push with. */
   get foremost() { return (this.list[0].ankle.x - this.list[1].ankle.x) * this.facing >= 0 ? 0 : 1; }
   /** Feet on the ground stay there and push until the leg is straight. */
-  leaveGround() { this.list.forEach(q => { q.push = q.mode === 'plant'; q.mode = 'air'; }); }
+  leaveGround() { this.list.forEach(q => { q.push = q.mode === 'plant' || q.mode === 'slide'; q.mode = 'air'; }); }
   /** Move through the poses of the flight. Returns true when a foot meets the ground on the way down. */
   fly(c: Frame, pelvis: Vec, vy: number, flight: Flight) {
     const f = c.facing;
