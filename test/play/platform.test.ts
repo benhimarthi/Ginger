@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Pose } from '../../src/domain/pose';
-import { SLABS, type Slab } from '../../src/domain/terrain';
+import { course, SLABS, type Slab } from '../../src/domain/terrain';
 import { Puppet } from '../../src/physics/puppet';
 
 const DT = 1 / 120, TOP = 2.35, THICK = .2, LONG = 8;
@@ -53,13 +53,30 @@ describe('a platform with nothing underneath', () => {
     const p = up({}, .9, { seconds: 4.6 }).p, b = p.brain; expect(b.raised).toBeCloseTo(TOP); b.input.move = 0; p.punch(3, { x: 230, y: 0 }, p.centre(3)); let low = 9, down = false; for (let t = 0; t < 7; t += DT) { p.step(DT); low = Math.min(low, p.pose().pelvis.y); down ||= p.state === 'down'; } expect(down).toBe(true); expect(low).toBeGreaterThan(TOP); expect(p.state).toBe('up'); expect(p.pose().pelvis.y).toBeGreaterThan(TOP + .8);
     let n = 0; const q = world(), c = q.brain; c.input.move = 1; const r = play(q, 1, 9, () => { if (c.x > -.9 && !n) { n = 1; c.input.jump = true; } if (c.climbing && ++n === 90) { q.punch(3, { x: -260, y: 0 }, q.centre(3)); c.input.move = 0; } }); expect(r.states).toContain('down'); expect(q.state).toBe('up'); expect(r.y).toBeLessThan(1.1);
   });
-  for (const seed of [3, 17, 42]) it(`mashed around it, it never breaks or gets stuck in it, seed ${seed}`, { timeout: 30000 }, () => {
-    let s = seed, was = 0; const R = () => (s = s * 16807 % 2147483647) / 2147483647, [{ from, to, y }] = SLABS, p = new Puppet(() => 6.5, from - 3, [], SLABS), b = p.brain; b.agility = 1.6; b.control = R(); let got = 0;
+  for (const [seed, control] of [[5, 0], [17, .5], [42, 1]]) it(`mashed around it, it never breaks or gets stuck in it, mastery ${control}`, { timeout: 30000 }, () => {
+    let s = seed, was = 0; const R = () => (s = s * 16807 % 2147483647) / 2147483647, [{ from, to, y }] = SLABS, p = new Puppet(() => 6.5, from - 3, [], SLABS), b = p.brain; b.agility = 1.6; b.control = control; let got = 0;
     for (let k = 0; k < 60 / DT; k++) {
       if (k % 60 === 0) { b.input.move = b.x < from - 4 ? 1 : b.x > to + 4 ? -1 : R() < .75 ? (R() < .5 ? 1 : -1) : 0; b.input.run = +(R() < .5); b.input.sprint = +(R() < .2); b.input.crouch = R() < .1; }
       if (R() < (Math.min(Math.abs(b.x - from), Math.abs(b.x - to)) < 1.5 ? .08 : .02)) b.input.jump = true; b.input.charge = R() < .5; if (R() < .004) b.input.flip = true; if (R() < .004) b.input.forth = true; if (R() < .003) b.input.back = true; if (R() < .0006) p.punch(3, { x: (R() - .5) * 500, y: 0 }, p.centre(3));
       p.step(DT); const q = p.pose(), v = q.pelvis; expect(Number.isFinite(v.x + v.y + q.head.y)).toBe(true); if (b.raised) got++; const deep = Math.min(v.x - from, to - v.x, y - v.y, v.y - y + .2); was = deep > .04 ? was + 1 : 0; expect(was).toBeLessThan(40); expect(v.y).toBeGreaterThan(6.4);
     }
     expect(got).toBeGreaterThan(100);
+  });
+  for (const [run, control, lead] of [[0, .5, .4], [1, 0, .6], [1, .5, 1], [1, 1, 1.6]] as const) it(`all the platforms in one go, ${run ? 'running' : 'walking'}, mastery ${control}, jumping ${lead} m before the edges`, { timeout: 30000 }, () => {
+    const p = new Puppet(course, SLABS[0].from - 3, [], SLABS), b = p.brain; b.agility = 1.6; b.control = control; b.place(b.x, 1, .95); b.input.move = 1; const on: number[] = [], states = new Set<string>(); let wait = 0, cut = 0;
+    for (let t = 0; t < 40 && b.x < 136; t += DT) {
+      const y = 6.5 + b.raised, i = SLABS.findIndex(s => b.raised && Math.abs(s.y - y) < .01), end = i < 0 ? Infinity : SLABS[i].to, next = SLABS.find(s => s.from > b.x && s.from < end && s.y > y + 1.6 && s.y < y + 2.5); wait -= DT;
+      b.input.run = run || !next && end - b.x < 4 ? 1 : 0; if (b.grounded && !b.climbing && wait < 0 && (next ? next.from - b.x < (run ? 1.8 : .9) : end - b.x < lead)) { b.input.jump = true; wait = .5; }
+      p.step(DT); states.add(p.state); const q = p.pose(); if (i >= 0 && b.grounded && !b.climbing && on[on.length - 1] !== i) on.push(i);
+      for (const s of SLABS) for (const v of [q.head, q.pelvis, ...q.spine]) cut = Math.max(cut, Math.min(v.x - s.from, s.to - v.x, s.y - v.y, v.y - s.y + s.thick));
+    }
+    expect(on).toEqual([0, 1, 2, 3, 4, 5, 6]); expect(b.x).toBeGreaterThan(136); expect([...states]).toEqual(['up']); expect(cut).toBeLessThan(.02);
+  });
+  it('a leap between platforms that falls short hangs free from the edge', () => {
+    let hung = 0; for (const high of [.5, .8]) for (const lead of [.5, 1, 1.4]) {
+      const s: Slab[] = [{ from: -12, to: -3.2, y: 4, thick: THICK }, { from: 0, to: 9, y: 4, thick: THICK }], p = new Puppet(x => (x < -12 ? 4 : 0), -14, [], s), b = p.brain; b.agility = 1.6; b.control = .5; b.jumpHeight = high; Object.assign(b.input, { move: 1, run: 1 }); let asked = false, front = 0, climbed = false;
+      for (let t = 0; t < 9 && b.x < 4; t += DT) { if (!asked && b.x > -3.2 - lead) asked = b.input.jump = true; p.step(DT); const q = p.pose(); if (b.climbing) { climbed = true; front = Math.max(front, Math.min(...q.ankles.map(a => a.x))); } }
+      if (climbed) { hung++; expect(front).toBeGreaterThan(.3); expect(p.pose().pelvis.y).toBeGreaterThan(4.7); } expect(p.state).toBe('up');
+    } expect(hung).toBeGreaterThan(1);
   });
 });

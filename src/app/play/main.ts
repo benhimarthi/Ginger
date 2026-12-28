@@ -51,8 +51,8 @@ addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.
 
 
 // ---------- places ----------
-/** From the start to the first rooftop, the platform or the ropes, and back. */
-const PLACES = { place: { name: 'Go to the rooftops', x: ROOFS[0].from - 2, way: -1 }, slab: { name: 'Go to the platform', x: SLABS[0].from - 3, way: 1 }, ropes: { name: 'Go to the ropes', x: ROPES[0].x - 4, way: 1 } } as const;
+/** From the start to the first rooftop, the platforms or the ropes, and back. */
+const PLACES = { place: { name: 'Go to the rooftops', x: ROOFS[0].from - 2, way: -1 }, slab: { name: 'Go to the platforms', x: SLABS[0].from - 3, way: 1 }, ropes: { name: 'Go to the ropes', x: ROPES[0].x - 4, way: 1 } } as const;
 type Place = keyof typeof PLACES;
 let at: Place | null = null;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
@@ -89,7 +89,7 @@ shapes.engine.runRenderLoop(() => {
   for (bank += real; bank >= STEP; bank -= STEP) puppet.step(STEP);
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
-  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : 0, up ? brain.hanging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, up && brain.hanging ? .7 : 0);
+  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : 0, up ? brain.hanging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hanging ? .7 : brain.raised ? .45 : 0);
   power.draw(up ? brain.charge : 0, puppet.pose().head);
   health.draw(puppet.health / 100, puppet.pose().head, puppet.health < 100);
   blasts.draw(puppet.grenadeList(), puppet.blasts);

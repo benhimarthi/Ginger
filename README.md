@@ -67,7 +67,7 @@ Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.
 - at a platform with nothing underneath (`SLABS` in `terrain.ts`): the legs swing through below it and up in front, straight out, then back and over the edge (`freehang`);
 - below 40% mastery it comes off the edge crawling, if the top is level for 2.6 m and the stick is still held.
 
-Platforms count as ground (`Decks` in `terrain.ts`) only for a body that is above them; from below they are a ceiling.
+Beyond the pit there is a course of seven of them: two climbs, a leap, a third climb, and leaps back down. Platforms count as ground (`Decks` in `terrain.ts`) only for a body that is above them; from below they are a ceiling.
 
 A rope is climbed with the legs below 40% mastery (knees up, push, reach) and with the arms alone above.
 

@@ -464,14 +464,14 @@ export class Body {
     if (this.height.x > l.top - .12 || Math.hypot(l.far + f * .07 - s.x, l.top - s.y) > HOLDS) return false;
     const o: Obstacle = { d: room, edge: l.far, floor: this.ground(this.x), top: l.top, width: Infinity, beyond: l.top };
     const from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: p.ankles, soles: p.soles, lean: this.lean.x }, v = { x: this.vx, y: this.height.v }, lead = this.footwork.foremost;
-    this.start(this.skilled ? swingUp(o, f, lead, from, v, this.heavy) : haulUp(o, f, lead, from, v, this.heavy, this.level(o, f, CRAWL_ROOM)));
+    this.start(this.decks.hollow(l.far, l.top) ? freehang(o, f, lead, from, Math.abs(this.vx), this.toil, v) : this.skilled ? swingUp(o, f, lead, from, v, this.heavy) : haulUp(o, f, lead, from, v, this.heavy, this.level(o, f, CRAWL_ROOM)));
     this.hand.forEach(h => { if ((h.x.x - l.far) * f > -.06) { h.x.reset(l.far + f * Math.max(.02, (h.x.x - l.far) * f)); h.y.reset(Math.max(h.y.x, l.top + .035)); } }); // closed on the edge: they stay
     this.ledge = null; this.grounded = true; this.jumpT = this.rising = -1; this.vx = 0;
     return true;
   }
   /** Flying at the edge of a platform: hold on to it if the hands get there, or slide down along it until they do. */
   private meetSlab() {
-    const way = Math.sign(this.vx) || this.facing, o = this.decks.ahead(this.x, way, .5), h = this.height; if (!o || h.x > o.top + .35 || h.x + OVERHEAD < o.top - .2) return false;
+    const way = Math.sign(this.vx) || this.facing, h = this.height, o = this.decks.ahead(this.x, way, .5, h.x - .35, h.x + OVERHEAD + .2); if (!o) return false;
     const s = shoulderOf(this.pose.spine), p = this.pose;
     if (way === this.facing && this.stun < .3 && h.v < 2 && h.x < o.top - .35 && Math.hypot(o.edge + way * .07 - s.x, o.top - s.y) < HOLDS + .06) {
       const from = { pelvis: { x: this.x + this.offX.x, y: h.x }, ankles: p.ankles, soles: p.soles, lean: this.lean.x };
@@ -591,8 +591,8 @@ export class Body {
     const { input, facing: way } = this, speed = Math.abs(this.vx), running = speed > (this.walkSpeed + this.runSpeed) / 2;
     if (!this.grounded || this.sliding || this.jumpT >= 0 || input.crouch || input.move * way <= 0 || this.stun > .2 || Object.keys(this.reach).length) { this.climbAsk = false; return; }
     if (!input.jump && !this.climbAsk) return;
-    const slab = this.decks.ahead(this.x, way, running ? 2.2 : 1.3);
-    if (slab && slab.top - slab.floor <= (running ? RUN_REACH : JUMP_REACH)) { // up to its edge, and up from there
+    const under = this.ground(this.x), slab = this.decks.ahead(this.x, way, running ? 2.2 : 1.3, under + 1.6, under + (running ? RUN_REACH : JUMP_REACH));
+    if (slab && edgeAhead(this.ground, this.x, way, slab.d) >= slab.d - ROOM) { // up to its edge, and up from there
       input.jump = false; this.climbAsk = true;
       if (slab.d - ROOM < (running ? speed * .2 : .1)) this.start(freehang(slab, way, this.footwork.foremost, { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x }, speed, this.toil, null));
       return;

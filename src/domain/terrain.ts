@@ -12,8 +12,9 @@ export const PIT = { from: 70, to: 77, y: 4.6 };
 export const ROPES: RopeSpec[] = [{ x: 60, y: 12.5, length: 4.7 }, { x: 73.5, y: 12.5, length: 4.7 }];
 /** A platform with nothing underneath: top at y, `thick` metres thick. */
 export interface Slab { from: number; to: number; y: number; thick: number }
-/** Before the ropes: one to swing up onto from below. */
-export const SLABS: Slab[] = [{ from: 43.5, to: 50.5, y: 8.85, thick: .2 }];
+const slab = (from: number, to: number, y: number): Slab => ({ from, to, y, thick: .2 });
+/** Beyond the pit: up onto the first from the ground, onto the second from the first, a leap a little upwards, up once more, and down again in leaps. */
+export const SLABS: Slab[] = [slab(86, 92, 8.85), slab(90, 97, 11.2), slab(99.6, 106, 11.4), slab(104, 111, 13.75), slab(113.4, 120, 12.9), slab(122.4, 128, 10.6), slab(130.4, 135, 8.4)];
 /** What a point at x, y would come down on: a platform it is above or in the upper half of, otherwise the ground. */
 export const surface = (ground: Ground, slabs: readonly Slab[], x: number, y: number) => slabs.reduce((g, s) => (x >= s.from && x <= s.to && y > s.y - s.thick / 2 ? Math.max(g, s.y) : g), ground(x));
 /** The ground as one body meets it: a platform counts from the moment the hips are well above it until they have sunk below. */
@@ -24,17 +25,20 @@ export class Decks {
   /** `lying`: just above it is enough. */
   settle(hips: number, lying = false) { for (const s of this.slabs) if (hips > s.y + (this.on.has(s) || lying ? -.1 : .35)) this.on.add(s); else this.on.delete(s); }
   clear() { this.on.clear(); }
+  /** Is the edge here that of a platform, with nothing below it? */
+  hollow(x: number, top: number) { return this.slabs.some(s => x > s.from - .1 && x < s.to + .1 && Math.abs(s.y - top) < .01); }
   /** How far the platform it stands on is above the ground. */
   raised(x: number) { return this.ground(x) - this.base(x); }
   /** The lowest underside over x. */
   ceiling(x: number, margin = 0) { return this.slabs.reduce((c, s) => (!this.on.has(s) && x > s.from - margin && x < s.to + margin ? Math.min(c, s.y - s.thick) : c), Infinity); }
-  /** The next platform edge going this way, as something to climb. */
-  ahead(x: number, way: number, reach: number): Obstacle | null {
+  /** The next platform edge going this way with its top between these heights, as something to climb. */
+  ahead(x: number, way: number, reach: number, least: number, most: number): Obstacle | null {
+    let best: Obstacle | null = null;
     for (const s of this.slabs) {
-      const edge = way > 0 ? s.from : s.to, d = (edge - x) * way; if (this.on.has(s) || d < 0 || d > reach) continue;
-      return { d, edge, floor: this.base(x), top: s.y, width: s.to - s.from, beyond: this.base(edge + way * (s.to - s.from + .1)) };
+      const edge = way > 0 ? s.from : s.to, d = (edge - x) * way; if (this.on.has(s) || d < 0 || d > (best?.d ?? reach) || s.y < least || s.y > most) continue;
+      best = { d, edge, floor: this.ground(x), top: s.y, width: s.to - s.from, beyond: this.ground(edge + way * (s.to - s.from + .1)) };
     }
-    return null;
+    return best;
   }
 }
 /** Metres either side of a corner over which it is rounded. */
