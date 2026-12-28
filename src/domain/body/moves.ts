@@ -20,7 +20,7 @@ export function curve(keys: Key[], t: number) {
 }
 
 export interface Start { pelvis: Vec; ankles: Vec[]; soles: number[]; lean: number }
-interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: { x: Key[]; y: Key[]; sole: Key[] }[]; /** How far in the hands hold on, and from when to when. */ hands: number[]; grip: [number, number]; /** Until here it can still go back. */ back: number; /** The hands have to be there in no time. */ quick?: boolean; /** From letting go until here the arms swing against the legs. */ swing?: number; /** Afterwards the arms trail behind. */ trail?: boolean }
+interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: { x: Key[]; y: Key[]; sole: Key[] }[]; /** How far in the hands hold on, and from when to when. */ hands: number[]; grip: [number, number]; /** Until here it can still go back. */ back: number; /** The hands have to be there in no time. */ quick?: boolean; /** From letting go until here the arms swing against the legs. */ swing?: number; /** One hand against the wall before it goes to the edge as well. */ push?: { hand: number; y: number; from: number; until: number; fold: number }; /** Afterwards the arms trail behind. */ trail?: boolean }
 
 export class Move {
   t = 0;
@@ -36,7 +36,13 @@ export class Move {
   get soles() { return this.path.feet.map(f => curve(f.sole, this.t)); }
   /** Where a hand holds on, while it does. */
   hand(i: number): Vec | null {
-    const { grip, hands, swing = 0, trail } = this.path, t = this.t, on = (x: number): Vec => ({ x: this.o.edge + this.way * x, y: this.o.top + .035 });
+    const { grip, hands, push, swing = 0, trail } = this.path, t = this.t, on = (x: number): Vec => ({ x: this.o.edge + this.way * x, y: this.o.top + .035 });
+    if (push && t < push.until) { // close to the wall an arm goes up bent, in front of the chest, or it would sweep through the wall
+      const p = this.pelvis, bent = { x: p.x + this.way * .3, y: p.y + .55 };
+      if (t < push.from) return i === push.hand ? null : bent;
+      if (i === push.hand) { if (p.y < push.y + .16) return { x: this.o.edge - this.way * .035, y: push.y }; if (t < push.until - push.fold) return bent; }
+      else if (t < grip[0]) return bent;
+    }
     if (t >= grip[0] && t < grip[1]) return on(hands[i]);
     const p = this.pelvis;
     if (t >= grip[1] && t < swing) { const d = clamp((this.ankles[1 - i].x - p.x) * this.way, -.5, .5); return { x: p.x + this.way * (.12 + d * 1.05), y: p.y + (d > 0 ? .16 + d * .7 : .16 - d * .2) }; }
@@ -62,36 +68,35 @@ export function climb(o: Obstacle, way: Facing, lead: number, from: Start, heavy
 }
 
 /**
- * Up something taller than can be climbed from the ground: jump up to the edge, or run at it and take two steps up the wall,
- * hang on by the hands, pull up with the feet on the wall, then over the edge as in a climb. `speed` 0 = from standing.
+ * Up something taller than can be climbed from the ground, after a drawn sheet of four poses: a foot high on the wall and a hand
+ * against it; stretched out, that hand pushing down and the other reaching up; hanging tucked with the knees at the chest and
+ * the feet on the wall; propped on straight arms over the edge, legs hanging. Then one foot after the other on top.
+ * `speed` 0 = from standing.
  */
 export function scale(o: Obstacle, way: Facing, lead: number, from: Start, speed: number, heavy: number): Move {
   const { top, floor } = o, u = (x: number) => (x - o.edge) * way, sole = SIZE.foot.height, u0 = u(from.pelvis.x), run = speed > 0;
-  // Hanging by nearly straight arms, or already higher than that when standing.
-  const hang = Math.max(top - .97, floor + .9), rise = hang - floor, low = (y: number) => Math.max(y, floor + sole);
+  const tuck = Math.max(top - .81, floor + .74), high = Math.max(top - .97, floor + 1.12); // hips when hanging, and when the hand gets to the edge
   // All moments in seconds first.
-  const off = run ? Math.max(.16, (-.56 - u0) / speed) : .24 * heavy;                       // at the wall, or crouched to jump
-  const grab = off + (run ? .16 + .2 * Math.max(0, rise - 1.1) : .16 + .22 * (rise - .7));  // hands on the edge
-  const pull = grab + .14 * heavy, up = pull + .62 * heavy, end = up + .85 * heavy, T = (s: number) => s / end, D = (q: number) => T(up + (end - up) * q);
-  const first = Math.min(floor + .62, hang - .42), feet = [0, 1].map((i): Path['feet'][number] => {
-    const leads = i === lead, x0 = u(from.ankles[i].x), y0 = from.ankles[i].y, s0 = from.soles[i], wall = -.1;
-    // The way up to the edge: first foot low on the wall, second one above it; or both off the ground together.
-    const approach: { x: Key[]; y: Key[]; sole: Key[] } = run
-      ? leads
-        ? { x: [[0, x0], [T(off), wall], [T(off + (grab - off) * .7), wall - .02]], y: [[0, y0], [T(off), low(first)], [T(off + (grab - off) * .7), low(first + .02)]], sole: [[0, s0], [T(off), 1.1], [T(off + (grab - off) * .7), .7]] }
-        : { x: [[0, x0], [T(off * .55), Math.max(x0, u0 - .35)], [T(off), -.6], [T(off + (grab - off) * .7), wall - .05]], y: [[0, y0], [T(off * .55), y0 + .04], [T(off), low(floor + .28)], [T(off + (grab - off) * .7), low(hang - .5)]], sole: [[0, s0], [T(off * .55), -.7], [T(off), -.8], [T(off + (grab - off) * .7), .6]] }
-      : { x: [[0, x0], [T(off), x0], [T(off + .1), x0 + .02]], y: [[0, y0], [T(off), y0], [T(off + .1), y0 + .1]], sole: [[0, s0], [T(off), s0], [T(off + .1), -.75]] };
-    const mid = (pull + up) / 2;
-    const over: { x: Key[]; y: Key[]; sole: Key[] } = leads
-      ? { x: [[T(pull), wall], [T(mid), wall - .02], [T(up), -.34], [D(.16), -.2], [D(.36), .17], [1, .17]], y: [[T(pull), low(hang - .55)], [T(mid), low(top - .92)], [T(up), low(top - .3)], [D(.16), top + .17], [D(.36), top + sole], [1, top + sole]], sole: [[T(pull), 1], [T(mid), 1], [T(up), -.3], [D(.16), -.3], [D(.36), 0], [1, 0]] }
-      : { x: [[T(pull), wall], [T(mid), wall - .02], [T(up), -.2], [D(.44), -.3], [D(.66), -.14], [D(.92), .32], [1, .32]], y: [[T(pull), low(hang - .76)], [T(mid), low(top - 1.2)], [T(up), low(top - .62)], [D(.44), top - .16], [D(.66), top + .24], [D(.92), top + sole], [1, top + sole]], sole: [[T(pull), .8], [T(mid), 1], [T(up), .3], [D(.44), -1.1], [D(.66), -.7], [D(.92), 0], [1, 0]] };
-    return { x: [...approach.x, ...over.x], y: [...approach.y, ...over.y], sole: [...approach.sole, ...over.sole] };
+  const off = run ? Math.max(.18, (-.56 - u0) / speed) : .3 * heavy, grab = off + .22 + .17 * (high - floor - 1.1);
+  const hang = grab + .2, pull = hang + .1 * heavy, up = pull + .5 * heavy, prop = up + .14, end = prop + .78 * heavy;
+  const T = (s: number) => s / end, D = (q: number) => T(prop + (end - prop) * q), mid = pull + (up - pull) * .5;
+  const step = floor + (run ? .64 : .54), wall = -.1, rest = Math.max(tuck + .06, floor + .5);
+  const feet = [0, 1].map((i): Path['feet'][number] => {
+    const leads = i === lead, x0 = u(from.ankles[i].x), y0 = from.ankles[i].y, s0 = from.soles[i], on = rest - (leads ? 0 : .13);
+    const keys: [number, number, number, number][] = leads
+      ? [[0, x0, y0, s0], [T(off * .5), Math.min(-.3, Math.max(x0, u0 - .1)), Math.max(y0, floor + .3), -.3], [T(off), wall, step, 1], [T(off + (grab - off) * .45), wall, step, .7], [T(grab), wall - .1, Math.max(step, high - .84), -.3]]
+      : [[0, x0, y0, s0], ...(run ? [[T(off * .55), Math.max(x0, u0 - .35), y0 + .03, -.5], [T(off), -.82, floor + .17, -.9]] : [[T(off), x0, y0 + .04, -.5]]) as [number, number, number, number][], [T(grab), -.42, high - .84, -1]];
+    keys.push([T(hang), wall, on, .9], [T(mid), wall, on, .8], [T(up), leads ? -.2 : -.25, top - .62, -.6], [T(prop), leads ? -.21 : -.25, top - .56, -.9]);
+    if (leads) keys.push([D(.22), -.34, top - .12, -.9], [D(.36), -.12, top + .2, -.4], [D(.5), .17, top + sole, 0], [1, .17, top + sole, 0]);
+    else keys.push([D(.42), -.32, top - .3, -1.1], [D(.66), -.16, top + .22, -.7], [D(.92), .32, top + sole, 0], [1, .32, top + sole, 0]);
+    return { x: keys.map(k => [k[0], k[1]]), y: keys.map(k => [k[0], k[2]]), sole: keys.map(k => [k[0], k[3]]) };
   });
   return new Move(o, way, {
-    seconds: end, feet, hands: [.06, .13], grip: [T(run ? off * .5 : off), D(.5)], back: run ? 0 : T(pull), quick: true,
-    x: [[0, u0], [T(off), run ? -.56 : -.46], [T(grab), -.44], [T(pull), -.45], [T((pull + up) / 2), -.44], [T(up), -.38], [D(.18), -.28], [D(.48), .02], [D(.78), .2], [1, .27]],
-    y: [[0, from.pelvis.y], [T(off), run ? Math.min(floor + 1.08, hang) : floor + .74], [T(grab), hang + .02], [T(pull), hang], [T((pull + up) / 2), Math.max(top - .5, hang + .05)], [T(up), top + .08], [D(.18), top + .24], [D(.48), top + .46], [D(.78), top + .8], [1, top + .92]],
-    lean: [[0, from.lean], [T(off), run ? .1 : .4], [T(grab), .22], [T(pull), .3], [T((pull + up) / 2), .35], [T(up), .5], [D(.48), .5], [D(.78), .25], [1, .08]],
+    seconds: end, feet, hands: [.04, .1], grip: [T(off + .03), D(.5)], back: run ? 0 : T(pull), quick: true,
+    push: { hand: lead, y: floor + 1.12 + .35 * (high - floor - 1.12), from: T(off * .5), until: T(grab + .06), fold: T(.05) },
+    x: [[0, u0], [T(off), run ? -.56 : -.48], [T(grab), -.4], [T(hang), -.4], [T(pull), -.4], [T(mid), -.39], [T(up), -.2], [T(prop), -.18], [D(.25), -.15], [D(.5), .04], [D(.78), .2], [1, .27]],
+    y: [[0, from.pelvis.y], [T(off), floor + (run ? 1 : .86)], [T(grab), high], [T(hang), tuck], [T(pull), tuck], [T(mid), Math.max(top - .42, tuck + .1)], [T(up), top + .25], [T(prop), top + .29], [D(.25), top + .36], [D(.5), top + .48], [D(.78), top + .8], [1, top + .92]],
+    lean: [[0, from.lean], [T(off), .08], [T(grab), .02], [T(hang), -.17], [T(pull), -.14], [T(mid), .3], [T(up), .68], [T(prop), .76], [D(.5), .5], [D(.78), .25], [1, .08]],
   }, lead, 0);
 }
 

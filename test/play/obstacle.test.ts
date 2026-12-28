@@ -81,6 +81,22 @@ describe('jump at an obstacle', () => {
         const r = up(input, away, height, way); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(.3); expect(r.b.pose.pelvis.y).toBeGreaterThan(height + .8);
         expect(r.held).toBeGreaterThan(.4); expect(r.foot).toBeGreaterThan(.2); expect(r.into).toBeLessThan(.09); expect(r.gap).toBeLessThan(.12);
       });
+    for (const way of [1, -1]) for (const [name, input, away, height] of [['walk', {}, .9, 1.9], ['run', { run: 1 }, 2, 1.9], ['run', { run: 1 }, 2, 2.8], ['sprint', { sprint: 1 }, 3.5, 2.8]] as const) it(`${name}: the four drawn poses in order at ${height} m (${way})`, () => {
+      const seen = [0, 0, 0, 0]; let t = 0, through = 0; at(input, away, { height, way, width: 30, seconds: 3.6, each: p => {
+        t += DT; if (!p.brain.climbing) return; const q = p.pose(), X = (v: { x: number }) => v.x * way; for (const h of q.hands) if (h.y < height - .06) through = Math.max(through, X(h));
+        const near = (v: { x: number }) => X(v) > -.15 && X(v) < .02, len = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+        const arm = q.hands.map((h, i) => len(h, q.shoulders[i]) / .61), leg = q.ankles.map((a, i) => len(a, q.hips[i]) / .88), against = q.hands.findIndex(h => near(h) && h.y < height - .4), mark = (i: number, ok: boolean) => { if (ok && !seen[i]) seen[i] = t; };
+        // 1: a foot high on the wall with that knee up, the other leg long, a hand against the wall.
+        mark(0, against >= 0 && [0, 1].some(i => near(q.ankles[i]) && q.ankles[i].y > .4 && q.knees[i].y > q.pelvis.y - .15 && leg[1 - i] > .8));
+        // 2: one hand still pushing, the other above the head.
+        mark(1, seen[0] > 0 && against >= 0 && q.hands[1 - against].y > q.head.y + .1);
+        // 3: hanging from both hands, arms long, knees up at the chest, feet on the wall.
+        mark(2, seen[1] > 0 && q.hands.every(h => Math.abs(h.y - height) < .06 && X(h) > -.03) && arm.every(a => a > .9) && q.knees.every(k => k.y > q.pelvis.y + .1) && q.ankles.every(near));
+        // 4: propped on long arms above the edge, leaning over it, both legs hanging.
+        mark(3, seen[2] > 0 && arm.every(a => a > .85) && q.shoulders[0].y > height + .4 && X(q.head) > X(q.pelvis) + .25 && q.ankles.every(a => a.y < height - .4) && leg.every(l => l > .9));
+      } });
+      expect(through).toBeLessThan(.09); expect(seen.every(s => s > 0), String(seen)).toBe(true); expect([...seen].sort((a, b) => a - b)).toEqual(seen);
+    });
     it('at a walk 2.8 m is out of reach', () => { const r = up({}, .9, 2.8); expect(r.did).not.toContain('hands'); expect(r.x).toBeLessThan(0); });
     it('pressed late or at rest in front of it works as well', () => { for (const away of [.6, 1, 3]) expect(up({ run: 1 }, away, 1.9).b.x).toBeGreaterThan(.3); });
     it('pulling back while hanging lets go and stands below', () => { let n = 0; const r = at({}, .9, { height: 1.9, width: 30, seconds: 4, each: p => { if (p.brain.climbing && ++n > 40) p.brain.input.move = -1; } }); expect(r.states).toEqual(['up']); expect(r.x).toBeLessThan(-1); });
