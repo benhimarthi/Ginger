@@ -11,7 +11,7 @@ import type { Ground } from '../terrain';
 import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 
 /** Forwards: sinking with the weight back, then leaning into the slide with one foot ahead of the other, then braking: the hips stop, the chest and arms carry on. */
-const GATHER: Shape = { tilt: 4, rel: [7, 9, 8], head: -16, thigh: [66, 10], knee: [76, 50], foot: [0, 0], arm: [-30, -44], elbow: [40, 40] };
+const GATHER: Shape = { tilt: 14, rel: [9, 12, 10], head: -30, thigh: [88, 34], knee: [98, 84], foot: [0, 0], arm: [-52, -64], elbow: [34, 34] };
 const SLIDE: Shape = { tilt: 22, rel: [8, 8, 6], head: -28, thigh: [82, 0], knee: [64, 34], foot: [0, 0], arm: [-38, 48], elbow: [34, 74] };
 const BRAKE: Shape = { tilt: -4, rel: [9, 13, 12], head: -14, thigh: [52, 6], knee: [40, 64], foot: [0, 0], arm: [46, 62], elbow: [30, 40] };
 /** Backwards: chest over the hips, front leg left behind, guard up. */
@@ -36,6 +36,8 @@ export class Dash {
   speed: number;
   /** The second, longer push: so fast that it leaves shadows. */
   twice = false;
+  /** Still gathering when it was pushed on. */
+  private waiting = false;
   constructor(pose: Pose, /** 1 = forwards, -1 = backwards. */ readonly way: 1 | -1, readonly lead: number, burst: Burst, speed: number, private leave: number, private ground: Ground) {
     this.from = shapeOf(pose, lead); this.x0 = this.x = pose.com.x; this.high = pose.pelvis.y - ground(pose.pelvis.x);
     this.speed = speed; this.push(burst);
@@ -58,14 +60,17 @@ export class Dash {
     return top * (first + then) + leave * time * (u ** 3 - u ** 4 / 2);
   }
   /** Pushed on from here. */
-  further(burst: Burst) { this.push(burst); this.twice = true; }
+  further(burst: Burst) {
+    const wait = this.burst.gather - this.s, gather = Math.max(burst.gather, wait); // pressed twice at once: it still gathers first
+    this.push({ ...burst, gather, time: burst.time + gather - burst.gather }); this.twice = true; this.waiting = wait > 0;
+  }
 
   step(dt: number, f: Facing): Pose {
     const { burst: b, ground, lead } = this; this.s = Math.min(b.time, this.s + dt);
     const slides = this.way > 0, turn = dt / CHANGE, last = b.time - this.s <= CHANGE + dt, x = this.x0 + f * this.way * this.gone(this.s);
     const to = (v: number, on: boolean, pace = 1) => clamp(v + (on ? turn : -turn) * pace, 0, 1);
     this.speed = this.done ? this.leave * this.way : dt ? (x - this.x) * f / dt : this.speed; this.x = x;
-    this.into = to(this.into, true, 1.5); this.lean = to(this.lean, this.twice || this.s > b.gather * .7, 1.3); this.out = to(this.out, last);
+    this.into = to(this.into, true, 1.5); this.lean = to(this.lean, this.twice && !this.waiting || this.s > b.gather * .72, 1.6); this.out = to(this.out, last);
     this.brake = to(this.brake, this.s > b.gather && Math.abs(this.speed) < BRAKING * this.top, .9);
     const k = smooth(this.into), o = this.done ? 1 : smooth(this.out), down = slides ? Math.max(k, o) : o; // how firmly the feet are on the ground
     const own = slides ? blend(blend(GATHER, SLIDE, smooth(this.lean)), BRAKE, smooth(this.brake)) : RETREAT;

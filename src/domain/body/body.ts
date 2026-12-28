@@ -61,8 +61,8 @@ const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
-const FORTH: Burst = { far: 2.4, gather: .075, fade: 10.5, time: .38 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
-const ON: Burst = { far: 3.6, gather: .045, fade: 7.5, time: .46 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .38;
+const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
+const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
 /** How much quicker the handspring out of a dash backwards is than the one after a blast. */
 const HASTE = 1.65;
 /** Flying into something upright faster than this is a crash: no pose can catch it. */
@@ -751,8 +751,8 @@ export class Body {
     if (!tap.twice || !(on instanceof Dash) || on.way !== way) return;
     tap.ask = 0;
     if (way < 0 && this.skilled && this.springRoom(-this.facing)) return; // once this step is done
-    const more = way > 0 ? ON : AWAY, far = this.clear(way * this.facing, more.far);
-    if (far > on.left + .3) on.further({ ...more, far });
+    const more = way > 0 ? ON : AWAY, most = more.far + Math.min(on.left, 1.3), far = this.clear(way * this.facing, most), longer = most / more.far; // pressed early, it makes up for the first push
+    if (far > on.left + .3) on.further({ ...more, far, fade: more.fade / longer, time: more.time * longer });
     tap.twice = false; tap.way = 0;
   }
   private dash() {
