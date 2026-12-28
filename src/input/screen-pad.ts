@@ -1,6 +1,6 @@
 import { crouches, NOTHING, pace, type Held, type Source } from './source';
 
-type Button = 'run' | 'crouch' | 'jump';
+type Button = 'run' | 'sprint' | 'crouch' | 'jump';
 
 /** A controller drawn on the page: works with fingers or the mouse, and shows what any other device is doing. */
 export class ScreenPad implements Source {
@@ -31,12 +31,12 @@ export class ScreenPad implements Source {
   read(): Held {
     const on = (k: Button) => !!this.down.get(k), jump = on('jump') || this.tapped, s = this.finger < 0 ? NOTHING : pace(this.x);
     this.tapped = false;
-    return { move: s.move, run: on('run') ? 1 : s.run, crouch: on('crouch') || crouches(this.x, this.y), jump };
+    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: on('crouch') || crouches(this.x, this.y), jump };
   }
   /** Mirror the final input, whichever device it came from. */
   show(h: Held) {
-    const x = this.finger >= 0 ? this.x : Math.sign(h.move) * (Math.abs(h.move) * .65 + h.run * .35), y = this.finger >= 0 ? this.y : h.crouch && !h.move ? .8 : 0;
+    const x = this.finger >= 0 ? this.x : Math.sign(h.move) * (Math.abs(h.move) * .65 + Math.max(h.run, h.sprint) * .35), y = this.finger >= 0 ? this.y : h.crouch && !h.move ? .8 : 0;
     this.knob.style.transform = `translate(${x * 60}%, ${y * 60}%)`;
-    for (const k of Object.keys(this.buttons) as Button[]) this.buttons[k].classList.toggle('on', k === 'run' ? h.run >= .99 && !!h.move : h[k]);
+    for (const k of Object.keys(this.buttons) as Button[]) this.buttons[k].classList.toggle('on', k === 'run' ? h.run >= .99 && !h.sprint && !!h.move : k === 'sprint' ? !!h.sprint : h[k]);
   }
 }

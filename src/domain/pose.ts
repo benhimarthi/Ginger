@@ -17,10 +17,12 @@ export interface Commands {
   move: number;
   /** 0 = walk, 1 = full run, or anything between. */
   run: number;
+  /** 0 = run, 1 = flat out. Goes beyond `run`. */
+  sprint: number;
   crouch: boolean;
   /** True for one tick per press. */
   jump: boolean;
   /** Jump button let go: stop rising early. */
   shortJump: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, crouch: false, jump: false, shortJump: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, shortJump: false };

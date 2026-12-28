@@ -9,9 +9,10 @@ const ARMS = { thigh: SIZE.upper, shin: SIZE.fore, soft: .02, limits: true, hipB
 export class Limbs {
   private joints: number[][] = [];
 
-  leg(i: number, hip: Vec, ankle: Vec, f: Facing, dt: number) { return this.solve(i, hip, ankle, { ...LEGS, facing: f }, dt); }
+  /** `lean` is how far the pelvis or chest tips forward: a leaning body lets the limb go further back. */
+  leg(i: number, hip: Vec, ankle: Vec, f: Facing, lean: number, dt: number) { return this.solve(i, hip, ankle, { ...LEGS, hipBack: LEGS.hipBack + Math.max(0, lean), facing: f }, dt); }
   /** The elbow points backwards, so an arm is a leg that faces the other way. */
-  arm(i: number, shoulder: Vec, hand: Vec, f: Facing, dt: number) { return this.solve(2 + i, shoulder, hand, { ...ARMS, facing: f === 1 ? -1 : 1 }, dt); }
+  arm(i: number, shoulder: Vec, hand: Vec, f: Facing, lean: number, dt: number) { return this.solve(2 + i, shoulder, hand, { ...ARMS, hipForward: ARMS.hipForward + Math.max(0, lean), facing: f === 1 ? -1 : 1 }, dt); }
   reset() { this.joints = []; }
 
   /** Joint speed is capped so crossing a joint limit swings instead of popping. */

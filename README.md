@@ -13,7 +13,8 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Action | Controller | Keyboard |
 | --- | --- | --- |
 | Move | Left stick (light push walks, full push runs) or D-pad | A and D, or arrows |
-| Run | Right trigger | Shift |
+| Run | Stick all the way, or left trigger | Shift |
+| Sprint | Right trigger | E |
 | Crouch | B / Circle, or stick down | S or down arrow |
 | Jump (hold to go higher) | A / Cross | Space, W or up arrow |
 
@@ -35,5 +36,9 @@ Dependencies point inwards only. `test/architecture/layers.test.ts` fails if a f
 2. The brain plans feet, trunk and limbs, and produces a wanted pose.
 3. The puppet (`physics/puppet.ts`) drives the rigidbodies towards that pose. Hits weaken its muscles.
 4. The views draw where the rigidbodies really are.
+
+## Movement styles
+
+`src/domain/style` holds movement measured from a reference video, as joint angles over one stride. It never plays back by itself: the brain blends its procedural movement towards it before inverse kinematics and physics, so feet still follow the ground. The sprint uses all of it and the run a small share. `Body.style` sets the strength, 0 being purely procedural.
 
 The simulation runs at a fixed 120 steps per second and never touches the screen, so the tests run without a browser.

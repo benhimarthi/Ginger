@@ -22,6 +22,6 @@ export class MoveButtons implements Source {
   read(): Held {
     const { left, right } = this.held, jump = this.jump;
     this.jump = false;
-    return { move: +right - +left, run: +this.toggled.run, crouch: this.toggled.crouch, jump };
+    return { move: +right - +left, run: +this.toggled.run, sprint: 0, crouch: this.toggled.crouch, jump };
   }
 }

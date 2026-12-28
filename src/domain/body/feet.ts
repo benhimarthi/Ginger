@@ -2,6 +2,8 @@
 import { LEG, SIZE } from '../anatomy';
 import { clamp, lerp, RAD, rotate, smooth, type Facing, type Vec } from '../math';
 import type { Targets } from '../pose';
+import { SPRINT } from '../style/sprint';
+import { swingAnkle } from '../style/style';
 import type { Ground } from '../terrain';
 import type { Frame } from './frame';
 import { sideOf } from './trunk';
@@ -78,14 +80,14 @@ export class Feet {
 
   // ---------- both feet, every tick ----------
   /** Advance the gait, or take a balancing step when standing. */
-  step(c: Frame, hipX: number, reach: Targets) {
+  step(c: Frame, hip: Vec, reach: Targets) {
     this.advanceGait(c);
     this.list.forEach((q, i) => {
       const held = reach[i ? 'foot1' : 'foot0'];
       if (held && c.grounded) { this.follow(q, held, c); return; }
       if (q.mode === 'held') this.lift(i, .38 * c.heavy, c.x + sideOf(i) * .1);
-      if (q.mode === 'plant') this.maybeLift(q, i, c, hipX);
-      if (q.mode === 'swing') this.swing(q, i, c);
+      if (q.mode === 'plant') this.maybeLift(q, i, c, hip.x);
+      if (q.mode === 'swing') this.swing(q, i, c, hip);
     });
     this.keepBalance(c);
   }
@@ -116,12 +118,12 @@ export class Feet {
   private maybeLift(q: Foot, i: number, c: Frame, hipX: number) {
     q.since += c.dt;
     if (!this.moving) return;
-    const turn = (this.phase + i * .5) % 1, past = (hipX - q.x) * c.dir, due = turn >= c.duty;
-    if (due && turn < .95 || past > .6 || past > .2 && this.strained[i])
+    const turn = this.turn(i), past = (hipX - q.x) * c.dir, due = turn >= c.duty;
+    if (due && turn < .95 || past > .6 + .15 * c.sprint || past > .2 && this.strained[i])
       this.lift(i, Math.max(.16, (due ? 1 - turn : 1 - c.duty) * c.cycle), q.x);
   }
 
-  private swing(q: Foot, i: number, c: Frame) {
+  private swing(q: Foot, i: number, c: Frame, hip: Vec) {
     const { run: r, facing: f } = c;
     q.t += c.dt / q.dur;
     // Keep aiming at where the body will be, so the foot lands under it.
@@ -139,6 +141,11 @@ export class Feet {
       x: lerp(q.from.x, end.x, smooth(t) * .75 + t * .25),
       y: q.from.y + dy * climb + bump * Math.sin(Math.PI * Math.pow(t, lerp(.9, .62, r))),
     };
+    if (c.style) {
+      // Offset towards the measured swing, fading out at both ends: lift-off and landing belong to the ground.
+      const s = swingAnkle(SPRINT, t), w = c.style * smooth(t / .15) * smooth((1 - t) / .3);
+      q.ankle = { x: lerp(q.ankle.x, hip.x + f * s.x, w), y: lerp(q.ankle.y, hip.y + s.y, w) };
+    }
     q.pitch = lerp(q.fromPitch, strike, smooth(t * 1.15)); q.slope = lerp(q.fromSlope, slope, smooth(t));
     q.ankle = this.clear(q.ankle, q.pitch + q.slope);
   }
@@ -161,6 +168,8 @@ export class Feet {
     const [a, b] = this.list.map(q => this.ground(q.mode === 'swing' ? lerp(q.from.x, q.to, .5) : q.ankle.x));
     return (a + b) / 2;
   }
+  /** How far a leg is through its own stride, 0 = landing. */
+  turn(i: number) { return (this.phase + i * .5) % 1; }
   /** Rise and fall of a running body, 1 = lowest. */
   beat(duty: number, ahead: number) { return Math.cos(4 * Math.PI * (this.phase + ahead - duty / 2)); }
   /** Height of the line through the last, current and next footholds: a staircase becomes a ramp. */
@@ -179,7 +188,7 @@ export class Feet {
     const px = pelvisX + c.vx * ahead;
     let top = 99;
     this.list.forEach((q, i) => {
-      const turn = (this.phase + i * .5) % 1;
+      const turn = this.turn(i);
       if (q.mode === 'plant' ? this.moving && ((c.duty - turn + 1) % 1) * c.cycle < Math.max(ahead, .02) : q.mode !== 'swing' || (1 - q.t) * q.dur > ahead) return;
       const landing = q.mode === 'swing', x = landing ? q.to : q.x, slope = landing ? this.slopeAt(x) : q.slope;
       // The further the hips are past the foot, the more its heel may lift.
@@ -241,7 +250,7 @@ export class Feet {
     });
   }
 
-  turn(f: Facing) {
+  face(f: Facing) {
     this.facing = f;
     this.list.forEach(q => { q.slope *= -1; if (q.mode === 'plant') q.slope = this.slopeAt(q.x); });
   }

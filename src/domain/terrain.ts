@@ -23,7 +23,7 @@ export function wayOut(ground: Ground, p: Vec): Vec {
 }
 
 /** The course runs from -EDGE to EDGE. */
-export const EDGE = 13;
+export const EDGE = 22;
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */
 export function outline(ground: Ground): Vec[] {
   const pts: Vec[] = [];

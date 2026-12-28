@@ -18,13 +18,16 @@ const puppet = new Puppet(course), { brain } = puppet;
 drawTerrain(shapes, course);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
 
-const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), crouch: $('crouch'), jump: $('jump') });
+const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump') });
 const controls = new Controls([gamepad, new Keyboard(), screen]);
 
 // ---------- feel ----------
-const SLIDERS = ['agility', 'runspeed', 'jumpheight', 'weight'];
+const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'weight'];
 function tune() {
   brain.agility = num('agility'); brain.runSpeed = num('runspeed'); brain.heavy = num('weight');
+  brain.sprintSpeed = num('sprintspeed'); brain.style = num('style') / 100;
+  $('o-sprintspeed').textContent = brain.sprintSpeed.toFixed(1) + ' m/s';
+  $('o-style').textContent = num('style') + '%';
   brain.jumpHeight = num('jumpheight') / 100;
   $('o-agility').textContent = brain.agility.toFixed(1) + '×';
   $('o-runspeed').textContent = brain.runSpeed.toFixed(1) + ' m/s';
@@ -40,7 +43,7 @@ function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons.');
-  put('k-jump', on ? n.jump : 'Space'); put('k-crouch', on ? n.crouch : 'S'); put('k-run', on ? n.run : 'Shift');
+  put('k-jump', on ? n.jump : 'Space'); put('k-crouch', on ? n.crouch : 'S'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   put('speed', Math.abs(brain.vx).toFixed(1));
 }
 
@@ -48,7 +51,9 @@ function report() {
 let bank = 0;
 shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
-  if (brain.x * want.move > 0 && Math.abs(brain.x) > EDGE - .6) want.move = 0;
+  // Brake in time for the end of the course.
+  const room = EDGE - .8 - brain.vx ** 2 / (12 * brain.agility);
+  if (brain.x * want.move > 0 && Math.abs(brain.x) > room) want.move = 0;
   want.jump ||= brain.input.jump; // not used yet: a frame can pass without a tick
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) puppet.step(STEP);

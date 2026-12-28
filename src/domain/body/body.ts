@@ -9,8 +9,10 @@
  *   5. limbs       legs, arms and head are solved on top
  */
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
-import { clamp, lerp, Spring, type Facing, type Vec } from '../math';
+import { clamp, lerp, RAD, Spring, type Facing, type Vec } from '../math';
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
+import { SPRINT } from '../style/sprint';
+import { sample, stridePhase } from '../style/style';
 import type { Ground } from '../terrain';
 import { Feet } from './feet';
 import type { Frame } from './frame';
@@ -26,6 +28,9 @@ const FALL = 9;
 /** Share of the full leg length used when a leg carries the walking body: nearly straight, never locked. */
 const STRAIGHT = .993;
 
+/** Share of the sprint's style that shows in a full run. */
+const RUN_STYLE = .3;
+
 /** The pose the trunk is heading for. */
 interface Plan { trunk: Trunk; offset: Vec; baseY: number; footing: number; lean: number; crouch: number }
 
@@ -36,6 +41,9 @@ export class Body {
   heavy = 1;
   walkSpeed = 1.35;
   runSpeed = 3.6;
+  sprintSpeed = 6;
+  /** Strength of the measured style, 0 = purely procedural. */
+  style = 1;
   /** How quickly it starts, stops and turns. 1 = like a real person. */
   agility = 1;
   /** Take-off speed, m/s. */
@@ -98,7 +106,7 @@ export class Body {
     this.followTargets(dt);
     const c = this.travel(dt);
     this.jump(c);
-    this.footwork.step(c, this.x + this.offX.x, this.reach);
+    this.footwork.step(c, { x: this.x + this.offX.x, y: this.height.x }, this.reach);
     const plan = this.planTrunk(c);
     this.moveTrunk(c, plan);
     this.pose = this.solveLimbs(c, plan);
@@ -127,7 +135,7 @@ export class Body {
   private flip() {
     this.facing = this.facing === 1 ? -1 : 1;
     for (const a of [this.tilt, ...this.rel, this.gaze, this.lean]) a.negate();
-    this.footwork.turn(this.facing);
+    this.footwork.face(this.facing);
     this.limbs.reset();
   }
 
@@ -147,7 +155,7 @@ export class Body {
     const { input } = this, hz = 1 / this.heavy, manual = input.move !== 0;
     if (manual) for (const k of ['foot0', 'foot1'] as const) { delete this.reach[k]; delete this.targets[k]; }
     const way = Math.sign(input.move), stroll = Math.abs(input.move) * this.walkSpeed;
-    const pace = input.crouch ? stroll * .6 : stroll + (this.runSpeed - this.walkSpeed) * input.run;
+    const pace = input.crouch ? stroll * .6 : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
     const want = manual ? way * pace : this.pull;
     const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
@@ -161,16 +169,18 @@ export class Body {
 
     const facing = this.facing, speed = Math.abs(this.vx);
     const run = clamp((speed - this.walkSpeed * 1.1) / Math.max(.5, this.runSpeed - this.walkSpeed * 1.1), 0, 1);
+    const sprint = clamp((speed - this.runSpeed * 1.03) / Math.max(.5, this.sprintSpeed - this.runSpeed * 1.03), 0, 1);
     const accel = (this.vx - this.lastVx) / dt, steep = Math.abs(this.ground(this.x + .4) - this.ground(this.x - .4)) / .8;
     const grade = this.grade.step(clamp(steep, 0, .3), 2, 1, dt);
     this.lastVx = this.vx;
     // The rhythm of a run is there from a jog on; only the effort keeps growing with speed.
     const jog = 1 - (1 - run) ** 3;
     return {
-      dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run,
+      dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run, sprint,
+      style: this.style * lerp(run * RUN_STYLE, 1, sprint),
       still: 1 - clamp(speed / .5, 0, 1),
       // Shorter, quicker steps on slopes and stairs, as people take.
-      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), .6 * (1 - .6 * grade), jog), duty: lerp(.61, .37 - .3 * grade, jog),
+      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), lerp(.6, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, SPRINT.duty - .3 * grade, jog),
       grounded: this.grounded,
     };
   }
@@ -223,10 +233,11 @@ export class Body {
     const lean = this.lean.step(
       clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + this.stun * .15 + (this.grounded ? 0 : .12), 2.2 * hz, .8, dt);
     const breath = Math.sin(this.time * 1.7) * .012 * (still * .7 + .3);
-    const baseY = footing + STAND - crouch * .3 - r * .02 - (feet.moving ? r * .055 * feet.beat(c.duty, HIP_LAG / hz / c.cycle) : 0) + breath * .15;
+    const baseY = footing + STAND - crouch * .3 - r * .02 - c.style * SPRINT.low - (feet.moving ? r * .055 * feet.beat(c.duty, HIP_LAG / hz / c.cycle) : 0) + breath * .15;
     const middle = planted.length ? planted.reduce((s, q) => s + q.x + f * .03, 0) / planted.length : this.x;
 
-    const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: lean * .45, rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath] });
+    const styled = SPRINT.lean.map((a, i) => (a - (i ? SPRINT.lean[i - 1] : 0)) * RAD), mixed = (own: number, i: number) => lerp(own, styled[i], c.style);
+    const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: mixed(lean * .45, 0), rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath].map((a, i) => mixed(a, i + 1)) });
     const offset = { x: Math.sin(this.time * .55) * .008 * still, y: 0 }, grab = this.reach.pelvis;
     let trunk = rest(), leftover: Vec = { x: 0, y: 0 };
     for (let k = 0; k < 7; k++) {
@@ -317,8 +328,8 @@ export class Body {
     const shoulders = [0, 1].map(i => spread(shoulderOf(spine), i, twist, .06, f));
 
     feet.settle(c, hips);
-    const legs = feet.list.map((q, i) => this.limbs.leg(i, hips[i], q.ankle, f, dt));
-    const arms = shoulders.map((s, i) => this.limbs.arm(i, s, this.moveHand(c, plan, i, s, trunk.pelvis.x, chest), f, dt));
+    const legs = feet.list.map((q, i) => this.limbs.leg(i, hips[i], q.ankle, f, trunk.tilt, dt));
+    const arms = shoulders.map((s, i) => this.limbs.arm(i, s, this.moveHand(c, plan, i, s, trunk.pelvis.x, chest), f, chest, dt));
     return {
       facing: f, pelvis: trunk.pelvis, tilt: trunk.tilt, spine, ...this.moveHead(c, spine[3], chest),
       hips, knees: legs.map(l => l.mid), ankles: legs.map(l => l.end), soles: feet.list.map(q => q.pitch + q.slope),
@@ -332,10 +343,10 @@ export class Body {
     let goal = this.reach[i ? 'hand1' : 'hand0'], speed = 7, damp = .75;
     if (!goal) {
       goal = this.hangingHand(c, plan, i, shoulder, pelvisX, chest, r);
-      speed = 4.5; damp = .65;
+      speed = 4.5 + 4 * c.style; damp = .65;
       // Carry the hand with the body so only the swing is springy, not the travel.
       s.x.x += this.vx * dt; s.y.x += (this.grounded ? 0 : this.height.v) * dt;
-      s.x.v = clamp(s.x.v, -6, 6);
+      s.x.v = clamp(s.x.v, -6 - 6 * c.style, 6 + 6 * c.style);
     }
     s.x.step(goal.x, speed * hz, damp, dt); s.y.step(goal.y, speed * hz, damp, dt);
     s.y.x = Math.max(s.y.x, this.ground(s.x.x) + .04);
@@ -346,6 +357,10 @@ export class Body {
     const f = c.facing, leg = clamp((this.feet[i].ankle.x - pelvisX) * f / .45, -1, 1) * (1 - c.still);
     let a = -leg * lerp(.38, .8, r) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
     let bend = lerp(.28, 1.5, r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
+    if (c.style) {
+      const p = stridePhase(SPRINT, this.footwork.turn(i), c.duty);
+      a = lerp(a, sample(SPRINT.upperArm, p), c.style); bend = lerp(bend, sample(SPRINT.elbow, p), c.style);
+    }
     if (!this.grounded) { a = this.height.v > 0 ? .9 : .35; bend = .9; a += sideOf(i) * .15; }
     else if (this.jumpT >= 0) { a = -.7; bend = .5; }
     return {
@@ -361,7 +376,7 @@ export class Body {
     if (look && !held) gaze = clamp(-Math.atan2(look.y - neck.y - .2, Math.max(.15, (look.x - neck.x) * f)) * .7, -.6, .9);
     if (held) gaze = chest * .6;
     const headAngle = this.gaze.step(clamp(gaze, chest - .9, chest + .7), 3.2 * c.hz, .75, c.dt);
-    const a = lerp(chest, headAngle, .5), len = SIZE.neck + SIZE.head * .8;
+    const a = lerp(lerp(chest, headAngle, .5), SPRINT.lean[4] * RAD, c.style * (held || look ? 0 : 1)), len = SIZE.neck + SIZE.head * .8;
     return { head: { x: neck.x + f * (Math.sin(a) * len + .02), y: neck.y + Math.cos(a) * len }, headAngle };
   }
 }

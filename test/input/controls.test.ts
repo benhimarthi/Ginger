@@ -12,7 +12,7 @@ it('goes faster the further the stick is pushed, without steps back', () => {
   expect(pace(-1)).toEqual({ move: -1, run: 1 }); expect(pace(.3).run).toBe(0);
 });
 it('reads the buttons and the D-pad', () => {
-  expect(pad(0, 0, 14)).toMatchObject({ move: -1, run: 0 }); expect(pad(0, 0, 15, 7)).toMatchObject({ move: 1, run: 1 });
+  expect(pad(0, 0, 14)).toMatchObject({ move: -1, run: 0 }); expect(pad(0, 0, 15, 6)).toMatchObject({ move: 1, run: 1, sprint: 0 }); expect(pad(1, 0, 7)).toMatchObject({ move: 1, sprint: 1 });
   expect(pad(0, 0, 0).jump).toBe(true); expect(pad(0, 0, 1).crouch).toBe(true); expect(pad(.1, .9).crouch).toBe(true); expect(pad(1, .3).crouch).toBe(false);
 });
 it('names the buttons as printed on the controller', () => {

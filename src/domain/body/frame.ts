@@ -12,6 +12,10 @@ export interface Frame {
   accel: number;
   /** 0 = walking, 1 = full run. */
   run: number;
+  /** 0 = running, 1 = full sprint. */
+  sprint: number;
+  /** How much of the measured style is mixed in, 0 to 1. */
+  style: number;
   /** 1 = standing still. */
   still: number;
   /** Seconds per full stride, and the part of it a foot spends on the ground. */

@@ -1,9 +1,9 @@
 import type { Held, Source } from './source';
 
-type Key = 'left' | 'right' | 'run' | 'crouch' | 'jump';
+type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump';
 const KEYS: Record<string, Key> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyS: 'crouch', ArrowDown: 'crouch',
-  ShiftLeft: 'run', ShiftRight: 'run', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump',
+  ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'sprint', Space: 'jump', KeyW: 'jump', ArrowUp: 'jump',
 };
 
 export class Keyboard implements Source {
@@ -27,6 +27,6 @@ export class Keyboard implements Source {
   read(): Held {
     const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), jump = on('jump') || this.tapped;
     this.tapped = false;
-    return { move: +on('right') - +on('left'), run: +on('run'), crouch: on('crouch'), jump };
+    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch: on('crouch'), jump };
   }
 }

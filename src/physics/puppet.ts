@@ -152,7 +152,9 @@ export class Puppet {
     this.recover = 2.4 / (.6 + sev * 1.4) / heavy;
     if (this.state !== 'up') { if (this.state === 'rising' && sev > .4) this.fall(0); return; }
 
-    const dv = j.x / MASS * 2.2 / heavy, speed = Math.abs(this.brain.vx + dv - this.brain.input.move * 1.3);
+    const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
+    // A sprint is no easier to knock over than a run.
+    const speed = Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
     const limit = this.brain.grounded ? 2.9 : 1.5;
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
