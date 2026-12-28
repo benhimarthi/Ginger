@@ -57,3 +57,7 @@ The rope is a chain of small weights (`src/domain/rope.ts`). Hanging on it (`src
 Jump poses are in `src/domain/body/air.ts`: a two-footed jump when standing or walking, a leap from one foot when running.
 
 The simulation runs at a fixed 120 steps per second and never touches the screen, so the tests run without a browser.
+
+## Planned for the final game
+
+- Movement mastery grows with practice: the more often the character does a movement, the better that movement is mastered. Until then it is one slider in the movement bench (`Body.control`, 0 to 1).
