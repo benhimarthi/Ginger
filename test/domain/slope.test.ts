@@ -17,6 +17,12 @@ describe('slopes', () => {
     expect(down.lean).toBeLessThan(flat.lean - 5); expect(down2.lean).toBeLessThan(down.lean - 3);
     expect(up.speed).toBeLessThan(flat.speed * .85); expect(up2.speed).toBeLessThan(up.speed); expect(down.speed).toBeLessThan(flat.speed); expect(down.speed).toBeGreaterThan(up.speed);
   });
+  for (const input of [{ run: 1 }, { sprint: 1 }]) it(`${Object.keys(input)[0]}: still runs up a gentle hill, but walks up a steep one`, () => {
+    // Walking means there is always a foot on the ground.
+    const air = (slope: number) => { const b = new Body(x => x * slope); b.input.move = 1; Object.assign(b.input, input); let n = 0; for (let t = 0; t < 5; t += DT) { b.step(DT); if (t > 2.5 && b.feet.every(f => f.mode === 'swing')) n++; } return n; };
+    expect(air(.2)).toBeGreaterThan(5); expect(air(.7)).toBe(0);
+    const fast = go(.7, input).speed, slow = go(.7, {}).speed; expect(fast).toBeGreaterThan(slow * 1.4); expect(fast).toBeLessThan(1.9);
+  });
   it('is the same in both directions', () => { const a = go(.2, {}), b = go(.2, {}, -1); expect(a.lean).toBeCloseTo(b.lean, 0); expect(a.speed).toBeCloseTo(b.speed, 2); });
   it('stands upright on a hill, and never jerks the back over hills and stairs', () => {
     const s = new Body(x => x * .3), flat = new Body(() => 0); for (let t = 0; t < 2; t += DT) { s.step(DT); flat.step(DT); }

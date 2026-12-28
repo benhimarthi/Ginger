@@ -41,7 +41,7 @@ Dependencies point inwards only. `test/architecture/layers.test.ts` fails if a f
 
 `src/domain/style` holds movement measured from a reference video, as joint angles over one stride. It never plays back by itself: the brain blends its procedural movement towards it before inverse kinematics and physics, so feet still follow the ground. The sprint uses all of it; the run uses its arms and legs but little of its forward lean. `Body.style` sets the strength, 0 being purely procedural.
 
-Slopes: the body leans with the hill and loses speed on it. Above 40 degrees (`HOLD` in `body.ts`) the feet no longer hold: the character slides unless the player keeps pushing uphill. Then it climbs on all fours, each hand holding one spot until the body has passed it. Above 60 degrees (`LIMIT`) nothing holds and it slips back.
+Slopes: the body leans with the hill and loses speed on it. Climbing, a run turns into a walk between 22 and 33 degrees (`HIKE`). Above 40 degrees (`HOLD` in `body.ts`) the feet no longer hold: the character slides unless the player keeps pushing uphill. Then it climbs on all fours, each hand holding one spot until the body has passed it. Above 60 degrees (`LIMIT`) nothing holds and it slips back.
 
 Jump poses are in `src/domain/body/air.ts`: a two-footed jump when standing or walking, a leap from one foot when running.
 

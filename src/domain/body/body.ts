@@ -45,6 +45,8 @@ const TOIL = 1.5, CARE = .35;
  * scrambling on hands and feet ends at about 60, beyond which it takes real rock climbing.
  */
 const HOLD = Math.tan(40 * RAD), LIMIT = Math.tan(60 * RAD);
+/** Climbing, a run turns into a walk between these two slopes: running up steep ground costs more than walking. */
+const HIKE = Math.tan(22 * RAD), HIKE_FULL = Math.tan(33 * RAD);
 /** How far below the limit the hands and feet start to give way. */
 const GIVE = .1;
 /** Friction of sliding feet on too steep ground, and with the heels dug in where they can hold again. */
@@ -198,15 +200,16 @@ export class Body {
     const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = (this.ground(eye + this.facing * .45) - this.ground(eye - this.facing * .45)) / .9;
     const climb = this.climb.step(this.grounded ? clamp(rise, -.8, .8) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);
     const slope = slopeOf(this.ground, this.x), scramble = this.scramble.step(this.scrambling(slope) ? 1 : 0, 2.5, 1, dt);
-    const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * lerp(.35, 1, Math.max(input.run, input.sprint)))) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
-    const want = manual ? way * pace * ease : this.pull;
+    const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
+    const hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
+    const want = manual ? way * lerp(pace, brisk, hike) * ease : this.pull;
     const grip = (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
     this.slip(slope);
     if (this.sliding) this.slideOn(slope, dt);
     else this.vx += clamp(want - this.vx, -grip * dt, grip * dt);
     this.stopAtWall();
-    const skid = this.skid.step(this.sliding ? 1 : 0, 3, 1, dt), hold = this.sliding ? 1 - clamp(skid, 0, 1) : 1; // back on its feet, the stride must fit the speed at once
+    const skid = this.skid.step(this.sliding ? 1 : 0, 3, 1, dt), hold = this.sliding ? 1 - clamp(skid, 0, 1) : 1 - hike * clamp((2.8 - Math.abs(this.vx)) / .8, 0, 1); // back on its feet, the stride must fit the speed at once
     if (manual && this.vx * way > -.05 && this.facing !== way) this.flip();
     this.x += this.vx * dt;
     // Something to reach behind: turn round for it.
