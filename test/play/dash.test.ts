@@ -34,6 +34,9 @@ describe('dash', () => {
       for (const second of [1.08, 1.17, 1.25, 1.34]) { const r = dash('back', [1, second], { facing }); expect(r.springs).toBe(1); expect(r.far).toBeLessThan(-3); expect(r.time).toBeLessThan(.85); expect(Math.abs(r.turned + 2 * Math.PI)).toBeLessThan(.6); expect([...r.states]).toEqual(['up']); expect(r.b.facing).toBe(facing); expect(r.gap).toBeLessThan(.25); expect(r.low).toBeGreaterThan(-.06); }
     });
   }
+  it('forward he slides: both feet on the ground all the way, a little crouched', () => {
+    for (const presses of [[1], [1, 1.17]]) for (const input of [{}, { move: 1, run: 1 }]) { let up = 0, hip = 9, n = 0; dash('forth', presses, { input, each: p => { if (!p.brain.dashing) { n = 0; return; } if (++n < 10) return; const q = p.pose(); up = Math.max(up, ...q.ankles.map(a => a.y - .08)); hip = Math.min(hip, q.pelvis.y); } }); expect(up).toBeLessThan(.045); expect(hip).toBeGreaterThan(.65); expect(hip).toBeLessThan(.85); }
+  });
   it('two slow presses are two single dashes', () => { const r = dash('forth', [1, 1.6]); expect(r.shadows).toBe(0); expect(r.far).toBeGreaterThan(3.8); const s = dash('back', [1, 1.6]); expect(s.springs).toBe(0); expect(s.far).toBeLessThan(-2.8); });
   it('the handspring takes 40% mastery and room; without them it is a longer dash', () => {
     const low = dash('back', [1, 1.15], { control: .35 }); expect(low.springs).toBe(0); expect(low.far).toBeLessThan(-2.4); expect(dash('back', [1, 1.15], { control: .4 }).springs).toBe(1);
