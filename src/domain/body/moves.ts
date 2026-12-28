@@ -20,7 +20,7 @@ export function curve(keys: Key[], t: number) {
 }
 
 export interface Start { pelvis: Vec; ankles: Vec[]; soles: number[]; lean: number }
-interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: { x: Key[]; y: Key[]; sole: Key[] }[]; /** How far in the hands hold on, and from when to when. */ hands: number[]; grip: [number, number]; /** Until here it can still go back. */ back: number; /** The hands have to be there in no time. */ quick?: boolean; /** A second hold further on. */ again?: { hands: number[]; grip: [number, number] }; /** Afterwards the arms trail behind. */ trail?: boolean }
+interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: { x: Key[]; y: Key[]; sole: Key[] }[]; /** How far in the hands hold on, and from when to when. */ hands: number[]; grip: [number, number]; /** Until here it can still go back. */ back: number; /** The hands have to be there in no time. */ quick?: boolean; /** From letting go until here the arms swing against the legs. */ swing?: number; /** Afterwards the arms trail behind. */ trail?: boolean }
 
 export class Move {
   t = 0;
@@ -36,11 +36,10 @@ export class Move {
   get soles() { return this.path.feet.map(f => curve(f.sole, this.t)); }
   /** Where a hand holds on, while it does. */
   hand(i: number): Vec | null {
-    const { grip, hands, again, trail } = this.path, t = this.t, on = (x: number): Vec => ({ x: this.o.edge + this.way * x, y: this.o.top + .035 });
+    const { grip, hands, swing = 0, trail } = this.path, t = this.t, on = (x: number): Vec => ({ x: this.o.edge + this.way * x, y: this.o.top + .035 });
     if (t >= grip[0] && t < grip[1]) return on(hands[i]);
-    if (again && t >= again.grip[0] && t < again.grip[1]) return on(again.hands[i]);
     const p = this.pelvis;
-    if (again && t >= grip[1] && t < again.grip[0]) return { x: p.x + this.way * .5, y: Math.max(this.o.top + .12, p.y - .1) }; // reaching for the next hold
+    if (t >= grip[1] && t < swing) { const d = clamp((this.ankles[1 - i].x - p.x) * this.way, -.5, .5); return { x: p.x + this.way * (.12 + d * 1.05), y: p.y + (d > 0 ? .16 + d * .7 : .16 - d * .2) }; }
     return trail && t >= grip[1] ? { x: p.x - this.way * (i ? .3 : .42), y: p.y + (i ? .16 : .26) } : null;
   }
 }
@@ -98,33 +97,63 @@ export function scale(o: Obstacle, way: Facing, lead: number, from: Start, speed
 
 /** A narrower obstacle is taken like one this wide: the body needs the room anyway. */
 const NARROW = .7;
-/** An obstacle longer than this takes a second push of the hands. */
+/** An obstacle longer than this is run across: the feet come down on it. */
 const LONG = 1.5;
 /** Where behind the edge a vault at this speed comes down: beyond the obstacle as far as it takes to fall. */
-export const vaultLanding = (o: Obstacle, speed: number) => Math.max(o.width, NARROW) + Math.max(1, speed * .4 - .35);
+export const vaultLanding = (o: Obstacle, speed: number) => Math.max(o.width, NARROW) + Math.max(1, speed * .4 - .35) + (o.width > LONG ? .35 : 0);
 /**
  * Without stopping, after a drawn sheet: dip, dive forward onto both hands, knees up to the chest between the arms,
- * then the legs shoot out in front, down on the feet and on. Over something long the hands push a second time.
+ * then the legs shoot out in front, down on the feet and on. On something long the feet land instead,
+ * run across it, still low, and jump off the far edge.
  */
 export function vault(o: Obstacle, way: Facing, lead: number, from: Start, speed: number): Move {
-  const { top, floor, beyond } = o, W = Math.max(o.width, NARROW), u = (x: number) => (x - o.edge) * way, u0 = u(from.pelvis.x), sole = SIZE.foot.height, reach = vaultLanding(o, speed) - W, long = W > LONG;
+  const { top, floor, beyond } = o, W = Math.max(o.width, NARROW), u = (x: number) => (x - o.edge) * way, u0 = u(from.pelvis.x), sole = SIZE.foot.height, reach = vaultLanding(o, speed) - W;
   // Getting up takes its time, however close it starts; from there on at full speed. `at` is when the hips are at x.
   const up = Math.max(.24, (-.2 - u0) / speed), total = up + (W + reach + .2) / speed, at = (x: number) => (up + (x + .2) / speed) / total, rise = up / total;
+  if (W > LONG) return runAcross(o, way, lead, from, speed, W, reach, up, total);
   const dip = .2 * clamp((up - .24) / .2, 0, 1), tuck = clamp(W * .5, .4, .6), out = W - .02;
   const feet = [0, 1].map((i): Path['feet'][number] => {
     const first = i === lead, x0 = u(from.ankles[i].x), y0 = from.ankles[i].y, s0 = from.soles[i], late = first ? 0 : .06, back = first ? 0 : .12;
-    const hold: Key[][] = long ? [[[at(W - .65 + late), W - .6]], [[at(W - .65 + late), top + .19]], [[at(W - .65 + late), -.1]]] : [[], [], []];
     return {
-      x: [[0, x0], [rise * .4, first ? x0 : Math.max(x0, u0 - .2)], [rise, -.42 - back * 1.8], [at(-.03 + late), -.2 - back * .5], [at(.17 + late), .13], [at(tuck + late), tuck - .08], ...hold[0], [at(out), out + .56 - back], [1, W + reach + .4 - back]],
-      y: [[0, y0], [rise * .4, first ? y0 : Math.max(y0, floor + .2)], [rise, Math.max(top - .5, floor + .25) + back], [at(-.03 + late), top + .04], [at(.17 + late), top + .16], [at(tuck + late), top + .17], ...hold[1], [at(out), top + .1], [1, beyond + (first ? sole : sole + .04)]],
-      sole: [[0, s0], [rise * .4, -.5], [rise, -.9], [at(-.03 + late), -1.1], [at(.17 + late), -.8], [at(tuck + late), -.3], ...hold[2], [at(out), .3], [1, first ? .12 : 0]],
+      x: [[0, x0], [rise * .4, first ? x0 : Math.max(x0, u0 - .2)], [rise, -.42 - back * 1.8], [at(-.03 + late), -.2 - back * .5], [at(.17 + late), .13], [at(tuck + late), tuck - .08], [at(out), out + .56 - back], [1, W + reach + .4 - back]],
+      y: [[0, y0], [rise * .4, first ? y0 : Math.max(y0, floor + .2)], [rise, Math.max(top - .5, floor + .25) + back], [at(-.03 + late), top + .04], [at(.17 + late), top + .16], [at(tuck + late), top + .17], [at(out), top + .1], [1, beyond + (first ? sole : sole + .04)]],
+      sole: [[0, s0], [rise * .4, -.5], [rise, -.9], [at(-.03 + late), -1.1], [at(.17 + late), -.8], [at(tuck + late), -.3], [at(out), .3], [1, first ? .12 : 0]],
     };
   });
   const near = [Math.min(.34, o.width * .5), Math.min(.42, o.width * .8)], done = .42;
   return new Move(o, way, {
-    seconds: total, feet, hands: near, grip: [rise * .3, at(done)], back: 0, trail: true, again: long ? { hands: [W - .4, W - .3], grip: [at(W - 1.05), at(W - .2)] } : undefined,
+    seconds: total, feet, hands: near, grip: [rise * .3, at(done)], back: 0, trail: true,
     x: [[0, u0], [rise, -.2], [at(.16), .16], [at(W), W], [1, W + reach]],
-    y: [[0, from.pelvis.y], [rise * .42, from.pelvis.y - dip], [rise, Math.max(top + .28, floor + .95)], [at(.12), top + .42], [at(tuck), top + .44], ...(long ? [[at(W - .75), top + .39] as Key] : []), [at(out), top + .33], [1, beyond + .85]],
-    lean: [[0, from.lean], [rise * .42, .35 + dip], [rise, .84], [at(.12), 1], [at(tuck), .84], ...(long ? [[at(W - .75), 1.06] as Key] : []), [at(out), .1], [1, -.1]],
+    y: [[0, from.pelvis.y], [rise * .42, from.pelvis.y - dip], [rise, Math.max(top + .28, floor + .95)], [at(.12), top + .42], [at(tuck), top + .44], [at(out), top + .33], [1, beyond + .85]],
+    lean: [[0, from.lean], [rise * .42, .35 + dip], [rise, .84], [at(.12), 1], [at(tuck), .84], [at(out), .1], [1, -.1]],
   }, lead, speed);
+}
+
+/** The long vault: hands on, a foot down between them and the far edge, as many running steps as fit, and a leap off the last one. */
+function runAcross(o: Obstacle, way: Facing, lead: number, from: Start, speed: number, W: number, reach: number, up: number, total: number): Move {
+  const { top, floor, beyond } = o, u = (x: number) => (x - o.edge) * way, u0 = u(from.pelvis.x), sole = SIZE.foot.height;
+  const at = (x: number) => (up + (x + .2) / speed) / total, rise = up / total, dip = .2 * clamp((up - .24) / .2, 0, 1);
+  const first = .52, last = W - .2, n = Math.max(1, Math.round((last - first) / .9)), step = (last - first) / n, off = last + .42; // where the hips are when the last foot leaves
+  const front = n % 2 ? lead : 1 - lead; // the foot that does not push off goes ahead
+  const feet = [0, 1].map((i): Path['feet'][number] => {
+    const leads = i === lead, x0 = u(from.ankles[i].x), y0 = from.ankles[i].y, s0 = from.soles[i], late = leads ? 0 : .06, back = leads ? 0 : .12;
+    const x: Key[] = [[0, x0], [rise * .4, leads ? x0 : Math.max(x0, u0 - .2)], [rise, -.42 - back * 1.8], [at(-.03 + late), -.2 - back * .5], [at(.17 + late), leads ? .2 : .08]];
+    const y: Key[] = [[0, y0], [rise * .4, leads ? y0 : Math.max(y0, floor + .2)], [rise, Math.max(top - .5, floor + .25) + back], [at(-.03 + late), top + .04], [at(.17 + late), top + .16]];
+    const pitch: Key[] = [[0, s0], [rise * .4, -.5], [rise, -.9], [at(-.03 + late), -1.1], [at(.17 + late), -.8]];
+    const add = (hips: number, px: number, py: number, s: number) => { const t = at(hips); x.push([t, px]); y.push([t, py]); pitch.push([t, s]); };
+    for (let k = leads ? 0 : 1; k <= n; k += 2) {
+      const p = first + step * k, land = p - .14;
+      if (k) add(land - step * .5, land - step * .5 + .02, top + .34, -.6); // knee through
+      add(land, p, top + sole, .05); add(p + .2, p, top + sole, 0); add(p + .42, p + .07, top + sole + .1, -.7);
+    }
+    if (i === front) { add(last + .1, last + .3, top + .36, -.4); add(off + .1, off + .52, top + .3, .1); } else add(W + .62, W + .62, top - .02, -.5);
+    x.push([1, W + reach + (i === front ? .4 : .24)]); y.push([1, beyond + sole + (i === front ? 0 : .05)]); pitch.push([1, i === front ? .12 : 0]);
+    return { x, y, sole: pitch };
+  });
+  return new Move(o, way, {
+    seconds: total, feet, hands: [.34, .42], grip: [rise * .3, at(.42)], back: 0, trail: true, swing: at(off),
+    x: [[0, u0], [rise, -.2], [at(.16), .16], [at(W), W], [1, W + reach]],
+    y: [[0, from.pelvis.y], [rise * .42, from.pelvis.y - dip], [rise, Math.max(top + .28, floor + .95)], [at(.12), top + .42], [at(first), top + .56], [at(first + step), top + .74], [at(off), top + .86], [at(W + .5), top + .84], [1, beyond + .85]],
+    lean: [[0, from.lean], [rise * .42, .35 + dip], [rise, .84], [at(.12), 1], [at(first), .85], [at(first + step), .45], [at(off), .2], [1, -.02]],
+  }, front, speed);
 }

@@ -42,19 +42,26 @@ describe('jump at an obstacle', () => {
   it('a wide block has no far side to run on to: it is climbed', () => { const r = at({ run: 1 }, 1, { width: 30, seconds: 4 }); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(.3); });
   describe('vault as drawn', () => {
     const watch = (input: object, away: number, width: number, height = 1.1, way = 1) => {
-      let best = { arm: 0, back: 0, feet: 0, on: 0 }, tuck = 9, sit = 0, pushes = 0, was = false; const r = at(input, away, { width, height, way, each: p => {
+      let best = { arm: 0, back: 0, feet: 0, on: 0 }, tuck = 9, sit = 0; const r = at(input, away, { width, height, way, each: p => {
         if (!p.brain.climbing) return; const q = p.pose(), S = q.shoulders[0], H = q.hands[0], x = q.pelvis.x * way, held = Math.abs(H.y - height) < .07 && H.x * way > 0 && H.x * way < width;
-        if (held && !was) pushes++; was = held; tuck = Math.min(tuck, Math.hypot(q.knees[0].x - q.spine[3].x, q.knees[0].y - q.spine[3].y));
+        tuck = Math.min(tuck, Math.hypot(q.knees[0].x - q.spine[3].x, q.knees[0].y - q.spine[3].y));
         if (held && x < .1 && Math.abs(S.x - H.x) < .15) best = { arm: Math.hypot(S.x - H.x, S.y - H.y) / .61, back: Math.atan2(Math.abs(q.spine[3].x - q.pelvis.x), q.spine[3].y - q.pelvis.y) * 57.3, feet: Math.max(...q.ankles.map(a => a.x * way)), on: 1 };
         if (x > width) sit = Math.max(sit, Math.min(...q.ankles.map(a => a.x * way - x)));
-      } }); return { ...r, ...best, tuck, sit, pushes };
+      } }); return { ...r, ...best, tuck, sit };
     };
     for (const way of [1, -1]) for (const [name, input, away] of [['run', { run: 1 }, 1.6], ['sprint', { sprint: 1 }, 2.4]] as const) it(`${name}: straight arm under the shoulders, back at a slant, legs still behind; then knees up, then legs out in front (${way})`, () => {
       const r = watch(input, away, 1, 1.1, way); expect(r.on).toBe(1); expect(r.arm).toBeGreaterThan(.88); expect(r.back).toBeGreaterThan(38); expect(r.back).toBeLessThan(75); expect(r.feet).toBeLessThan(.12);
       expect(r.tuck).toBeLessThan(.42); expect(r.sit).toBeGreaterThan(.25); expect(r.states).toEqual(['up']);
     });
-    for (const [name, input, away] of [['run', { run: 1 }, 1.2], ['run', { run: 1 }, 3], ['sprint', { sprint: 1 }, 2], ['sprint', { sprint: 1 }, 4.5]] as const) it(`${name}, ${away} m away: over a long box with a second push of the hands`, () => {
-      const r = watch(input, away, 2.6, .9); expect(r.did).toEqual(['hands']); expect(r.pushes).toBe(2); expect(r.states).toEqual(['up']); expect(r.x).toBeGreaterThan(4); expect(r.cut).toBeLessThan(.1); expect(r.gap).toBeLessThan(.12);
+    for (const width of [1.7, 2.2, 2.6, 2.85]) for (const [name, input, away] of [['run', { run: 1 }, 1.2], ['run', { run: 1 }, 3], ['sprint', { sprint: 1 }, 2], ['sprint', { sprint: 1 }, 4.5]] as const) it(`${name}, ${away} m away: hands on, then steps across a ${width} m box without gliding`, () => {
+      const height = .9, steps: number[] = []; let float = 0, worst = 0, slip = 0, held: (number | null)[] = [null, null];
+      const r = at(input, away, { width, height, each: p => {
+        const q = p.pose(), x = q.pelvis.x; if (!p.brain.climbing || x < .4 || x > width) { float = 0; held = [null, null]; return; }
+        const down = q.ankles.map(a => a.x > 0 && a.x < width && a.y < height + .1); float = down.some(d => d) ? 0 : float + DT; worst = Math.max(worst, float);
+        down.forEach((d, i) => { if (!d) held[i] = null; else if (held[i] === null) { held[i] = q.ankles[i].x; if (!steps.some(s => Math.abs(s - q.ankles[i].x) < .3)) steps.push(q.ankles[i].x); } else slip = Math.max(slip, Math.abs(q.ankles[i].x - held[i]!)); });
+      } });
+      expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']); expect(r.hands).toBeLessThan(.1); expect(steps.length).toBeGreaterThanOrEqual(2); expect(worst).toBeLessThan(.16); expect(slip).toBeLessThan(.13);
+      expect(r.x).toBeGreaterThan(width + 1.4); expect(r.cut).toBeLessThan(.1); expect(r.gap).toBeLessThan(.12);
     });
   });
   for (const height of [3.4, 6]) it(`${height} m is a wall: no climbing, vaulting or flipping`, () => { for (const [input, away] of [[{}, .9], [{ run: 1 }, 1], [{ run: 1 }, 2.6], [{ sprint: 1 }, 3]] as const) {
