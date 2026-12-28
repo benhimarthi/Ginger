@@ -380,7 +380,7 @@ export class Body {
     this.pose = this.solveLimbs(c, plan);
   }
 
-  /** Jump, pressed at an obstacle, gets over it: at a walk by climbing, at a run by a vault or, from further away, a backflip. */
+  /** Jump, pressed at an obstacle, gets over it: at a walk by climbing, at a run by a vault or, from further away, a flip: backwards at a run, forwards at a sprint. */
   private tackle() {
     const { input, facing: way } = this, speed = Math.abs(this.vx), running = speed > (this.walkSpeed + this.runSpeed) / 2;
     if (!this.grounded || this.sliding || this.jumpT >= 0 || input.crouch || input.move * way <= 0 || this.stun > .2 || Object.keys(this.reach).length) { this.climbAsk = false; return; }
@@ -393,7 +393,7 @@ export class Body {
       if (this.landing(o.edge, way, close ? vaultLanding(o, speed) : flipLanding(o, speed), o.floor)) {
         input.jump = false;
         if (close) this.start(vault(o, way, lead, from, speed));
-        else this.turn_ = new Flip(this.pose, o, lead, speed, GRAVITY);
+        else this.turn_ = new Flip(this.pose, o, lead, speed, GRAVITY, speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1);
         return;
       }
       if (!close) return; // nowhere to land: an ordinary jump

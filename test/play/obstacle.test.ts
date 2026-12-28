@@ -29,9 +29,9 @@ describe('jump at an obstacle', () => {
       const r = at(input, away, { way, seconds: 1.5 }); expect(r.did).toEqual(['hands']); expect(r.states).toEqual(['up']);
       expect(r.hands).toBeLessThan(.1); expect(r.cut).toBeLessThan(.08); expect(r.gap).toBeLessThan(.12); expect(r.x).toBeGreaterThan(2.5); expect(r.b.vx * way).toBeGreaterThan(2.5);
     });
-    for (const [name, input, away] of [['run', { run: 1 }, 2.1], ['run', { run: 1 }, 3.3], ['sprint', { sprint: 1 }, 3.2], ['sprint', { sprint: 1 }, 5]] as const) it(`${name}, ${away} m away: one backflip over it, landing on the feet (${way})`, () => {
+    for (const [name, input, away] of [['run', { run: 1 }, 2.1], ['run', { run: 1 }, 3.3], ['sprint', { sprint: 1 }, 3.2], ['sprint', { sprint: 1 }, 5]] as const) it(`${name}, ${away} m away: one ${name === 'run' ? 'backflip' : 'front flip'} over it, landing on the feet (${way})`, () => {
       const r = at(input, away, { way, seconds: 2 }); expect(r.did).toEqual(['flip']); expect(r.states).toEqual(['up']);
-      expect(r.turned).toBeLessThan(-5.6); expect(r.turned).toBeGreaterThan(-7); expect(r.cut).toBeLessThan(.03); expect(r.gap).toBeLessThan(.12); expect(r.slowest).toBeGreaterThan(2); expect(r.top).toBeLessThan(3); expect(r.b.vx * way).toBeGreaterThan(2.5);
+      const full = r.turned * (name === 'run' ? -1 : 1); expect(full).toBeGreaterThan(5.6); expect(full).toBeLessThan(7); expect(r.cut).toBeLessThan(.03); expect(r.gap).toBeLessThan(.12); expect(r.slowest).toBeGreaterThan(2); expect(r.top).toBeLessThan(3); expect(r.b.vx * way).toBeGreaterThan(2.5);
     });
   }
   it('works for other sizes too', () => { for (const height of [.6, .9, 1.2]) for (const width of [.3, 1.4]) for (const [away, did] of [[1, 'hands'], [2.6, 'flip']] as const) {
