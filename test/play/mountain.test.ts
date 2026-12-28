@@ -32,6 +32,13 @@ describe('mountain', () => {
     }
     expect(top).toBeGreaterThan(34); expect(top).toBeLessThan(35.6); expect(slips).toBeGreaterThan(1); expect(p.state).toBe('up');
   });
+  it('jumping at the 70 degree wall, whatever the rhythm, never puts the head or the hips into it', { timeout: 30000 }, () => {
+    for (const every of [80, 87, 93, 107, 121]) {
+      const p = new Puppet(course, 31), b = p.brain; b.agility = 1.6; let top = 0, clear = 9;
+      for (let k = 0; k < 6 / DT; k++) { b.input.move = b.input.run = 1; if (k % every === 0) b.input.jump = true; p.step(DT); const q = p.pose(); top = Math.max(top, b.x); clear = Math.min(clear, q.head.y - course(q.head.x), b.pose.pelvis.y - course(b.pose.pelvis.x) + .1); }
+      expect(clear).toBeGreaterThan(.12); expect(top).toBeLessThan(35.6);
+    }
+  });
   for (const [name, input] of [['run', { run: 1 }], ['sprint', { sprint: 1 }]] as const) it(`a ${name} scrambles up slowly with the hands on the ground, then slides down the far side`, () => {
     let face = 0, hand = 9, slid = false, far = 0; const states = new Set<string>();
     go(10, { move: 1, ...input }, 11, p => {

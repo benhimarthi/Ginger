@@ -65,7 +65,7 @@ Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.
 - sprinting: the run goes on up the wall and over without hanging;
 - caught by the edge after a leap: from 40% mastery both legs are thrown up in front and the body folds over the edge, below that foot by foot;
 - at a platform with nothing underneath (`SLABS` in `terrain.ts`): the legs swing through below it and up in front, straight out, then back and over the edge (`freehang`);
-- below 40% mastery it comes off the edge crawling, if the top is level for 2.6 m and the stick is still held.
+- below 40% mastery it comes off the edge crawling, if the top is level for 3 m and the stick is still held.
 
 Beyond the pit there is a course of seven of them: two climbs, a leap, a third climb, and leaps back down. Platforms count as ground (`Decks` in `terrain.ts`) only for a body that is above them; from below they are a ceiling.
 

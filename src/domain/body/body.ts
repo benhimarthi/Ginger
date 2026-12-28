@@ -91,6 +91,8 @@ const TOIL = 1.5, CARE = .35;
  * scrambling on hands and feet ends at about 60, beyond which it takes real rock climbing.
  */
 const HOLD = Math.tan(40 * RAD), LIMIT = Math.tan(60 * RAD);
+/** Hips above the ground with both legs folded, m. */
+const FOLDED = .6;
 /** Climbing, a run turns into a walk between these two slopes: running up steep ground costs more than walking. */
 const HIKE = Math.tan(22 * RAD), HIKE_FULL = Math.tan(33 * RAD);
 /** How far below the limit the hands and feet start to give way. */
@@ -664,7 +666,7 @@ export class Body {
     this.crouch.step(0, 3, 1, dt);
     if (over) { // on both feet again, up here or back down, or running on behind it
       this.move = null; h.v *= m.leave ? .3 : 0; this.vx = m.done ? way * m.leave : 0; this.floor.reset(this.ground(this.x));
-      if (m.leave) { this.rising = m.lead; this.absorb = .7; } else this.footwork.land(c, -1);
+      if (m.leave) { this.rising = m.lead; this.absorb = m.quick ? .1 : .7; /* out of a climb there is no fall to take up */ } else this.footwork.land(c, -1);
     }
     this.lastVx = this.vx;
     const { lean } = m, trunk: Trunk = { pelvis: p, tilt: lean * .5, rel: [lean * .3, lean * .4, lean * .4] };
@@ -751,10 +753,10 @@ export class Body {
   }
 
   /** The legs take what they can. A hard landing goes into a deep crouch with a hand on the ground, or into a roll when there is speed to carry it. */
-  private touchDown(c: Frame, x: number, lead: number) {
-    const slope = slopeOf(this.ground, x), hit = slope * this.vx - this.height.v;
+  private touchDown(c: Frame, x: number, lead: number, slope = slopeOf(this.ground, x), give = 1) {
+    const hit = slope * this.vx - this.height.v;
     // Flying into a steep slope: too hard is a crash, otherwise only the speed along it is left.
-    if (slope * this.vx > 0 && Math.abs(slope) > HOLD && hit / Math.hypot(1, slope) > HARD + this.control * MASTERY) this.crash = this.vx;
+    if (slope * this.vx > 0 && Math.abs(slope) > HOLD && hit / Math.hypot(1, slope) > HARD * give + this.control * MASTERY) this.crash = this.vx;
     if (slope * this.vx > 0 && Math.abs(slope) > .5) { const left = (this.vx + slope * this.height.v) / (1 + slope * slope); this.vx = left * this.vx > 0 ? left : 0; }
     this.grounded = c.grounded = true;
     this.floor.x = this.ground(x);
@@ -978,9 +980,9 @@ export class Body {
       const fl = this.flight, ahead = fallTime(h.v, h.x - this.ground(px) - STAND * .93, GRAVITY);
       fl.since += dt; if (fl.over && fl.since > fl.over * 1.2) fl.over = undefined; // fell short
       fl.left = fallTime(h.v, h.x - this.ground(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
-      if (feet.fly(c, { x: px, y: h.x }, h.v, fl)) {
-        this.touchDown(c, px, fl.lead);
-      }
+      // A steep face stops it on the way up too, once the legs are folded as far as they go. What it hits is where the head and shoulders are.
+      const face = slopeOf(this.ground, px + Math.sign(this.vx) * .6), into = face * this.vx > 0 && Math.abs(face) > HOLD && face * this.vx > h.v && h.x - this.ground(px) < FOLDED;
+      if (feet.fly(c, { x: px, y: h.x }, h.v, fl) || into) this.touchDown(c, px, fl.lead, into ? face : undefined, into ? .75 : 1); // folded legs take less
       return;
     }
     if (this.sliding) {

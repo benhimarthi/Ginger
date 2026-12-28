@@ -157,7 +157,7 @@ export class Feet {
   private maybeLift(q: Foot, i: number, c: Frame, hipX: number) {
     q.since += c.dt;
     if (!this.moving || this.mark !== null && Math.abs(q.x - this.mark) < .25) return; // the foot that will push off stays
-    const turn = this.turn(i), past = (hipX - q.x) * c.dir, due = turn >= c.duty;
+    const turn = this.turn(i), past = (hipX - q.x) * c.dir, due = turn >= c.duty && q.since > c.duty * c.cycle / 2; // one that came down a little early has had its turn
     if (due && turn < .95 || past > .6 + .15 * c.sprint || past > .2 && this.strained[i])
       this.lift(i, Math.max(.16, (due ? 1 - turn : 1 - c.duty) * c.cycle), q.x);
   }

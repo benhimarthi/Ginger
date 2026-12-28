@@ -16,7 +16,7 @@ const SOLE = SIZE.foot.height, WALL = -.1, GRIP = .035;
 /** The films take their time; a game does not. */
 const PACE = .75;
 /** Level room on top it takes to come out crawling, and running. */
-export const CRAWL_ROOM = 2.6, RUN_ROOM = 2.2;
+export const CRAWL_ROOM = 3, RUN_ROOM = 2.2;
 
 const EDGE: [Spot, Spot] = [[.04, GRIP], [.1, GRIP]];
 
@@ -33,7 +33,9 @@ function film(o: Obstacle, way: Facing, lead: number, rows: Row[], leave: number
     hands: [], grip: [0, 0], arms: [0, 1].map(i => ({ x: keys(r => r.hands?.[i][0]), y: keys(r => r.hands?.[i][1], o.top) })),
   }, lead, leave);
 }
-/** Two endings for the same climb: going on if the stick still says so at the moment `at`, else standing up. */
+/**
+ * Two endings for the same climb. The one that goes on has to end with the lead foot coming down in front of the hips and the
+ * other leaving the ground behind them: that is where the stride takes over. It goes on if the stick still says so at the moment `at`, else standing up. */
 function either(o: Obstacle, way: Facing, lead: number, rows: Row[], on: { rows: Row[]; leave: number } | null, still: Row[], at: number, back = 0): Move {
   const stay = film(o, way, lead, [...rows, ...still], 0, back); if (!on) return stay;
   const go = film(o, way, lead, [...rows, ...on.rows], on.leave, back); go.fork = { at, to: stay }; return go;
@@ -56,7 +58,8 @@ const crawl = (t: number): Row[] => [
   { at: t + .5, lead: [1.12, SOLE, 0], other: [.66, .16, -1.1], hands: [[1.26, GRIP], [1.72, GRIP]] },
   { at: t + .64, hips: [1.42, .5], lean: .95, lead: [1.12, .1, -.4], other: [1.2, .24, -.5], hands: [[1.6, .3], [1.72, GRIP]] },
   { at: t + .76, other: [1.72, SOLE, 0], lead: [1.16, .16, -1] },
-  { at: t + .95, hips: [2.05, .82], lean: .35, lead: [1.75, .3, -.6], other: [1.72, .11, -.4] },
+  { at: t + .93, hips: [2.02, .8], lean: .4, lead: [1.86, .24, -.5], other: [1.72, .11, -.4] },
+  { at: t + 1.09, hips: [2.4, .87], lean: .25, lead: [2.62, SOLE, .1], other: [1.94, .26, -1.1] },
 ];
 
 /**
@@ -135,8 +138,9 @@ const bow = (s: (q: number) => number): { rows: Row[]; on: { rows: Row[]; leave:
   ],
   on: { rows: [
     { at: s(1.98), hips: [.42, .82], lean: .66, lead: [.17, SOLE, -.1], other: [.58, SOLE, 0] },
-    { at: s(2.2), hips: [.68, .92], lean: .2, lead: [.36, .22, -.6], other: [.58, SOLE, 0] },
-  ], leave: 1.4 },
+    { at: s(2.18), hips: [.68, .9], lean: .28, lead: [.52, .24, -.4], other: [.58, SOLE, -.05] },
+    { at: s(2.4), hips: [1.02, .9], lean: .18, lead: [1.24, SOLE, .1], other: [.62, .14, -.6] },
+  ], leave: 1.9 },
   still: [
     { at: s(1.98), hips: [.35, .8], lean: .6, lead: [.17, SOLE, 0], other: [.44, SOLE, 0] },
     { at: s(2.2), hips: [.34, .92], lean: .08, lead: [.17, SOLE, 0], other: [.44, SOLE, 0] },
@@ -212,6 +216,7 @@ export function runUp(o: Obstacle, way: Facing, front: number, from: Start, spee
   const first = up ? 1 - lead : lead, t = s(.46), prefix: Row[] = [...body, ...feet[up].map(([at, f]) => ({ at, lead: f })), ...feet[1 - up].map(([at, f]) => ({ at, other: f }))].sort((p, q) => p.at - q.at);
   return either(o, way, first, prefix, on ? { rows: [
     { at: t + .12, hips: [.72, .62], lean: .8, lead: [.2, .16, -.9], other: [.52, SOLE, 0] },
-    { at: t + .28, hips: [1.3, .84], lean: .4, lead: [.98, .38, -.6], other: [.52, .15, -.8] },
+    { at: t + .2, lead: [.92, .36, -.5], other: [.55, .13, -.7] },
+    { at: t + .3, hips: [1.36, .85], lean: .38, lead: [1.62, SOLE, .1], other: [.86, .3, -1.1] },
   ], leave: 3.6 } : null, stand(t, heavy), s(.36));
 }
