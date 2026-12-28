@@ -139,3 +139,47 @@ export class Flip {
     return r;
   }
 }
+
+/** Pulling up on the rope while letting go: speed upwards it adds, what it can add to at most, and the air time it aims for. */
+const PULL = 1.9, STRONGEST = 3.6, ENOUGH = .88;
+/**
+ * A backflip off a rope. The body leaves with the speed and the turn the swing gave it, flies its own arc, turns once
+ * backwards and comes down on both feet.
+ */
+export class Dismount {
+  readonly lead = 0;
+  private s = 0;
+  private keys: Keys; private from: number; private spin: number;
+  private constructor(pose: Pose, private v: Vec, turning: number, private g: number, /** Time in the air. */ readonly air: number) {
+    const { com, facing: f } = pose, own = shapeOf(pose, this.lead);
+    this.com = { ...com }; this.from = Math.atan2(Math.sin(pose.tilt), Math.cos(pose.tilt)); own.tilt = 0;
+    this.keys = [[0, own], ...BACK.air.slice(1)]; this.spin = Math.min(-1, -f * turning); this.speed = v.x * f;
+  }
+  private com: Vec;
+  readonly speed: number;
+  /** Speed downwards as it touches the ground. */
+  get hit() { return this.g * this.air - this.v.y; }
+  get done() { return this.s >= this.air; }
+
+  /** Null when there is no room for it: too low, something in the way, or nothing to land on. */
+  static off(pose: Pose, v: Vec, turning: number, g: number, ground: Ground): Dismount | null {
+    const { com, facing: f } = pose, end = build(BACK.air[BACK.air.length - 1][1], 0, 0, f), high = SIZE.foot.height + end.com.y - Math.min(...end.ankles.map(a => a.y));
+    const x = (t: number) => com.x + v.x * t, land = (up: number) => { let t = .1; while (t < 3 && (up > g * t || com.y + up * t - g * t * t / 2 > ground(x(t)) + high)) t += 1 / 240; return t; };
+    let up = v.y + PULL, air = land(up);
+    while (air < ENOUGH && up < STRONGEST) air = land(up += .1);
+    if (air < ENOUGH * .85 || air >= 3) return null;
+    // Solid ground to land on, level for a step either way, and nothing the turning body would touch before that.
+    const to = x(air), floor = ground(to);
+    if ([-.35, .35].some(d => Math.abs(ground(to + d) - floor) > .15) || [-.8, -.55, .55, .8].some(d => ground(to + d) > floor + .3)) return null;
+    for (let t = 0; t < air; t += .02) { const y = com.y + up * t - g * t * t / 2 - (t < air * .75 ? .6 : .3); if ([-.45, 0, .45].some(d => ground(x(t) + d) > y)) return null; }
+    // The last bit of the way is made up by the push, so that the feet arrive exactly on the ground.
+    return new Dismount(pose, { x: v.x, y: (floor + high - com.y) / air + g * air / 2 }, turning, g, air);
+  }
+  step(dt: number, f: Facing): Pose {
+    this.s = Math.min(this.air, this.s + dt);
+    const { s, air, com, v, g } = this, t = s / air, p = build(at(this.keys, t), this.lead, glide(this.from, this.spin, -2 * Math.PI, -1.5, air, s), f);
+    const r = moved(p, com.x + v.x * s - p.com.x, com.y + v.y * s - g * s * s / 2 - p.com.y), land = smooth(clamp((t - .93) / .07, 0, 1));
+    if (land) r.soles = r.soles.map(a => lerp(Math.atan2(Math.sin(a), Math.cos(a)), 0, land));
+    return r;
+  }
+}

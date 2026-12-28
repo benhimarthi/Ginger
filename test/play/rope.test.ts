@@ -57,6 +57,24 @@ describe('rope', () => {
     });
     expect(r.caught).toBe(1); expect(into).toBeGreaterThan(3); expect(out).toBeGreaterThan(3); expect([...r.states]).toEqual(['up']); expect(r.b.x).toBeGreaterThan(PIT.to + 1); expect(r.b.pose.pelvis.y).toBeGreaterThan(FLOOR + .6); expect(r.jerk).toBeLessThan(12);
   });
+  for (const [name, want] of [['on the way forward', 1], ['on the way back', -1], ['hanging still', 0]] as const) it(`jump leaves with one backflip and lands on the feet: ${name}`, () => {
+    let flips = 0, was = false, turned = 0, tilt: number | null = null, cut = 0, knee = 9, out = 0, asked = false, jerk = 0, last: { x: number; y: number } | null = null;
+    const r = play(ROPES[0].x - .2, 16, (b, t, p) => {
+      jumpUp(b, t); if (b.hanging && t > 3 && want) b.input.move = Math.abs(b.vx) < .1 && Math.abs(angle(p)) < 3 ? 1 : Math.sign(b.vx); if (!b.hanging) b.input.move = 0;
+      if (!asked && b.hanging && (want ? t > 7 && angle(p) * want > 25 && b.vx * want > 2 : t > 3)) { asked = b.input.jump = true; out = b.vx; }
+      if (!asked) return; const q = b.pose; if (tilt !== null) turned += Math.atan2(Math.sin(q.tilt - tilt), Math.cos(q.tilt - tilt)); tilt = q.tilt;
+      if (last) jerk = Math.max(jerk, Math.hypot(q.com.x - last.x, q.com.y - last.y) / DT); last = { ...q.com };
+      if (b.flipping && !was) flips++; was = b.flipping; const real = p.pose(); for (const v of [real.head, ...real.hands, ...real.ankles]) if (b.flipping) cut = Math.max(cut, FLOOR - v.y); if (!b.flipping && flips) knee = Math.min(knee, ...real.knees.map(k => k.y - FLOOR));
+    });
+    expect(asked).toBe(true); expect(flips).toBe(1); expect(r.left).toBe(1); expect([...r.states]).toEqual(['up']); expect(r.b.grounded).toBe(true); expect(r.b.facing).toBe(1);
+    expect(turned).toBeLessThan(-4); expect(turned).toBeGreaterThan(-8); expect(cut).toBeLessThan(.05); expect(knee).toBeGreaterThan(.02); expect(jerk).toBeLessThan(11); expect(Math.abs(r.b.vx)).toBeLessThan(.1);
+    if (want) expect((r.b.x - ROPES[0].x) * Math.sign(out)).toBeGreaterThan(4); else expect(Math.abs(r.b.x - ROPES[0].x)).toBeLessThan(1);
+  });
+  it('with a wall in the way of it he leaps off without the flip', () => {
+    const ground = (x: number) => (x > 4.6 ? 6 : 0), p = new Puppet(ground, -.2, [{ x: 0, y: 6, length: 4.7 }]), b = p.brain; b.agility = 1.6; b.place(-.2, 1, .95); let flipped = false, asked = false;
+    for (let t = 0; t < 14; t += DT) { jumpUp(b, t); if (b.hanging && t > 3) b.input.move = Math.sign(b.vx) || 1; else b.input.move = 0; if (!asked && t > 5 && b.hanging && b.vx > 2.5 && angle(p) > 20) asked = b.input.jump = true; p.step(DT); if (b.flipping) flipped = true; }
+    expect(asked).toBe(true); expect(flipped).toBe(false); expect(b.hanging).toBe(false);
+  });
   it('crouch lets go and drops straight down onto the feet', () => { const r = play(ROPES[0].x - .2, 5, (b, t) => { jumpUp(b, t); b.input.crouch = t > 3 && t < 3.1; }); expect(r.left).toBe(1); expect(r.b.hanging).toBe(false); expect(r.b.grounded).toBe(true); expect([...r.states]).toEqual(['up']); expect(r.p.ropes[0].held).toBeNull(); });
   it('a light hit makes it swing, a heavy one knocks it off', () => {
     const hit = (j: number) => { let most = 0; const r = play(ROPES[0].x - .2, 6, (b, t, p) => { jumpUp(b, t); if (Math.abs(t - 3) < DT / 2) p.punch(3, { x: j, y: 0 }, p.centre(3)); if (t > 3 && b.hanging) most = Math.max(most, Math.abs(angle(p))); }); return { ...r, most }; };
