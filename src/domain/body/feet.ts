@@ -10,6 +10,14 @@ import { sideOf } from './trunk';
 
 const F = SIZE.foot;
 
+/** Ankle range, from toes pointed to toes pulled up, and how far the toes trail in a run. */
+const POINT = 60 * RAD, FLEX = 20 * RAD, TRAIL = 20 * RAD;
+/** Angle of the shin of a leg reaching from hip to ankle: 0 = upright, negative = foot kicked up behind. */
+function shinLean(hip: Vec, ankle: Vec, f: Facing) {
+  const dx = (ankle.x - hip.x) * f, dy = hip.y - ankle.y, d = clamp(Math.hypot(dx, dy), .05, LEG * .999), { thigh: a, shin: b } = SIZE;
+  return Math.atan2(dx, dy) - Math.acos(clamp((b * b + d * d - a * a) / (2 * b * d), -1, 1));
+}
+
 export interface Foot {
   mode: 'plant' | 'swing' | 'held' | 'air';
   x: number;            // ground contact under the ankle while planted
@@ -125,6 +133,7 @@ export class Feet {
 
   private swing(q: Foot, i: number, c: Frame, hip: Vec) {
     const { run: r, facing: f } = c;
+    const was = q.pitch;
     q.t += c.dt / q.dur;
     // Keep aiming at where the body will be, so the foot lands under it.
     if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.05, .11, r);
@@ -147,6 +156,10 @@ export class Feet {
       q.ankle = { x: lerp(q.ankle.x, hip.x + f * s.x, w), y: lerp(q.ankle.y, hip.y + s.y, w) };
     }
     q.pitch = lerp(q.fromPitch, strike, smooth(t * 1.15)); q.slope = lerp(q.fromSlope, slope, smooth(t));
+    // The foot hangs from the shin: in a run the toes trail behind the lifted leg, and the ankle never folds further than it can.
+    const shin = shinLean(hip, q.ankle, f), trail = r * smooth(t / .15) * smooth((.85 - t) / .4), sole = lerp(q.pitch + q.slope, shin - TRAIL, trail);
+    const want = clamp(sole, shin - POINT, lerp(shin + FLEX, Math.max(shin + FLEX, strike + slope), smooth((t - .78) / .16))) - q.slope, turn = 24 * c.dt;
+    q.pitch = clamp(want, was - turn, was + turn);
     q.ankle = this.clear(q.ankle, q.pitch + q.slope);
   }
 
@@ -239,7 +252,7 @@ export class Feet {
       if (q.mode !== 'plant') return;
       const past = (hips[i].x - q.x) * f, backwards = c.vx * f < -.1;
       let p = q.strike * (1 - smooth(q.since / .1));
-      if (!backwards && this.moving) p -= clamp((past - .16) * 2.6, 0, .95);
+      if (!backwards && this.moving) p -= clamp((past - .16) * 2.6, 0, .95) * (1 - .6 * c.style); // a sprinter straightens the leg first
       const far = (pitch: number) => { const a = this.roll(q.x, pitch, q.slope); return Math.hypot(a.x - hips[i].x, a.y - hips[i].y) > LEG * .99; };
       // Out of reach: let the heel come up (or the toes, when the foot is far in front).
       if (far(p)) { const s = past > -.2 ? -1 : 1; for (let k = 0; k < 30 && far(p); k++) p += s * 2 * RAD; }

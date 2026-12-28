@@ -219,7 +219,7 @@ export class Puppet {
     this.world.step(dt, 10, 6);
     // Safety: a part torn away by a snag is put straight back on its joint.
     this.parts.forEach((q, i) => {
-      if (this.split(i) < .05) return;
+      if (this.split(i) < .05) { if (i > HEAD) this.unbury(q, i); return; }
       const a = this.joints[i].getAnchorA(), b = this.joints[i].getAnchorB(), c = q.getPosition();
       const at = { x: c.x + a.x - b.x, y: c.y + a.y - b.y };
       q.setTransform(at, this.clearAngle(i, at, q.getAngle()));
@@ -297,6 +297,13 @@ export class Puppet {
       if (at.y + t.y > this.ground(at.x + t.x) - .02) return a;
     }
     return ang;
+  }
+  /** A weakened leg can be pressed into the ground by the body above it: turn it out at its joint, a little every tick. */
+  private unbury(b: Rigid, i: number) {
+    const tip = isFoot(i) ? { x: F.toe * this.facing, y: -F.height } : { x: 0, y: -PARTS[i].len }, out = wayOut(this.ground, b.getWorldPoint(tip));
+    if (Math.hypot(out.x, out.y) < .05) return;
+    const at = b.getPosition(), ang = b.getAngle();
+    b.setTransform(at, ang + clamp(this.clearAngle(i, at, ang) - ang, -.12, .12));
   }
   /** Loose limbs do not always collide with the ground: stop any about to go through it, and bring back any that did. */
   private floor(dt: number) {

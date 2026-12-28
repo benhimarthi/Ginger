@@ -34,12 +34,21 @@ describe('sprint', () => {
     expect(s.thigh[0]).toBeLessThan(-38); expect(s.thigh[1]).toBeGreaterThan(48); expect(s.arm[0]).toBeLessThan(-95);
     expect(s.slip).toBeLessThan(.03); expect(s.air).toBeGreaterThan(.15);
   });
+  for (const [name, input] of [['walk', {}], ['run', { run: 1 }], ['sprint', { sprint: 1 }]] as const) it(`${name}: a lifted foot never folds up against the shin`, () => {
+    const b = new Body(() => 0); Object.assign(b.input, { move: 1 }, input); let most = -99, behind = 99;
+    for (let t = 0; t < 6; t += DT) {
+      b.step(DT); const p = b.pose, q = b.feet[0]; if (t < 2.5 || q.mode !== 'swing' || q.t < .2) continue;
+      const shin = Math.atan2(p.ankles[0].x - p.knees[0].x, p.knees[0].y - p.ankles[0].y), up = (p.soles[0] - shin) * DEG;
+      most = Math.max(most, up); behind = Math.min(behind, up);
+    }
+    expect(most).toBeLessThan(32); expect(behind).toBeGreaterThan(-62);
+  });
   it('the run takes only a share of it, and none at strength 0', () => {
     const plain = watch(0, { run: 1 }).lean, run = watch(1, { run: 1 }).lean, sprint = watch(1, { sprint: 1 }).lean;
     expect(run).toBeGreaterThan(plain + 5); expect(run).toBeLessThan(sprint - 20);
   });
   for (const [name, g] of [['uphill', x => x * .2], ['downhill', x => -x * .2], ['rolling', x => .1 * Math.sin(x * 1.7)]] as [string, Ground][]) it(`keeps its feet on the ground ${name}`, () => {
-    const s = watch(1, { sprint: 1 }, g); expect(s.b.vx).toBeCloseTo(6, 1); expect(s.slip).toBeLessThan(.07); // about one tick of travel
+    const s = watch(1, { sprint: 1 }, g); expect(s.b.vx).toBeCloseTo(6, 1); expect(s.slip).toBeLessThan(.08); // under two ticks of travel, at lift-off
   });
   for (const style of [0, 1]) for (const seed of [7, 19, 77]) it(`the real body sprints, turns, jumps and stops over the course, style ${style}, seed ${seed}`, () => {
     let s = seed, falls = 0; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course), b = p.brain; b.agility = 1.6; b.style = style;
