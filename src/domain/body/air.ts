@@ -11,9 +11,11 @@ export interface Flight {
   over?: number;
   /** The kind of jump, after a reference of its own, and how far it dares to go into it, 0 to 1. */
   how?: How; bold?: number;
+  /** Stepping off an edge, the leg that steps out. */
+  first?: number;
 }
-/** Running: a hurdling leap, or feet first and leaning back. Down from a height: stepping off, or a jump off both feet. */
-export type How = 'hurdle' | 'feet' | 'step' | 'drop';
+/** Running: a hurdling leap, or feet first and leaning back. Down from a height: stepping off, a longer fall after stepping off, or a jump off both feet. */
+export type How = 'hurdle' | 'feet' | 'step' | 'fall' | 'drop';
 /** thigh, knee bend, sole against the shin */
 type Leg = [number, number, number];
 /** upper arm, elbow bend */
@@ -59,11 +61,20 @@ const KINDS: Record<How, Moment[]> = {
   ],
   // One foot steps out into the air, the other one follows, and both land together.
   step: [
-    [0, [40, 48, -8], [6, 44, -35], [25, 40], [35, 40], 9],
-    [.3, [48, 14, 2], [-6, 54, -40], [58, 24], [50, 24], 4],
+    [0, [40, 44, -6], [-10, 26, -45], [25, 40], [35, 40], 9],
+    [.28, [54, 16, 4], [-14, 50, -42], [58, 24], [50, 24], 4],
     [.6, [30, 15, 2], [4, 46, -28], [60, 30], [52, 30], 4],
-    [.82, [14, 18, 4], [10, 30, -6], [50, 45], [42, 45], 8],
-    [1, [24, 32, 8], [15, 30, 10], [28, 50], [20, 50], 16],
+    [.82, [20, 20, 4], [12, 28, -4], [22, 70], [14, 70], 4],
+    [1, [34, 36, 8], [26, 34, 10], [-15, 70], [-22, 70], 10],
+  ],
+  // The same step into the air, but there is time to fall: the arms fly up, the shins trail and the legs pass each other, then everything reaches for the ground.
+  fall: [
+    [0, [40, 44, -6], [-10, 26, -45], [25, 40], [35, 40], 9],
+    [.2, [60, 20, 4], [-16, 46, -42], [82, 30], [66, 30], 3],
+    [.42, [34, 56, -22], [6, 64, -48], [138, 38], [118, 44], -8],
+    [.6, [4, 62, -46], [34, 50, -20], [158, 28], [142, 34], -9],
+    [.8, [24, 22, 0], [18, 30, -8], [92, 50], [80, 50], 3],
+    [1, [34, 36, 8], [26, 34, 10], [0, 65], [-10, 65], 12],
   ],
   // The arms throw the body up and stretch it like a bow, shins trailing; the legs come forward again for the landing.
   drop: [
@@ -91,17 +102,19 @@ function blend<T extends number[]>(k: T[], f: Flight): T {
   const mid = f.lead < 0 ? smooth((f.since - .07) / .26) : smooth(f.since / .2), down = smooth(1 - f.left / (f.lead < 0 ? .42 : .5));
   return k[0].map((a, i) => lerp(lerp(a, k[1][i], mid), k[2][i], down)) as T;
 }
+/** In a long fall the limbs never hold still: they feel for a balance that is not there. */
+const flail = (f: Flight, i: number, by: number) => f.how === 'fall' ? by * Math.sin(f.since * 11 + i * 2.4) * smooth((Math.min(f.since, f.left) - .12) / .25) : 0;
 /** Ankle from the hip for a body facing right, and the angle of the sole. */
 export function airLeg(f: Flight, i: number): { ankle: Vec; sole: number } {
-  const own = f.how && moment(f, .045, m => m[i === Math.max(0, f.lead) ? 1 : 2]);
+  const own = f.how && moment(f, .045, m => m[i === (f.first ?? Math.max(0, f.lead)) ? 1 : 2]);
   const [thigh, knee, foot] = own || (f.over ? along(i === f.lead ? OVER_LEAD : OVER_TRAIL, f) : blend(f.lead < 0 ? BOTH : i === f.lead ? LEAD : TRAIL, f));
   // Off both feet the legs are never quite together.
-  const a = (thigh + (f.lead < 0 && !own ? (i ? -7 : 7) : 0)) * RAD, b = a - knee * RAD;
+  const a = (thigh + flail(f, i, 9) + (f.lead < 0 && !own ? (i ? -7 : 7) : 0)) * RAD, b = a - knee * RAD;
   return { ankle: { x: Math.sin(a) * SIZE.thigh + Math.sin(b) * SIZE.shin, y: -Math.cos(a) * SIZE.thigh - Math.cos(b) * SIZE.shin }, sole: b + foot * RAD };
 }
 /** Shoulder and elbow angles, in radians. The arms work against the legs in a leap and throw the body up in a jump. */
 export function airArm(f: Flight, i: number): [number, number] {
-  if (f.how) { const [a, b] = moment(f, .04, m => m[i === Math.max(0, f.lead) ? 3 : 4]); return [a * RAD, b * RAD]; }
+  if (f.how) { const [a, b] = moment(f, .04, m => m[i === (f.first ?? Math.max(0, f.lead)) ? 3 : 4]); return [(a + flail(f, i, 16)) * RAD, (b + flail(f, i + 1, 10)) * RAD]; }
   const [a, b] = f.over ? along(i === f.lead ? OVER_LEAD_ARM : OVER_TRAIL_ARM, f) : blend(f.lead < 0 ? BOTH_ARM : i === f.lead ? LEAD_ARM : TRAIL_ARM, f);
   return [(a + (f.lead < 0 ? (i ? -9 : 6) : 0)) * RAD, b * RAD];
 }

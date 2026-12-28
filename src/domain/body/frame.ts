@@ -8,6 +8,8 @@ export interface Frame {
   heavy: number; hz: number;
   facing: Facing;
   x: number; vx: number; speed: number;
+  /** Taking up a landing: both feet stay where they are. */
+  stay: boolean;
   /** Direction of travel. */
   dir: number;
   accel: number;

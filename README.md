@@ -76,7 +76,7 @@ Jump poses are in `src/domain/body/air.ts`. After five reference videos:
 - running, a tap: a hurdling leap, front leg shot out, the other folded under and stepping through;
 - running, charged a little: feet first, both legs up in front, leaning back (further with more mastery), down on one foot and on;
 - running, charged more than 60%, from 40% mastery and with clear level ground ahead: headlong onto the hands and over into a roll (`plunge.ts`). Without the mastery it goes feet first and rolls after landing;
-- walking off an edge: one foot steps out, both land together, arms held out in front;
+- walking off an edge: one foot pushes off, the other leg steps out, both land together, arms held out in front. In a longer fall (over about 1.5 m) the arms fly up, the shins trail and the legs pass each other before they reach for the ground. Either way it squats on the spot on both feet and only walks on once the legs have taken it up;
 - jumping down from at least 0.8 m: the body stretches like a bow with the arms up, then lands deep with both hands on the ground.
 
 With a wall, a gap, a platform or a rope in reach, a running jump keeps the arms ready in front instead. On level ground, standing or walking, it is a two-footed jump.

@@ -134,7 +134,7 @@ export class Feet {
 
   private advanceGait(c: Frame) {
     const was = this.moving, [a, b] = this.list;
-    this.moving = c.grounded && c.speed > (was ? .12 : .3);
+    this.moving = c.grounded && !c.stay && c.speed > (was ? .12 : .3);
     if (!this.moving) return;
     if (!was) {
       // Start with the trailing foot, or carry on if one is already in the air.
@@ -207,7 +207,7 @@ export class Feet {
   private keepBalance(c: Frame) {
     const [a, b] = this.list, f = c.facing;
     this.stepRest -= c.dt;
-    if (!c.grounded || this.moving || this.stepRest >= 0 || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
+    if (!c.grounded || c.stay || this.moving || this.stepRest >= 0 || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
     const front = (a.x - b.x) * f >= 0 ? 0 : 1, home = (i: number) => c.x + f * (i === front ? .11 : -.1);
     const off = this.list.map((q, i) => Math.abs(home(i) - q.x)), worst = off[0] > off[1] ? 0 : 1;
     if (off[worst] <= .12) return;
@@ -270,6 +270,11 @@ export class Feet {
   at(i: number) { return this.list[i].x; }
   pusher(hipX: number) { return this.list.findIndex(q => q.mode === 'plant' && (hipX - q.x) * this.facing > -.05); }
   /** Which leg goes first when there is no foot to push with. */
+/** Over an edge at x: the leg that steps out. The one already on its way or ahead of the body; otherwise the front foot pushes off and the other leg swings through. */
+  stepping(x: number) {
+    const i = this.list.findIndex(q => q.mode === 'swing'), front = this.foremost;
+    return i >= 0 ? i : (this.list[front].ankle.x - x) * this.facing > .08 ? front : 1 - front;
+  }
   get foremost() { return (this.list[0].ankle.x - this.list[1].ankle.x) * this.facing >= 0 ? 0 : 1; }
   /** Feet on the ground stay there and push until the leg is straight. */
   leaveGround() { this.list.forEach(q => { q.push = q.mode === 'plant' || q.mode === 'slide'; q.mode = 'air'; }); }

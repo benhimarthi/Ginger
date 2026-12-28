@@ -120,6 +120,8 @@ const FEET = .12, FLOAT = .85;
 const HEADLONG = .6, HIGH = .9, PLUNGE = 5.2;
 /** Jumping down at least this far, m, the body stretches out; stepping off, a landing faster than this, m/s, takes a hand. */
 const DEEP = .8, STEEP = 6;
+/** Falling for longer than this, s, after stepping off an edge, the arms fly up. Back on the ground it moves on once this little is left to absorb. */
+const FALL_TIME = .55, SETTLED = .55;
 
 /** Force of a blast that one handspring uses up. */
 const SPEND = .22;
@@ -231,6 +233,8 @@ export class Body {
   private flight: Flight = { since: 0, left: 1, lead: -1 };
   /** What is left of a landing to absorb, 0 to 1. */
   private absorb = 0;
+  /** Down from a height, both feet stay where they landed until the legs have taken it up. */
+  private settling = false;
   /** Seconds left in which a jump press still counts, so pressing just before landing works. */
   private jumpAsk = 0;
   private lastVx = 0;
@@ -401,7 +405,8 @@ export class Body {
     const slope = slopeOf(this.ground, this.x), scramble = this.scramble.step(this.scrambling(slope) ? 1 : 0, 2.5, 1, dt);
     const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
     const hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
-    const want = manual ? way * lerp(pace, brisk, hike) * ease : this.pull;
+    this.settling &&= this.grounded && this.absorb > SETTLED && this.jumpT < 0;
+    const want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease : this.pull;
     // In the air there is little to push against, and nothing at all that slows down a body flying the way it wants to go.
     const grip = !this.grounded && this.flight.over ? 0 : (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : want * this.vx > 0 && Math.abs(want) < Math.abs(this.vx) ? .2 : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
@@ -410,7 +415,7 @@ export class Body {
     else this.vx += clamp(want - this.vx, -grip * dt, grip * dt);
     this.stopAtWall();
     const skid = this.skid.step(this.sliding ? 1 : 0, 3, 1, dt), hold = this.sliding ? 1 - clamp(skid, 0, 1) : 1 - hike * clamp((2.8 - Math.abs(this.vx)) / .8, 0, 1); // back on its feet, the stride must fit the speed at once
-    if (manual && this.vx * way > -.05 && this.facing !== way) this.flip();
+    if (manual && !this.settling && this.vx * way > -.05 && this.facing !== way) this.flip();
     const under = this.ground(this.x);
     this.x += this.vx * dt;
     if (this.grounded && under - this.ground(this.x) > .5) this.dropOff();
@@ -436,7 +441,7 @@ export class Body {
       still: 1 - clamp(speed / .5, 0, 1),
       // Shorter, quicker steps on slopes and stairs, as people take.
       cycle: lerp(lerp(1.2, lerp(.98, WALK.cycle, this.style), clamp(speed / 1.45, 0, 1)) * (1 - 1.2 * grade), lerp(RUN.cycle, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(lerp(.34, RUN.duty, this.style), SPRINT_DUTY, sprint) - .3 * grade + .28 * scramble, jog),
-      climb, slide: skid, scramble, grounded: this.grounded,
+      climb, slide: skid, scramble, grounded: this.grounded, stay: this.settling,
     };
     if (this.gap && this.grounded) frame.cycle *= strideTo(this.gap, facing, this.x, speed, this.footwork.nextLanding() ?? 0, frame.cycle, frame.duty);
     return frame;
@@ -460,7 +465,8 @@ export class Body {
   /** Walked off an edge: from here on it falls. */
   private dropOff() {
     this.ledge = null; this.grounded = false; this.jumpT = this.slideT = -1; this.height.v = Math.min(0, this.height.v);
-    this.flight = { since: .1, left: 1, lead: Math.abs(this.vx) > LEAP ? this.footwork.foremost : -1, how: 'step' };
+    const time = (x: number) => fallTime(0, this.height.x - this.ground(x) - STAND * .93, GRAVITY), drop = time(this.x), left = Math.max(drop, time(this.x + this.vx * drop));
+    this.flight = { since: 0, left, lead: Math.abs(this.vx) > LEAP ? this.footwork.foremost : -1, how: left > FALL_TIME ? 'fall' : 'step', first: this.footwork.stepping(this.x) };
     this.footwork.leaveGround();
   }
   /** Is the edge it leapt for still within the arms' reach on this way down? */
@@ -591,7 +597,7 @@ export class Body {
   private quiet(dt: number, grounded: boolean): Frame {
     return {
       dt, heavy: this.heavy, hz: 1 / this.heavy, facing: this.facing, x: this.x, vx: 0, speed: 0, dir: this.facing, accel: 0, run: 0, sprint: 0, mix: [], style: 0, bow: 0,
-      still: 1, cycle: 1, duty: .6, climb: 0, slide: 0, scramble: 0, grounded,
+      still: 1, cycle: 1, duty: .6, climb: 0, slide: 0, scramble: 0, grounded, stay: false,
     };
   }
   private bendTo(c: Frame, plan: Plan) {
@@ -793,9 +799,10 @@ export class Body {
       return;
     }
     const hard = clamp((hit - HARD) / 2 + .5, 0, 1) * (hit > HARD ? 1 : 0), { how } = this.flight;
-    this.catch = how === 'drop' ? 'hands' : how === 'step' && hit < STEEP ? 'arms' : 'hand';
+    this.catch = how === 'drop' || how === 'fall' && hit >= STEEP ? 'hands' : how === 'step' || how === 'fall' ? 'arms' : 'hand';
     this.slam = hard;
     this.absorb = Math.max(clamp(hit / 4.2, 0, 1) * (lead < 0 ? 1.15 : .35), hard * (this.catch === 'hand' ? 1.7 : 2.1));
+    if (this.catch !== 'hand' && (lead < 0 || hard)) { this.settling = c.stay = true; this.vx *= .35; }
     this.footwork.land(c, hard ? -1 : lead);
   }
   /** Running, on firm ground and not about to jump. */

@@ -50,6 +50,21 @@ describe('jumps after the reference videos', () => {
     const land = r.at(1); expect(Math.abs(land.ankles[0].x - land.ankles[1].x)).toBeLessThan(.2); expect(Math.abs(land.ankles[0].y - land.ankles[1].y)).toBeLessThan(.08);
     const deep = r.shots.reduce((a, z) => (z.q.pelvis.y < a.q.pelvis.y ? z : a)).q; expect(deep.pelvis.y).toBeLessThan(.65); for (const h of deep.hands) { expect(fore(deep, h)).toBeGreaterThan(.45); expect(h.y).toBeGreaterThan(.5); }
   });
+  for (const [drop, control] of [[1.1, .5], [2.3, 0], [2.3, 1], [4, .5]]) it(`walking on over an edge ${drop} m high, mastery ${control}: falls, takes it up on the spot with both feet, then walks on`, () => {
+    const r = film({}, null, 0, { drop, control, x: -2 }); sound(r); expect(r.dived || r.rolled).toBe(false);
+    if (drop > 1.5) { // a long fall: arms up, shins trailing, and the legs pass each other
+      expect(Math.max(...r.shots.filter(s => s.flying).map(s => Math.min(...s.q.hands.map((h, i) => h.y - s.q.shoulders[i].y))))).toBeGreaterThan(.3);
+      const front = new Set(r.shots.filter(s => s.flying && Math.abs(s.q.ankles[0].x - s.q.ankles[1].x) > .06).map(s => s.q.ankles[0].x > s.q.ankles[1].x)); expect(front.size).toBe(2);
+    }
+    const down = r.shots.filter(s => s.t > r.air + .12 && s.t < r.air + .5), low = Math.min(...down.map(s => s.q.pelvis.y)); expect(low).toBeLessThan(.65); expect(low).toBeGreaterThan(.3);
+    for (const { q } of down) { for (const i of [0, 1]) { expect(q.ankles[i].y).toBeLessThan(.12); expect(fore(q, q.knees[i])).toBeGreaterThan(fore(q, q.ankles[i])); expect(q.knees[i].y).toBeGreaterThan(.2); } expect(Math.abs(q.ankles[0].x - down[0].q.ankles[0].x)).toBeLessThan(.05); }
+    expect(r.b.vx).toBeGreaterThan(1.2); expect(r.shots.at(-1)!.q.pelvis.y).toBeGreaterThan(.8);
+  });
+  it('a jump asked for in the squat still charges and goes', () => {
+    const p = new Puppet((x: number) => (x < 0 ? 2.3 : 0), -1.5), b = p.brain; b.agility = 1.6; b.control = .5; b.input.move = 1; let since = -1, up = false;
+    for (let t = 0; t < 6; t += DT) { p.step(DT); if (since < 0 && b.grounded && b.x > 0 && b.pose.pelvis.y < .7) { since = t; b.input.jump = true; } if (since >= 0 && t < since + .6) up ||= !b.grounded; }
+    expect(up).toBe(true); expect(p.state).toBe('up');
+  });
   for (const drop of [1.2, 2]) it(`jumping down ${drop} m: stretched with the arms up, then deep with both hands on the ground`, () => {
     const r = film({}, -.7, .1, { drop, x: -2, stop: true }); sound(r);
     const mid = r.at(.5); for (const h of mid.hands) expect(h.y).toBeGreaterThan(mid.head.y); for (const a of mid.ankles) expect(fore(mid, a)).toBeLessThan(.05);
