@@ -40,23 +40,25 @@ describe('walls', () => {
   describe('jump control', () => {
     /** One full leap at the tall wall. */
     const leap = (sprint: boolean, control: number, kick = false) => {
-      let held = 0, feet = 9, hand = 9, still = 9, off = 0;
+      let held = 0, feet = 9, hand = 9, still = 9, off = 0, up = 0;
       const r = go(sprint ? -26 : -30, { move: -1, run: 1, sprint: +sprint }, sprint ? .6 : .8, 1.1, 7, (p, t) => {
         const b = p.brain, q = p.pose();
         if (b.perched) {
-          held += DT; if (held > .3 && held < .45) { feet = Math.min(feet, Math.max(...q.ankles.map(a => Math.abs(a.x + 38)))); hand = Math.min(hand, Math.abs(q.hands[0].x + 38)); still = Math.min(still, Math.abs(b.vx)); }
+          held += DT; if (held > .3 && held < .45) { feet = Math.min(feet, Math.max(...q.ankles.map(a => Math.abs(a.x + 38)))); hand = Math.min(hand, Math.max(...q.hands.map(h => Math.abs(h.x + 38)))); still = Math.min(still, Math.abs(b.vx)); }
           if (kick && held > .4) b.input.jump = true;
         } else if (held && !b.grounded) off = Math.max(off, b.x + 38);
-        for (const a of [...q.knees, q.head]) expect(a.x).toBeGreaterThan(-38.12);
+        // From the wall down to standing, no arm is thrown up.
+        if (held > .1) for (const h of q.hands) up = Math.max(up, h.y - q.shoulders[0].y);
+        for (const a of [...q.knees, ...q.hands, q.head]) expect(a.x).toBeGreaterThan(-38.12);
       }, control);
-      return { ...r, held, feet, hand, still, off };
+      return { ...r, held, feet, hand, still, off, up };
     };
     it('decides between a crash and a landing, by speed', () => {
       expect([0, .2, .5, 1].map(k => leap(false, k).result)).toEqual(['hit a wall', 'hit a wall', '', '']);
       expect([0, .5, 1].map(k => leap(true, k).result)).toEqual(['hit a wall', 'hit a wall', '']);
     });
-    it('lands with both feet and a hand on the wall, holds, then slides down and stands', () => {
-      const r = leap(false, 1); expect(r.feet).toBeLessThan(.13); expect(r.hand).toBeLessThan(.1); expect(r.still).toBeLessThan(.5); expect(r.held).toBeGreaterThan(1);
+    it('lands with both feet and both hands on the wall, holds, then slides down and stands', () => {
+      const r = leap(false, 1); expect(r.feet).toBeLessThan(.13); expect(r.hand).toBeLessThan(.1); expect(r.up).toBeLessThan(.4); expect(r.still).toBeLessThan(.5); expect(r.held).toBeGreaterThan(1);
       expect(r.p.state).toBe('up'); expect(r.p.brain.grounded).toBe(true); expect(r.p.pose().pelvis.y).toBeGreaterThan(.85); expect(r.p.pose().pelvis.y).toBeLessThan(1);
     });
     it('jump kicks off the wall, away from it', () => { const r = leap(false, 1, true); expect(r.off).toBeGreaterThan(2); expect(r.p.state).toBe('up'); });

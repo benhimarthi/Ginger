@@ -307,7 +307,7 @@ export class Body {
     this.vx = 0; this.x -= way * (REACH - d);
   }
 
-  /** On the wall: the legs soak up the speed, a hand steadies, then the grip slowly goes. Jump kicks off. */
+  /** On the wall: the legs soak up the speed, the hands steady, then the grip slowly goes. Jump kicks off. */
   private holdWall(on: { wall: number; way: Facing; t: number }, dt: number) {
     const { input } = this, h = this.height, { way } = on, hz = 1 / this.heavy;
     on.t += dt;
@@ -610,17 +610,22 @@ export class Body {
       s.x.v = clamp(s.x.v, -6 - 6 * c.style, 6 + 6 * c.style);
     }
     if (c.scramble > .01 && this.grounded) { speed = lerp(speed, 14, c.scramble); damp = lerp(damp, 1, c.scramble); }
+    if (this.perch) { // reach straight for the wall, whatever the arms were doing in the leap
+      speed = 9; damp = 1;
+      if (this.perch.t <= dt) { s.x.v *= .3; s.y.v *= .3; }
+    }
     s.x.step(goal.x, speed * hz, damp, dt); s.y.step(goal.y, speed * hz, damp, dt);
+    // A wall stops the hand; ground only lifts it.
+    const side = Math.sign(s.x.x - this.x), wall = wallAhead(this.ground, this.x, side, .9), most = wall.d - .035;
+    if (wall.top > s.y.x && (s.x.x - this.x) * side > most) { s.x.x = this.x + side * most; s.x.v = 0; }
     s.y.x = Math.max(s.y.x, this.ground(s.x.x) + .04);
     return { x: s.x.x, y: s.y.x };
   }
   /** A free arm swings against its own leg, and the elbow folds up when running. */
   private hangingHand(c: Frame, plan: Plan, i: number, shoulder: Vec, pelvisX: number, chest: number, r: number): Vec {
     const f = c.facing, leg = clamp((this.feet[i].ankle.x - pelvisX) * f / .45, -1, 1) * (1 - c.still);
-    if (this.perch) { // one hand on the wall above, the other arm swept back
-      if (!i) return { x: this.perch.wall - f * .035, y: shoulder.y + .2 };
-      return { x: shoulder.x - f * .42, y: shoulder.y + .22 };
-    }
+    // Both hands on the wall, one higher than the other.
+    if (this.perch) return { x: this.perch.wall - f * .035, y: shoulder.y + (i ? .3 : .06) };
     const toil = Math.max(0, c.climb); // climbing, the arms pump harder
     let a = -leg * lerp(.38, .8, r) * (1 + 1.6 * toil) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
     let bend = lerp(.28, 1.5, r) + toil * 1.6 * (1 - r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
