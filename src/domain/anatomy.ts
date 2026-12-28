@@ -6,4 +6,4 @@ export const SIZE = {
 export const LEG = SIZE.thigh + SIZE.shin;
 export const ARM = SIZE.upper + SIZE.fore;
 /** Pelvis height when standing relaxed. */
-export const STAND = .93;
+export const STAND = .95;

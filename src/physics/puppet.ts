@@ -294,7 +294,7 @@ export class Puppet {
       let deep = 0;
       for (const [x, y] of pts) { const w = b.getWorldPoint({ x, y }); deep = Math.max(deep, this.ground(w.x) - w.y + (i === HEAD && !y ? 0 : thick)); }
       if (deep < .012) return;
-      const v = b.getLinearVelocity(), out = this.split(i) > .04 ? Math.min(.6, deep * 5) : Math.min(5, deep * 25);
+      const v = b.getLinearVelocity(), out = this.split(i) > .04 ? Math.min(.6, deep * 5) : Math.min(9, deep * 45);
       if (v.y < out) b.setLinearVelocity({ x: v.x * .9, y: out });
     });
   }

@@ -17,6 +17,11 @@ import type { Frame } from './frame';
 import { Limbs } from './limbs';
 import { bendSpine, centreOfMass, chestLean, shoulderOf, sideOf, spinePoints, spread, type Trunk } from './trunk';
 
+/** How hard the hips may brake a descent, m/s². Lower starts sinking earlier. */
+const SINK = 4;
+/** Share of the full leg length used when a leg carries the walking body: nearly straight, never locked. */
+const STRAIGHT = .993;
+
 /** The pose the trunk is heading for. */
 interface Plan { trunk: Trunk; offset: Vec; baseY: number; footing: number; lean: number; crouch: number }
 
@@ -54,6 +59,7 @@ export class Body {
   private gaze = new Spring();
   private crouch = new Spring();
   private lean = new Spring();
+  private grade = new Spring();
   private hand = [0, 1].map(() => ({ x: new Spring(), y: new Spring() }));
   private pull = 0;
   private jumpT = -1;
@@ -151,12 +157,14 @@ export class Body {
 
     const facing = this.facing, speed = Math.abs(this.vx);
     const run = clamp((speed - this.walkSpeed * 1.1) / Math.max(.5, this.runSpeed - this.walkSpeed * 1.1), 0, 1);
-    const accel = (this.vx - this.lastVx) / dt;
+    const accel = (this.vx - this.lastVx) / dt, steep = Math.abs(this.ground(this.x + .4) - this.ground(this.x - .4)) / .8;
+    const grade = this.grade.step(clamp(steep, 0, .3), 2, 1, dt);
     this.lastVx = this.vx;
     return {
       dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run,
       still: 1 - clamp(speed / .5, 0, 1),
-      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)), .6, run), duty: lerp(.61, .37, run),
+      // Shorter, quicker steps on slopes and stairs, as people take.
+      cycle: lerp(lerp(1.2, .98, clamp(speed / 1.35, 0, 1)) * (1 - 1.2 * grade), .6, run), duty: lerp(.61, .37, run),
       grounded: this.grounded,
     };
   }
@@ -204,7 +212,7 @@ export class Body {
   private planTrunk(c: Frame): Plan {
     const { facing: f, run: r, still, hz, dt } = c, { footwork: feet, input } = this, jumping = this.jumpT >= 0;
     const planted = feet.planted;
-    const footing = this.floor.step(this.grounded ? feet.footing() : this.ground(this.x), 3, 1, dt);
+    const footing = this.floor.step(!this.grounded ? this.ground(this.x) : feet.moving ? feet.path(this.x + this.vx * .05) : feet.footing(), feet.moving ? 6 : 3, 1, dt);
     const crouch = this.crouch.step(input.crouch ? 1 : jumping ? .75 : this.stun * .35, (jumping ? 4 : 2.4) * hz, .95, dt);
     const lean = this.lean.step(
       clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + this.stun * .15 + (this.grounded ? 0 : .12), 2.2 * hz, .8, dt);
@@ -269,8 +277,25 @@ export class Body {
       return;
     }
     const tiptoe = offset.y > .01;
-    h.step(Math.min(baseY + offset.y, feet.ceiling(px, .985, tiptoe), feet.landingCeiling(px, this.vx)), (feet.moving ? 4.5 : 3) * hz, .85, dt);
-    const cap = feet.ceiling(px, .997, tiptoe), low = footing + .38;
+    const speed = (feet.moving ? 5 : 3) * hz;
+    // The spring follows late by a known time, so aim that far ahead.
+    const lag = feet.moving ? .85 / (Math.PI * speed) : 0;
+    const path = (t: number) => feet.path(px + this.vx * t);
+    let goal = baseY + offset.y;
+    if (feet.moving) goal += path(lag) - footing + .006;
+    goal = Math.min(goal, feet.ceiling(c, px, STRAIGHT, tiptoe, lag));
+    // Come down in a smooth curve that bottoms out as the foot lands, instead of dropping onto it.
+    // Downhill the whole path sinks as well, so only the rest has to be braked.
+    const next = feet.nextLanding();
+    if (feet.moving && next !== null && next > lag)
+      goal = Math.min(goal, feet.ceiling(c, px, STRAIGHT, tiptoe, next + 1e-6) - Math.min(0, path(next) - path(lag)) + SINK / 2 * (next - lag) ** 2);
+    if (feet.moving) {
+      // Climbing, the front leg pushes the body up at a limited speed instead of springing it up.
+      const push = .35 + 1.5 * Math.max(0, (path(.1) - path(0)) / .1);
+      goal = Math.min(goal, h.x + push * .85 / (Math.PI * speed));
+    }
+    h.step(goal, speed, .85, dt);
+    const cap = feet.ceiling(c, px, .997, tiptoe), low = footing + .38;
     if (h.x > cap) { h.x = Math.max(cap, h.x - 2.2 * dt); h.v = Math.min(h.v, 0); }
     if (h.x < low) { h.x = low; h.v = Math.max(h.v, 0); }
   }

@@ -59,7 +59,7 @@ describe('physical body', () => {
       if (R() < .008) Object.assign(p.brain.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), crouch: R() < .2, jump: R() < .3 });
       if (Math.abs(p.brain.x) > 11.5) p.brain.input.move = -Math.sign(p.brain.x);
     });
-    show('beating', r, p); expect(r.gap).toBeLessThan(.12); expect(r.low).toBeGreaterThan(-.35);
+    show('beating', r, p); expect(r.gap).toBeLessThan(.12); expect(r.low).toBeGreaterThan(-.3);
     Object.assign(p.brain.input, { move: 0, run: 0, crouch: false }); run(p, 9); standing(p);
   });
 });

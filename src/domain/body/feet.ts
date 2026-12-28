@@ -163,24 +163,36 @@ export class Feet {
   }
   /** Rise and fall of a running body, 1 = lowest. */
   beat(duty: number) { return Math.cos(4 * Math.PI * (this.phase - duty / 2)); }
-  /** Highest pelvis from which a planted leg still reaches; the rear foot may roll onto its ball. */
-  ceiling(pelvisX: number, stretch: number, tiptoe: boolean) {
-    return Math.min(...this.planted.map(q => {
-      const behind = (pelvisX - q.x) * this.facing > .03 || tiptoe;
-      const a = this.roll(q.x, behind ? -45 * RAD : 0, q.slope), dx = Math.abs(pelvisX - a.x) + .02;
-      return a.y + Math.sqrt(Math.max(.05, (LEG * stretch) ** 2 - dx * dx));
-    }), 99);
+  /** Height of the line through the last, current and next footholds: a staircase becomes a ramp. */
+  path(x: number) {
+    const pts = this.list.flatMap(q => (q.mode === 'swing' ? [q.x, q.to] : [q.x])).sort((a, b) => a - b);
+    let k = 1;
+    while (k < pts.length - 1 && x > pts[k]) k++;
+    const a = pts[k - 1], b = pts[k], t = b - a < .01 ? .5 : clamp((x - a) / (b - a), 0, 1);
+    return lerp(this.ground(a), this.ground(b), t);
   }
-  /** Sink ahead of a landing, so the front leg meets the ground instead of dropping onto it. */
-  landingCeiling(pelvisX: number, vx: number) {
-    let soon = 99;
-    this.list.forEach(q => {
-      if (q.mode !== 'swing') return;
-      const left = Math.max(0, (1 - q.t) * q.dur), a = this.roll(q.to, q.strike, this.slopeAt(q.to));
-      const dx = Math.abs(pelvisX + vx * left - a.x) + .01;
-      soon = Math.min(soon, a.y + Math.sqrt(Math.max(.05, (LEG * .985) ** 2 - dx * dx)) + Math.max(0, left - .07) * .55);
+  /**
+   * Highest pelvis from which the legs still reach, `ahead` seconds from now: feet about to land already
+   * count and feet about to leave no longer do. This is what carries the hips over a nearly straight leg.
+   */
+  ceiling(c: Frame, pelvisX: number, stretch: number, tiptoe: boolean, ahead = 0) {
+    const px = pelvisX + c.vx * ahead;
+    let top = 99;
+    this.list.forEach((q, i) => {
+      const turn = (this.phase + i * .5) % 1;
+      if (q.mode === 'plant' ? this.moving && ((c.duty - turn + 1) % 1) * c.cycle < ahead : q.mode !== 'swing' || (1 - q.t) * q.dur > ahead) return;
+      const landing = q.mode === 'swing', x = landing ? q.to : q.x, slope = landing ? this.slopeAt(x) : q.slope;
+      // The further the hips are past the foot, the more its heel may lift.
+      const heel = tiptoe ? 1 : clamp(((px - x) * this.facing - .03) / .2, 0, 1);
+      const a = this.roll(x, landing ? q.strike : heel ? -45 * RAD * heel : Math.max(0, q.pitch) * clamp(1 - ahead / .1, 0, 1), slope), dx = Math.abs(px - a.x) + .01;
+      top = Math.min(top, a.y + Math.sqrt(Math.max(.05, (LEG * stretch) ** 2 - dx * dx)));
     });
-    return soon;
+    return top;
+  }
+  /** Seconds until the next foot touches down, or null. */
+  nextLanding() {
+    const left = this.list.filter(q => q.mode === 'swing').map(q => Math.max(0, (1 - q.t) * q.dur));
+    return left.length ? Math.min(...left) : null;
   }
   /** Ground span covered by the planted soles. */
   support(): [number, number] | null {
