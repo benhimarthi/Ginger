@@ -34,7 +34,7 @@ const RUN_LEAN = .15;
 /** Pull of gravity in a jump, m/s². The second one is for a jump button let go early. */
 const GRAVITY = 10.5, CUT = 20;
 /** Share of the ground's angle the body leans into a climb, and back on the way down: more when running, to hold back the extra speed. */
-const LEAN_UP = .75, LEAN_DOWN = .6, LEAN_DOWN_RUN = 1.2;
+const LEAN_UP = 1.05, LEAN_DOWN = .85, LEAN_DOWN_RUN = 1.5;
 /** Speed lost per unit of slope: climbing is hard work, going down only needs some care. */
 const TOIL = 1, CARE = .35;
 
