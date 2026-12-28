@@ -67,6 +67,13 @@ export function climb(o: Obstacle, way: Facing, lead: number, from: Start, heavy
   }, lead, 0);
 }
 
+type Moment = [at: number, x: number, y: number, sole: number];
+/** From propped on straight arms to standing on top: one foot after the other. `D` = share of the time from propped to done. */
+const mounting = (leads: boolean, top: number, D: (q: number) => number, sole: number): Moment[] => leads
+  ? [[D(.22), -.34, top - .12, -.9], [D(.36), -.12, top + .2, -.4], [D(.5), .17, top + sole, 0], [1, .17, top + sole, 0]]
+  : [[D(.42), -.32, top - .3, -1.1], [D(.66), -.16, top + .22, -.7], [D(.92), .32, top + sole, 0], [1, .32, top + sole, 0]];
+const split = (keys: Moment[]): Path['feet'][number] => ({ x: keys.map(k => [k[0], k[1]]), y: keys.map(k => [k[0], k[2]]), sole: keys.map(k => [k[0], k[3]]) });
+
 /**
  * Up something taller than can be climbed from the ground, after a drawn sheet of four poses: a foot high on the wall and a hand
  * against it; stretched out, that hand pushing down and the other reaching up; hanging tucked with the knees at the chest and
@@ -87,9 +94,7 @@ export function scale(o: Obstacle, way: Facing, lead: number, from: Start, speed
       ? [[0, x0, y0, s0], [T(off * .5), Math.min(-.3, Math.max(x0, u0 - .1)), Math.max(y0, floor + .3), -.3], [T(off), wall, step, 1], [T(off + (grab - off) * .45), wall, step, .7], [T(grab), wall - .1, Math.max(step, high - .84), -.3]]
       : [[0, x0, y0, s0], ...(run ? [[T(off * .55), Math.max(x0, u0 - .35), y0 + .03, -.5], [T(off), -.82, floor + .17, -.9]] : [[T(off), x0, y0 + .04, -.5]]) as [number, number, number, number][], [T(grab), -.42, high - .84, -1]];
     keys.push([T(hang), wall, on, .9], [T(mid), wall, on, .8], [T(up), leads ? -.2 : -.25, top - .62, -.6], [T(prop), leads ? -.21 : -.25, top - .56, -.9]);
-    if (leads) keys.push([D(.22), -.34, top - .12, -.9], [D(.36), -.12, top + .2, -.4], [D(.5), .17, top + sole, 0], [1, .17, top + sole, 0]);
-    else keys.push([D(.42), -.32, top - .3, -1.1], [D(.66), -.16, top + .22, -.7], [D(.92), .32, top + sole, 0], [1, .32, top + sole, 0]);
-    return { x: keys.map(k => [k[0], k[1]]), y: keys.map(k => [k[0], k[2]]), sole: keys.map(k => [k[0], k[3]]) };
+    return split([...keys, ...mounting(leads, top, D, sole)]);
   });
   return new Move(o, way, {
     seconds: end, feet, hands: [.04, .1], grip: [T(off + .03), D(.5)], back: run ? 0 : T(pull), quick: true,
@@ -97,6 +102,29 @@ export function scale(o: Obstacle, way: Facing, lead: number, from: Start, speed
     x: [[0, u0], [T(off), run ? -.56 : -.48], [T(grab), -.4], [T(hang), -.4], [T(pull), -.4], [T(mid), -.39], [T(up), -.2], [T(prop), -.18], [D(.25), -.15], [D(.5), .04], [D(.78), .2], [1, .27]],
     y: [[0, from.pelvis.y], [T(off), floor + (run ? 1 : .86)], [T(grab), high], [T(hang), tuck], [T(pull), tuck], [T(mid), Math.max(top - .42, tuck + .1)], [T(up), top + .25], [T(prop), top + .29], [D(.25), top + .36], [D(.5), top + .48], [D(.78), top + .8], [1, top + .92]],
     lean: [[0, from.lean], [T(off), .08], [T(grab), .02], [T(hang), -.17], [T(pull), -.14], [T(mid), .3], [T(up), .68], [T(prop), .76], [D(.5), .5], [D(.78), .25], [1, .08]],
+  }, lead, 0);
+}
+
+/**
+ * A leap that fell short, caught with both hands on the edge: the speed swings the body in and stretches the arms, the feet
+ * brace against the wall, then knees up, pull, and over the edge as in a climb. `vel` is how fast it flew there.
+ */
+export function grab(o: Obstacle, way: Facing, lead: number, from: Start, vel: Vec, heavy: number): Move {
+  const { top, floor } = o, u = (x: number) => (x - o.edge) * way, sole = SIZE.foot.height, u0 = u(from.pelvis.x), y0 = from.pelvis.y, before = .05;
+  const low = Math.max(Math.min(top - .84, y0 - .06), floor + .72), tuck = Math.max(top - .81, low);
+  const swing = .13, hang = .3, knees = hang + .32 * heavy, pull = knees + .06, up = pull + .5 * heavy, prop = up + .14, end = prop + .78 * heavy;
+  const T = (s: number) => s / end, D = (q: number) => T(prop + (end - prop) * q), mid = pull + (up - pull) * .5, wall = -.1;
+  const feet = [0, 1].map((i): Path['feet'][number] => {
+    const leads = i === lead, x0 = u(from.ankles[i].x), a0 = from.ankles[i].y, on = Math.max(tuck + (leads ? .06 : -.07), floor + .4), brace = Math.max(low - (leads ? .3 : .52), floor + .12);
+    return split([[T(-before), x0 - vel.x * way * before, a0 - vel.y * before, from.soles[i]], [0, Math.min(x0, wall), a0, from.soles[i]], [T(swing), wall, Math.min(a0, brace + .08), .7], [T(hang), wall, brace, .8],
+      ...(leads ? [[T(hang + (knees - hang) * .3), wall, brace, .8], [T(knees - .08), wall, on, .9]] : [[T(hang + (knees - hang) * .55), wall, brace, .8], [T(knees), wall, on, .9]]) as Moment[],
+      [T(mid), wall, on, .8], [T(up), leads ? -.2 : -.25, top - .62, -.6], [T(prop), leads ? -.21 : -.25, top - .56, -.9], ...mounting(leads, top, D, sole)]);
+  });
+  return new Move(o, way, {
+    seconds: end, feet, hands: [.03, .07], grip: [0, D(.5)], back: 0, quick: true,
+    x: [[T(-before), u0 - vel.x * way * before], [0, u0], [T(swing), -.39], [T(hang), -.39], [T(knees), -.4], [T(pull), -.4], [T(mid), -.39], [T(up), -.2], [T(prop), -.18], [D(.25), -.15], [D(.5), .04], [D(.78), .2], [1, .27]],
+    y: [[T(-before), y0 - vel.y * before], [0, y0], [T(swing), Math.min(y0 - .02, low + .1)], [T(hang), low], [T(knees), tuck], [T(pull), tuck], [T(mid), Math.max(top - .42, tuck + .1)], [T(up), top + .25], [T(prop), top + .29], [D(.25), top + .36], [D(.5), top + .48], [D(.78), top + .8], [1, top + .92]],
+    lean: [[0, from.lean], [T(swing), .04], [T(hang), .06], [T(knees), -.17], [T(pull), -.14], [T(mid), .3], [T(up), .68], [T(prop), .76], [D(.5), .5], [D(.78), .25], [1, .08]],
   }, lead, 0);
 }
 

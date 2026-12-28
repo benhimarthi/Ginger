@@ -19,7 +19,7 @@ function mountain(x: number): number {
 }
 
 /** Behind the far wall: rooftops, each a little lower than the last, with gaps of 2.6, 3.2 and 4.8 m down to the street. */
-export const ROOFS = [{ from: -78, to: -92, y: 2.9 }, { from: -94.6, to: -106, y: 2.3 }, { from: -109.2, to: -122, y: 2 }, { from: -126.8, to: -141, y: 1.5 }];
+export const ROOFS = [{ from: -78, to: -92, y: 2.9 }, { from: -94.6, to: -106, y: 2.3 }, { from: -109.2, to: -122, y: 2 }, { from: -126.8, to: -141, y: 1.8 }];
 /** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, a long box, and a wall. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {
