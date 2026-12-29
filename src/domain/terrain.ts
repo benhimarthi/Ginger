@@ -37,8 +37,11 @@ export const SLABS: Slab[] = [slab(86, 92, 8.85), slab(90, 97, 11.2), slab(99.6,
 /** A wall with a gap at its foot: solid from `under` to `top`. */
 export interface LowGap { from: number; to: number; under: number; top: number }
 const gap = (from: number, to: number, high: number): LowGap => ({ from, to, under: 6.5 + high, top: 11.5 });
+/** On the last rooftop, for crawling: a low one, and a long one that starts higher and gets lower. */
+export const TUNNEL = [[-140, -137, .62], [-150.5, -147, .62], [-147, -144, .95]];
 /** Beyond the mountain: a short one and a long one to slide through, and one high enough to sneak under. */
-export const GAPS: LowGap[] = [gap(43.5, 44.7, .9), gap(48, 51, .9), gap(54, 55.4, 1.5)];
+export const GAPS: LowGap[] = [gap(43.5, 44.7, .9), gap(48, 51, .9), gap(54, 55.4, 1.5),
+  ...TUNNEL.map(([from, to, high]): LowGap => ({ from, to, under: 1.8 + high, top: 5.6 }))];
 /** What a point at x, y would come down on: a platform it is above or in the upper half of, otherwise the ground. */
 export const surface = (ground: Ground, slabs: readonly Slab[], x: number, y: number) => slabs.reduce((g, s) => (x >= s.from && x <= s.to && y > s.y - s.thick / 2 ? Math.max(g, s.y) : g), ground(x));
 /** An edge to hang from; `way` leads into the wall or platform. */
@@ -76,6 +79,8 @@ export class Decks {
   }
   /** Is the edge here that of a platform, with nothing below it? */
   hollow(x: number, top: number) { return this.slabs.some(s => x > s.from - .1 && x < s.to + .1 && Math.abs(s.y - top) < .01); }
+  /** The lowest underside of a gap or a platform anywhere between these. */
+  lowest(from: number, to: number) { return Math.min(...this.gaps.map(g => (to > g.from && from < g.to ? g.under : Infinity)), ...this.slabs.map(s => (!this.on.has(s) && to > s.from && from < s.to ? s.y - s.thick : Infinity))); }
   /** How far the platform it stands on is above the ground. */
   raised(x: number) { return this.ground(x) - this.base(x); }
   /** The lowest underside over x. */

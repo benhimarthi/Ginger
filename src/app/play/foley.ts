@@ -54,14 +54,14 @@ export class Foley {
     if (now.flipping) { const from = this.turned; this.turned += turn; if (Math.floor(Math.abs(this.turned) - WHOOSH) > Math.floor(Math.abs(from) - WHOOSH) && Math.abs(this.turned) > WHOOSH) this.hit('spin', .75); } else this.turned = 0;
 
     // Feet that step.
-    const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !b.clinging && !b.swimming && !now.flipping && !now.dashing && !now.rolling && !now.tumbling && !b.sliding;
+    const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !b.clinging && !b.swimming && !now.flipping && !now.dashing && !now.rolling && !now.tumbling && !b.sliding && !b.creeping;
     b.feet.forEach((foot, i) => {
       const down = foot.mode === 'plant' || foot.mode === 'slide';
       if (down && !this.down[i] && steps && (b.grounded || b.wallRunning) && !this.quiet && speed > .15) b.wading > .05 ? this.hit('paddle', lerp(.18, .5, clamp(speed / 3, 0, 1)), 1.15) : this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)) * (1 - .5 * b.ducked) /* crouched it treads softly */, low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
       this.down[i] = down;
     });
     // Hands and feet that find a hold: on a ladder, a wall, a ledge, a rope, or the ground in a handspring.
-    const holds = up && (b.climbing || b.clinging || b.recovering);
+    const holds = up && (b.climbing || b.clinging || b.recovering || b.creeping);
     this.ends.forEach((e, i) => {
       const at = ends[i], v = Math.hypot(at.x - e.at.x, at.y - e.at.y) / dt; e.at = { ...at }; if (puppet.gone(i)) return;
       if (v > SWINGS) e.swung = true; else if (v < RESTS && e.swung) { e.swung = false; if (holds) b.laddering ? this.hit('rung', i > 1 ? .5 : .22, i > 1 ? low : 1.15) : i > 1 ? this.hit('step', .4, low) : this.hit('hand', .45); }
@@ -72,7 +72,7 @@ export class Foley {
     if (now.hanging) { if (!was.hanging) this.hit('hand', .6); const way = Math.sign(Math.abs(b.vx) < .3 ? 0 : b.vx); if (way && this.swing && way !== this.swing) this.hit('rope', .55); this.swing = way || this.swing; } else this.swing = 0;
 
     // What goes on: feet that slide, and the wind.
-    this.out.level('slide', up && b.dragging ? clamp(speed / 6, .15, .9) : 0, lerp(.8, 1.25, clamp(speed / 7, 0, 1)));
+    this.out.level('slide', up && b.dragging ? clamp(speed / 6, .15, .9) : up && b.flat > .5 ? clamp(speed * .3, 0, .2) : 0, lerp(.8, 1.25, clamp(speed / 7, 0, 1)));
     this.out.level('wind', (b.grounded && up) || soaked || vy > 0 ? 0 : clamp((-vy - WIND[0]) / (WIND[1] - WIND[0]), 0, 1) ** 1.3, lerp(.8, 1.25, clamp(-vy / WIND[1], 0, 1)));
     for (const g of puppet.blasts) if (g.age <= dt) { const d = g.at.x - q.pelvis.x; this.hit('boom', clamp(.95 * Math.sqrt(g.size) / (1 + Math.abs(d) / 12), 0, 1), g.size ** -.25, clamp(d / 8, -.7, .7)); }
     this.was = now;

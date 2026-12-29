@@ -22,6 +22,8 @@ export interface Commands {
   /** 0 = run, 1 = flat out. Goes beyond `run`. */
   sprint: number;
   crouch: boolean;
+  /** Down on hands and knees, or flat under something low, while it is set. */
+  crawl: boolean;
   /** True for one tick per press. */
   jump: boolean;
   /** True for one tick per press: a flip on open ground. */
@@ -38,7 +40,7 @@ export interface Commands {
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {

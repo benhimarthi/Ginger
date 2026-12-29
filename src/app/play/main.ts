@@ -1,6 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
 import { clamp } from '../../domain/math';
-import { BEAMS, CHASMS, course, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface } from '../../domain/terrain';
+import { BEAMS, CHASMS, course, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
 import { LADDERS } from '../../domain/ladder';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
@@ -75,7 +75,7 @@ addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.
 // ---------- places ----------
 /** Where the menu can take him. */
 const PLACES = {
-  begin: { x: 0, way: 1 }, place: { x: ROOFS[0].from - 2, way: -1 }, slab: { x: SLABS[0].from - 3, way: 1 }, gaps: { x: GAPS[0].from - 5, way: 1 }, ropes: { x: ROPES[0].x - 4, way: 1 },
+  crawl: { x: TUNNEL[0][1] + 3, way: -1 }, begin: { x: 0, way: 1 }, place: { x: ROOFS[0].from - 2, way: -1 }, slab: { x: SLABS[0].from - 3, way: 1 }, gaps: { x: GAPS[0].from - 5, way: 1 }, ropes: { x: ROPES[0].x - 4, way: 1 },
   ladder: { x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { x: LADDERS[1].wall - 3, way: LADDERS[1].way }, along: { x: CHASMS[0].from - 5, way: 1 }, sill: { x: SILLS[0].from - 2, way: 1 }, water: { x: POOLS[0].from - 4, way: 1 }, rings: { x: HOOK_PITS[0].from - 5, way: 1 },
 } as const;
 type Place = keyof typeof PLACES;
@@ -125,7 +125,7 @@ shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read(); menu.read(gamepad.pad, real);
   if (menu.open) { report(); shapes.scene.render(); return; }
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
-  stay.apply(want, controls.held.duck, brain, puppet.state === 'up');
+  stay.apply(want, controls.held.duck, brain, puppet.state === 'up', real);
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); debris.step(STEP, puppet); foley.step(STEP, puppet); }
   // Look a little ahead when moving fast.

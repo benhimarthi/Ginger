@@ -16,6 +16,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Run | Stick all the way, or left trigger | Shift |
 | Sprint | Right trigger | E |
 | Crouch | B / Circle, or stick down | S or down arrow |
+| Crawl: hold crouch. On hands and knees, or flat on elbows and belly under something lower than 0.88 m (down to 0.58 m), backwards where there is no room to turn. Crouched, he goes down by himself in front of a very low gap. Crouch again or jump gets him up once there is room | Hold B / Circle | Hold S or down arrow |
 | Jump (hold to charge, let go to jump) | A / Cross | Space, W or up arrow |
 | Leap to the next platform: jump while running at a gap. The landing takes up the speed it came with: a hop runs on, more puts a hand down, a lot takes a roll. Just short, it grabs the edge and pulls itself up | A / Cross | Space, W or up arrow |
 | Dash forward: closes the distance at once. Twice: a slide and out of it a roll. The fastest moves (that roll, the quick handspring and the recovery after a blast) leave shadows behind | RB / R1 | R |
@@ -76,6 +77,8 @@ Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.
 Beyond the pit there is a course of seven of them: two climbs, a leap, a third climb, and leaps back down. Platforms count as ground (`Decks` in `terrain.ts`) only for a body that is above them; from below they are a ceiling.
 
 There are four rolls (`src/domain/body/roll.ts`), each after a reference recording: `sprint` (at a sprint, and out of the forward dash), `run`, `stand` (slower than a run) and `land` (out of a landing).
+
+Crawling (`src/domain/body/creep.ts`) places every limb by its share of a round, so hands and knees stay where they were put.
 
 The grappling hook (`src/domain/body/grapple.ts`) catches rings (`RINGS`), edges, ceilings and upright walls within 9 m with nothing in between (`aim.ts`). To all but rings it pulls him (`zip.ts`), and on bare surfaces he holds on by hands and feet (`cling.ts`). On a ring it is the same swing with a line that winds itself in until the feet are clear. The dive into water (`plunge.ts`, `DIVE`) follows a reference recording: over the standing foot, off flat, legs together, in head first.
 

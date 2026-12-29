@@ -16,6 +16,6 @@ export class Controls {
       run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, duck: a.duck || b.duck, jump: a.jump || b.jump, up: a.up || b.up, hop: a.hop || b.hop, flip: a.flip || b.flip, forth: a.forth || b.forth, back: a.back || b.back, hook: a.hook || b.hook, aim: a.aim ?? b.aim,
     }), NOTHING);
     const { move, run, sprint, crouch, jump, up, hop, flip, forth, back, hook } = this.held, aim = hook ? this.held.aim ?? this.aim : was.hook ? this.aim : null; this.aim = hook ? aim : null; // a stick springs back before the button is let go
-    return { move, run, sprint, crouch, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim };
+    return { move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim };
   }
 }

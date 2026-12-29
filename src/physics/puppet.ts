@@ -191,7 +191,7 @@ export class Puppet {
     if (part && other.isStatic()) {
       if (this.off(part.getUserData() as number)) return; // a loose piece
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.rolling || this.brain.creeping || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -340,7 +340,7 @@ export class Puppet {
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        Object.assign(b.input, { move: 0, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null });
+        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null });
         if (!b.gettingUp) this.state = 'up';
       }
       if (this.clutch) {
@@ -553,7 +553,7 @@ export class Puppet {
   private creeping = false;
   /** Lying under something too low to get up in: it drags itself out the nearer way first. */
   private creepOut() {
-    const xs = this.parts.filter((_, i) => !this.off(i)).map(b => b.getWorldCenter().x), min = Math.min(...xs) - .3, max = Math.max(...xs) + .3, g = this.gaps.find(o => max > o.from && min < o.to);
+    const xs = this.parts.filter((_, i) => !this.off(i)).map(b => b.getWorldCenter().x), min = Math.min(...xs) - .55, max = Math.max(...xs) + .55, g = this.gaps.find(o => max > o.from && min < o.to);
     if (!g || this.parts[0].getPosition().y > g.under) return false;
     const way = max - g.from < g.to - min ? -1 : 1;
     this.parts.forEach((b, i) => { if (!this.off(i)) b.setLinearVelocity({ x: way * .9, y: Math.min(0, b.getLinearVelocity().y) }); });
