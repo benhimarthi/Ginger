@@ -161,11 +161,12 @@ it('empties 30 rounds, takes another magazine and goes on while the trigger is h
   const q = ak(1); q.run(1.5, () => ({ pointing: true })); expect(q.q.dead).toBe(true);
 });
 
-it.each([[0, 1], [1, 1], [2, 1], [3, 1], [3, 0]])('when he is not aiming the gun belongs to his hand and swings with the arm (gun %s, run %s)', (n, run) => {
+it.each([[0, 1], [0, 0], [1, 1], [2, 1], [3, 1], [3, 0]])('not aiming, the pistol swings with his arm and a long gun is carried before the chest with both hands (gun %s, run %s)', (n, run) => {
   const r = range(.5, -1, []); r.b.gun = r.b.guns[n]; r.run(.7, t => ({ move: -1, run, pointing: t < .5, shoot: once(t, .5), aim: { x: -1, y: 0 } })); expect(r.b.gun.carried, 'still aiming').toBe(0);
-  r.run(4, () => ({ move: -1, run }), () => {}); r.b.gun.ready(); r.run(1, () => ({ move: -1, run })); let [near, far, low, high] = [9, -9, 9, -9], off = 0;
-  r.run(1, () => ({ move: -1, run }), () => { const p = r.b.pose, g = r.b.gun, x = (p.hands[0].x - p.shoulders[0].x) * r.b.facing; expect(g.carried).toBe(1); near = Math.min(near, x); far = Math.max(far, x); low = Math.min(low, g.tilt); high = Math.max(high, g.tilt); off = Math.max(off, Math.hypot(g.grip.x - p.hands[0].x, g.grip.y - p.hands[0].y)); });
-  expect(far - near, 'the arm swings').toBeGreaterThan(.25); expect(high - low, 'and the gun turns with it').toBeGreaterThan(.3); expect(off).toBeLessThan(.001);
+  r.run(4, () => ({ move: -1, run }), () => {}); r.b.gun.ready(); r.run(1, () => ({ move: -1, run })); let [near, far, low, high] = [9, -9, 9, -9], off = 0, other = 0; const { fore } = r.b.gun.kind;
+  r.run(1, () => ({ move: -1, run }), () => { const p = r.b.pose, g = r.b.gun, x = (p.hands[0].x - p.shoulders[0].x) * r.b.facing; expect(g.carried).toBe(1); near = Math.min(near, x); far = Math.max(far, x); low = Math.min(low, g.tilt); high = Math.max(high, g.tilt); off = Math.max(off, Math.hypot(g.grip.x - p.hands[0].x, g.grip.y - p.hands[0].y)); const d = g.dir(r.b.facing); other = Math.max(other, Math.hypot(p.hands[1].x - g.grip.x - d.x * fore.out, p.hands[1].y - g.grip.y - d.y * fore.out)); });
+  if (n) { expect(far - near, 'close to the chest').toBeLessThan(.08); expect(high - low, 'it rocks a little').toBeGreaterThan(.02); expect(high - low).toBeLessThan(.25); expect(other, 'the other hand on it').toBeLessThan(.05); if (run) expect(Math.abs((high + low) / 2), 'about level').toBeLessThan(.2); else expect(high, 'pointing down').toBeLessThan(-.35); }
+  else { expect(far - near, 'the arm swings').toBeGreaterThan(.25); expect(high - low, 'and the gun turns with it').toBeGreaterThan(.3); } expect(off).toBeLessThan(.001);
   const before = r.shots.length; r.run(.6, t => ({ move: -1, run, pointing: true, shoot: once(t, 7), aim: { x: -1, y: 0 } })); expect(r.shots.length, 'and up it comes to shoot').toBeGreaterThan(before); expect(Math.abs(r.shots[before].y)).toBeLessThan(.2);
 });
 
@@ -178,4 +179,11 @@ it.each([['a flip', { flip: true }], ['the hook', { aiming: true }]])('for %s he
 });
 it('holstered while he loads, he goes on with it when it is out again', () => {
   const r = range(1, -1, []); r.b.gun = r.b.guns[3]; r.b.gun.rounds = 1; r.run(1, t => ({ pointing: t < .6 })); expect(r.b.gun.loading).not.toBeNull(); r.run(1, t => ({ stow: once(t, 1.05) })); expect(r.b.gun.drawn).toBe(false); expect(r.b.gun.rounds).toBe(0); r.run(3, t => ({ stow: once(t, 2.1) })); expect(r.b.gun.rounds).toBe(AK47.rounds);
+});
+
+it.each([1, 3])('the muzzle stays off the ground up and down the hills (gun %s)', n => {
+  for (const [x, way] of [[0, 1], [40, 1], [40, -1]] as const) {
+    const p = new Puppet(course, x, [], SLABS), b = p.brain; b.control = .5; b.place(x, way, .95); b.gun = b.guns[n]; b.gun.ready(); let deep = -9;
+    for (let k = 0; k < 6 / DT; k++) { Object.assign(b.input, IDLE, { move: way, run: 1 }); p.step(DT); if (b.gun.out < 1 || !b.grounded) continue; const m = b.gun.muzzle(b.facing); deep = Math.max(deep, course(m.x) - m.y); } expect(deep).toBeLessThan(0);
+  }
 });
