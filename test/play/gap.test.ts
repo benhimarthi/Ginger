@@ -40,8 +40,8 @@ describe('low gaps', () => {
       expect(b.x).toBeGreaterThan(x - .01); Object.assign(b.input, IDLE); (p as unknown as { fall(t: number): void }).fall(0); for (let j = 0; j < 1800; j++) { p.step(DT); if (p.state !== 'down') cut = Math.max(cut, inside(p.pose(), g)); }
       expect(p.state).toBe('up'); expect(b.x < -.2 || b.x > 3.2).toBe(true); expect(cut).toBeLessThan(.06); }
   });
-  it('whatever is pressed, he ends up on his feet and never deep in the wall', () => {
-    for (let seed = 1; seed <= 16; seed++) { let s = seed * 7919; const R = () => (s = s * 16807 % 2147483647) / 2147483647, gs = [gap(0, 1.2, .9), gap(4, 7, .9), gap(10, 11.4, 1.5)], p = new Puppet(() => 0, -3, [], [], [], gs), b = p.brain, stay = new StayLow(); b.agility = 1.6; b.control = R();
+  for (const part of [0, 1, 2, 3]) it(`whatever is pressed, he ends up on his feet and never deep in the wall, ${part + 1} of 4`, () => {
+    for (let seed = part * 4 + 1; seed <= part * 4 + 4; seed++) { let s = seed * 7919; const R = () => (s = s * 16807 % 2147483647) / 2147483647, gs = [gap(0, 1.2, .9), gap(4, 7, .9), gap(10, 11.4, 1.5)], p = new Puppet(() => 0, -3, [], [], [], gs), b = p.brain, stay = new StayLow(); b.agility = 1.6; b.control = R();
       let want = { ...IDLE }, button = false, bad = 0;
       for (let k = 0; k < 3000; k++) {
         if (k % 40 === 0) { want = { ...IDLE, move: R() < .15 ? 0 : R() < .7 ? 1 : -1, run: +(R() < .6), sprint: +(R() < .3), jump: R() < .15, flip: R() < .08, forth: R() < .08, back: R() < .08 }; button = R() < .35; }
