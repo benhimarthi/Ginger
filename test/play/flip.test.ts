@@ -4,8 +4,8 @@ import { course } from '../../src/domain/terrain';
 
 const DT = 1 / 120, FLAT = () => 0;
 /** Walks or stands for a while, then presses flip. */
-function flip(input: object, { ground = FLAT as (x: number) => number, x = 0, facing = 1 as 1 | -1, warm = 2.5, seconds = 2.5, control = .5 } = {}) {
-  const p = new Puppet(ground, x), b = p.brain; b.agility = 1.6; b.control = control; if (b.facing !== facing) { b.input.move = facing * .3; for (let t = 0; t < .5; t += DT) p.step(DT); b.input.move = 0; }
+function flip(input: object, { ground = FLAT as (x: number) => number, x = 0, facing = 1 as 1 | -1, warm = 2.5, seconds = 2.5, control = .5, luck = 23 } = {}) {
+  const p = new Puppet(ground, x), b = p.brain; b.agility = 1.6; b.control = control; b.luck = luck; if (b.facing !== facing) { b.input.move = facing * .3; for (let t = 0; t < .5; t += DT) p.step(DT); b.input.move = 0; }
   Object.assign(b.input, input); for (let t = 0; t < warm; t += DT) p.step(DT);
   const x0 = b.x, states = new Set<string>(); let turned = 0, tilt = p.pose().tilt, cut = 0, gap = 0, top = 0, arch = 0, flips = 0, was = false, end = x0; b.input.flip = true;
   for (let t = 0; t < seconds; t += DT) {
@@ -30,11 +30,12 @@ describe('the flip button on open ground', () => {
       for (const r of [walk, run, sprint]) { expect(r.flips).toBe(1); expect(r.states).toEqual(['up']); expect(r.cut).toBeLessThan(.06); expect(r.gap).toBeLessThan(.12); }
     });
   }
-  it('takes mastery: below 40% the button is a jump, and an obstacle is vaulted instead', () => {
-    for (const input of [{}, { move: 1 }, { move: 1, run: 1 }, { move: 1, sprint: 1 }]) {
-      const low = flip(input, { control: .35 }); expect(low.flips).toBe(0); expect(low.top).toBeGreaterThan(1.1); expect(low.states).toEqual(['up']); expect(Math.abs(low.turned)).toBeLessThan(1);
-      expect(flip(input, { control: .4 }).flips).toBe(1);
-    }
+  it('a beginner gets half way round and comes down badly; with more skill it works now and then, from 40% always', () => {
+    const tries = (control: number, input: object, n = 12) => { let bad = 0; for (let k = 0; k < n; k++) { const r = flip(input, { control, luck: 100 + k * 7919, seconds: 8, warm: 1.6 }); expect(r.flips).toBe(1); expect(r.p.state).toBe('up'); const down = r.states.includes('down'); if (down) { bad++; expect(r.p.fell?.badly).toBe(true); expect(r.p.fell!.damage).toBeGreaterThan(4); expect(r.p.fell!.damage).toBeLessThan(45); expect(r.p.dead).toBe(false); } else expect(r.p.fell).toBeNull(); } return bad / n; };
+    expect(tries(0, {})).toBe(1); const some = tries(.3, {}); expect(some).toBeGreaterThan(.4); expect(some).toBeLessThan(1); expect(tries(.4, {}, 4)).toBe(0);
+    for (const input of [{ move: 1 }, { move: 1, run: 1 }, { move: 1, sprint: 1 }]) expect(tries(0, input, 4)).toBe(1);
+  });
+  it('an obstacle is still vaulted without the skill to flip over it', () => {
     const block = (x: number) => (x > 7.5 && x < 8.1 ? 1 : 0);
     for (const input of [{ move: 1, run: 1 }, { move: 1, sprint: 1 }]) for (const press of ['jump', 'flip'] as const) for (const [control, flips] of [[.35, 0], [.4, 1]]) {
       const p = new Puppet(block, 0), b = p.brain; b.agility = 1.6; b.control = control; Object.assign(b.input, input); let asked = false, n = 0, was = false, hands = false; const states = new Set<string>();
@@ -92,7 +93,7 @@ describe('the flip button on open ground', () => {
   it('mashed all over the course with everything else, it never breaks', { timeout: 30000 }, () => {
     let s = 9; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Puppet(course, 0), b = p.brain; b.agility = 1.6; b.control = .5;
     for (let k = 0; k < 60 / DT; k++) {
-      if (R() < .008) Object.assign(b.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), sprint: +(R() < .3), crouch: R() < .1, jump: R() < .2 }); if (R() < .012) b.input.flip = true; p.step(DT);
+      if (R() < .008) Object.assign(b.input, { move: Math.floor(R() * 3) - 1, run: +(R() < .5), sprint: +(R() < .3), crouch: R() < .1, jump: R() < .2 }); if (R() < .012) b.input.flip = true; if (p.dead) p.mend(); p.step(DT);
       const q = p.pose(); for (const v of [q.head, q.pelvis, ...q.hands, ...q.ankles]) if (!Number.isFinite(v.x + v.y)) throw new Error('broken pose');
       if (b.flipping && q.pelvis.y < course(q.pelvis.x) + .1) throw new Error(`in the ground at ${b.x}`);
     }

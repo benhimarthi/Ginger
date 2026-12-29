@@ -746,21 +746,28 @@ export class Body {
     }
     if (o.d < ROOM + .1 && speed < .5) this.start(climb(o, way, lead, from, this.effort));
   }
-  /** The flip button: a backflip backwards when standing or walking; at a run backwards but flying on, at a sprint forwards. At a wall, or without the skill for it, it is the same as jump. */
+  /** Where the luck of a beginner starts. */
+  luck = 23;
+  /** Without the skill for it a flip is a gamble, won at most every other time: how far round it gets. */
+  private dare() {
+    const any = () => (this.luck = this.luck * 16807 % 2147483647) / 2147483647, won = any() < .5 * this.control / SKILLED;
+    return won ? 1 : lerp(.45, .72, any());
+  }
+  /** The flip button: a backflip backwards when standing or walking; at a run backwards but flying on, at a sprint forwards. At a wall it is the same as jump. */
   private somersault() {
     const { facing: way } = this, speed = Math.abs(this.vx), running = speed > (this.walkSpeed + this.runSpeed) / 2, lead = this.footwork.foremost;
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.input.crouch || this.stun > .2 || Object.keys(this.reach).length) return;
-    if (!this.skilled) { this.flipAsk = 0; this.input.jump = true; return; }
+    const reach = this.skilled ? 1 : this.dare();
     if (running) {
       const o = openFlip(this.ground, this.x, way, speed), turn = speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1;
       if (obstacleAhead(this.ground, this.x, way, Math.min(5, speed * FLIP_TIME + ROOM))) this.input.jump = true;
-      else if (this.open(way, (o.edge - this.x) * way + flipLanding(o, speed) + .8)) this.turn_ = new Flip(this.pose, { over: o, run: speed }, lead, GRAVITY, turn, this.ground);
-      else { const level = this.ground(this.x), ahead = openFlip(() => level, this.x, way, speed); this.turn_ = new Tumble(this.pose, { over: ahead, run: speed }, lead, GRAVITY, turn, this.solid, this.control); }
+      else if (reach === 1 && this.open(way, (o.edge - this.x) * way + flipLanding(o, speed) + .8)) this.turn_ = new Flip(this.pose, { over: o, run: speed }, lead, GRAVITY, turn, this.ground);
+      else { const level = this.ground(this.x), ahead = openFlip(() => level, this.x, way, speed); this.turn_ = new Tumble(this.pose, { over: ahead, run: speed }, lead, GRAVITY, turn, this.solid, this.control, reach); }
     } else {
       // Between walls it turns more on the spot. An edge, a slope or a roof is its own risk: it goes all the same.
       const back = [1.7, 1.1, .6].find(far => this.open(-way, far + 1)), walled = wallAhead(this.ground, this.x, -way, 2.7).d < 2.7;
-      this.turn_ = back === 1.7 || back && walled ? new Flip(this.pose, { back: back!, run: this.vx * way }, lead, GRAVITY, -1, this.ground)
-        : new Tumble(this.pose, { back: walled ? .6 : 1.7, run: this.vx * way }, lead, GRAVITY, -1, this.solid, this.control);
+      this.turn_ = reach === 1 && (back === 1.7 || back && walled) ? new Flip(this.pose, { back: back!, run: this.vx * way }, lead, GRAVITY, -1, this.ground)
+        : new Tumble(this.pose, { back: walled ? .6 : 1.7, run: this.vx * way }, lead, GRAVITY, -1, this.solid, this.control, reach);
     }
     this.flipAsk = this.absorb = 0; this.climbAsk = false;
   }
@@ -775,7 +782,7 @@ export class Body {
     const left = fallTime(v.y, p.pelvis.y - this.ground(p.pelvis.x) - STAND * .93, GRAVITY);
     this.flight = { since: .1, left, lead: -1, how: 'fall', first: flip.lead };
     if (hit) this.struck = { at: hit.at, v: this.vx };
-    if (hit?.what === 'wall') this.crash = this.vx; else if (hit) this.spilled = Math.max(.1, Math.hypot(v.x, v.y));
+    if (hit?.what === 'wall') this.crash = this.vx; else if (hit) this.spilled = Math.max(.1, Math.hypot(v.x * .5, v.y)); // some of the speed onwards goes into sliding
   }
   /** Nothing in the way and no hole or steep slope for this far. */
   private open(way: number, far: number) {

@@ -9,7 +9,7 @@ const FEELS = [0, .66, .62, .64, .9, ...[0, 1].flatMap(() => [.92, .78, .72, 1, 
 export const TEARS = 100;
 const DAMAGE = 78, KNOCK = .1, MOST = TEARS - 10;
 /** Landing speeds that do no harm, m/s: on its feet with no and with full mastery, what a roll adds to that, falling limp, and coming down in the middle of a flip. Then the damage for every m/s above it. */
-const LANDS = [8.5, 11.5], ROLLS = 2.5, LIMP = 7.5, BADLY = 3.5, BREAKS = 24;
+const LANDS = [8.5, 11.5], ROLLS = 2.5, LIMP = 7.5, BADLY = 4.7, BREAKS = 24;
 /** Health lost for every m/s above it. */
 const COSTS = 14;
 

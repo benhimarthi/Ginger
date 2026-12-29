@@ -145,7 +145,7 @@ export class Flip {
 }
 
 /** Time for the first turn, at least and at most, for each one after it without and with full mastery, and what is kept for falling. */
-const FIRST = [.62, .8], NEXT = [.62, .45], KEEP = .35;
+const FIRST = [.62, .8], NEXT = [.62, .45], KEEP = .35, SLOW = .95;
 /** What a body in the middle of a turn can run into, how thick it is there, and whether it is a foot. */
 const bumps = (p: Pose): [Vec, number, boolean][] => [[p.head, .1, false], [p.spine[3], .06, false], [p.pelvis, .08, false], ...p.knees.map((v): [Vec, number, boolean] => [v, 0, false]), ...p.ankles.map((v): [Vec, number, boolean] => [v, 0, true])];
 /**
@@ -155,7 +155,7 @@ const bumps = (p: Pose): [Vec, number, boolean][] => [[p.head, .1, false], [p.sp
 export class Tumble extends Flip {
   /** Turns it is going for, and the seconds they take. */
   turns = 0; private spin = 1; private keys: Keys = []; private tuck: [number, number] | null = null;
-  constructor(pose: Pose, way: Way, lead: number, g: number, turn: 1 | -1, private real: Ground, private mastery: number) {
+  constructor(pose: Pose, way: Way, lead: number, g: number, turn: 1 | -1, private real: Ground, private mastery: number, /** How far round a beginner gets in the last turn before the ground is there; 1 = all the way. */ private reach = 1) {
     const level = real(pose.com.x), footing: Ground = x => { const y = real(x); return Math.abs(y - level) < .4 ? y : level; }; // the toes stay on the edge
     super(pose, way, lead, g, turn, footing);
     this.up = g * this.air / 2;
@@ -179,7 +179,8 @@ export class Tumble extends Flip {
   private plan(f: Facing) {
     const low = this.b.y - this.ground(this.b.x), { air } = this.style; let T = .3;
     while (T < 4 && this.a.y + this.up * T - this.g * T * T / 2 - low > this.real(this.a.x + f * this.fly * T)) T += .01;
-    const first = clamp(T - .1, FIRST[0], FIRST[1]), next = lerp(NEXT[0], NEXT[1], this.mastery), more = Math.max(0, Math.floor((T - KEEP - first) / next));
+    let first = clamp(T - .1, FIRST[0], FIRST[1]), next = lerp(NEXT[0], NEXT[1], this.mastery), more = Math.max(0, Math.floor((T - KEEP - first) / next));
+    if (this.reach < 1) { more = Math.max(0, Math.round(T / SLOW) - 1); first = next = T / (more + this.reach); } // too slow, and it never gets out of the turn
     this.turns = 1 + more; this.spin = first + more * next; this.keys = air;
     if (this.style.hold) this.tuck = [this.style.hold[0] * first, this.spin - .24 * first];
     if (!more) return;
@@ -196,7 +197,7 @@ export class Tumble extends Flip {
       const y = this.real(v.x), roof = ceiling(v.x);
       if (v.y + r > roof && p.com.y < roof) return { at: { x: v.x, y: roof }, what: 'roof' };
       if (v.y - r > y - .03) continue;
-      if (y > p.com.y - .2) return { at: { ...v }, what: 'wall' };
+      if (y > p.com.y - .2 && y - this.real(p.com.x) > .3) return { at: { ...v }, what: 'wall' };
       if (this.aloft < .15) continue;
       if (foot && round > .8 && room && y - floor < .35) { this.s = this.pre + this.spin; continue; }
       return { at: { x: v.x, y }, what: 'floor' };

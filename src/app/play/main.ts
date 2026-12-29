@@ -25,7 +25,7 @@ import { ViewWindow } from '../shared/view-window';
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
 const luck = () => 1 + Math.floor(Math.random() * 2e9);
-let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS), { brain } = puppet; puppet.wounds.seed = luck();
+let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck();
 drawTerrain(shapes, course, SLABS); drawLadders(shapes, LADDERS);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
@@ -64,7 +64,7 @@ type Place = keyof typeof PLACES;
 let at: Place | null = null;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
   at = at === id ? null : id; const to = at ? PLACES[at] : { x: 0, way: 1 as const };
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS); brain = puppet.brain; puppet.wounds.seed = luck(); tune();
+  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS); brain = puppet.brain; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
   for (const k of Object.keys(PLACES) as Place[]) $(k).textContent = k === at ? 'Back to the start' : PLACES[k].name;
 });
