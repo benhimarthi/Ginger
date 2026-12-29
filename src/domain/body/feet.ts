@@ -192,8 +192,10 @@ export class Feet {
     };
     if (c.style && !q.plain) {
       // Offset towards the measured swing, fading out at both ends: lift-off and landing belong to the ground.
-      const w = c.style * smooth(t / .15) * smooth((1 - t) / lerp(.3, .2, r * (1 - c.sprint)));
-      q.ankle = { x: lerp(q.ankle.x, hip.x + f * blended(c.mix, s => swingAnkle(s, t).x), w), y: lerp(q.ankle.y, hip.y + blended(c.mix, s => swingAnkle(s, t).y), w) };
+      const w = c.style * smooth(t / .15) * smooth((1 - t) / lerp(.3, .2, r * (1 - c.sprint))), x = blended(c.mix, s => swingAnkle(s, t).x);
+      // Walking on a slope, the whole swing is tilted with it.
+      const span = Math.abs(end.x - q.from.x), tilt = (1 - r) * clamp(dy / Math.max(.2, span), -.7, .7) * Math.sign((end.x - q.from.x) * f);
+      q.ankle = { x: lerp(q.ankle.x, hip.x + f * x, w), y: lerp(q.ankle.y, hip.y + blended(c.mix, s => swingAnkle(s, t).y) + tilt * x, w) };
     }
     q.pitch = lerp(q.fromPitch, strike, smooth(t * 1.15)); q.slope = lerp(q.fromSlope, slope, smooth(t));
     // The foot hangs from the shin: in a run the toes trail behind the lifted leg, and the ankle never folds further than it can.

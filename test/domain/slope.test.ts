@@ -23,6 +23,14 @@ describe('slopes', () => {
     expect(air(.2)).toBeGreaterThan(5); expect(air(.7)).toBe(0);
     const fast = go(.7, input).speed, slow = go(.7, {}).speed; expect(fast).toBeGreaterThan(slow * 1.4); expect(fast).toBeLessThan(1.9);
   });
+  for (const slope of [-.18, .18, .35]) for (const move of [.5, 1]) it(`walks a slope of ${slope} at ${move} as on level ground: full steps, arms swinging to both sides`, () => {
+    const walk = (k: number) => {
+      const b = new Body(x => x * k); b.input.move = move; const steps: number[] = []; let was = b.feet.map(q => q.mode), back = 9, front = -9;
+      for (let t = 0; t < 8; t += DT) { b.step(DT); b.feet.forEach((q, i) => { if (t > 3 && q.mode === 'plant' && was[i] !== 'plant') steps.push(q.x); }); was = b.feet.map(q => q.mode); if (t > 3) { const d = b.pose.hands[0].x - b.pose.shoulders[0].x; back = Math.min(back, d); front = Math.max(front, d); } }
+      return { step: (steps.at(-1)! - steps[0]) / (steps.length - 1) / b.vx, back, front };
+    };
+    const flat = walk(0), hill = walk(slope); expect(hill.step).toBeGreaterThan(flat.step * .88); expect(hill.front - hill.back).toBeGreaterThan((flat.front - flat.back) * .7); expect(hill.back).toBeLessThan(.02);
+  });
   it('is the same in both directions', () => { const a = go(.2, {}), b = go(.2, {}, -1); expect(a.lean).toBeCloseTo(b.lean, 0); expect(a.speed).toBeCloseTo(b.speed, 2); });
   it('stands upright on a hill, and never jerks the back over hills and stairs', () => {
     const s = new Body(x => x * .3), flat = new Body(() => 0); for (let t = 0; t < 2; t += DT) { s.step(DT); flat.step(DT); }

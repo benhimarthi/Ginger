@@ -102,6 +102,14 @@ const HOLD = Math.tan(40 * RAD), LIMIT = Math.tan(60 * RAD);
 const FOLDED = .6;
 /** Climbing, a run turns into a walk between these two slopes: running up steep ground costs more than walking. */
 const HIKE = Math.tan(22 * RAD), HIKE_FULL = Math.tan(33 * RAD);
+/** Is the ground here stairs (1) or smooth (0)? Between points 10 cm apart it rises evenly on a slope, and all at once at a step. */
+function steps(ground: Ground, x: number) {
+  const y = Array.from({ length: 9 }, (_, i) => ground(x + (i - 4) * .1)), mean = (y[8] - y[0]) / 8;
+  let most = 0; for (let i = 0; i < 8; i++) most = Math.max(most, Math.abs(y[i + 1] - y[i] - mean));
+  return clamp((most - .035) / .04, 0, 1);
+}
+/** From a walk (0) to a jog (1), by effort. */
+const jogs = (drive: number, walk: number) => clamp((drive / walk - 1.05) / .25, 0, 1);
 /** How far below the limit the hands and feet start to give way. */
 const GIVE = .1;
 /** Friction of sliding feet on too steep ground, and with the heels dug in where they can hold again. */
@@ -189,7 +197,7 @@ export class Body {
   private gaze = new Spring();
   private crouch = new Spring();
   private lean = new Spring();
-  private grade = new Spring();
+  private grade = new Spring(); private uneven = new Spring();
   private climb = new Spring();
   private hand = [0, 1].map(() => ({ x: new Spring(), y: new Spring() }));
   /** What each hand holds on to in a climb, and how far it is through reaching for it (1 = holding). */
@@ -485,18 +493,19 @@ export class Body {
     const run = clamp((drive - this.walkSpeed * 1.1) / Math.max(.5, this.runSpeed - this.walkSpeed * 1.1), 0, 1) * hold;
     const sprint = clamp((drive - this.runSpeed * 1.03) / Math.max(.5, this.sprintSpeed - this.runSpeed * 1.03), 0, 1) * hold;
     const accel = (this.vx - this.lastVx) / dt, steep = Math.abs(this.ground(this.x + .4) - this.ground(this.x - .4)) / .8;
-    const grade = this.grade.step(clamp(steep, 0, .3), 2, 1, dt);
+    // Stairs need the feet in certain places; a smooth slope is walked like level ground, only tilted.
+    const uneven = this.uneven.step(steps(this.ground, this.x), 2, 1, dt), hilly = this.grade.step(clamp(steep, 0, .3), 2, 1, dt), grade = hilly * lerp(lerp(.12, 1, clamp((Math.abs(climb) - .45) / .3, 0, 1)), 1, Math.max(uneven, jogs(drive, this.walkSpeed)));
     this.lastVx = this.vx;
     // The rhythm of a run is there from a jog on; only the effort keeps growing with speed.
     const jog = 1 - (1 - run) ** 3;
-    // Walking follows its style only where the ground is level enough for it; stairs and hills need the feet elsewhere.
-    const stroller = (1 - run) * clamp((speed - .3) / .7, 0, 1) * (1 - clamp(grade / .15, 0, 1)) * (1 - clamp(this.crouch.x, 0, 1)) * hold;
+    // Walking follows its style only where the ground is even enough for it; stairs and rock need the feet elsewhere.
+    const stroller = (1 - run) * clamp((drive - .3) / .7, 0, 1) * (1 - clamp(grade / .15, 0, 1)) * (1 - clamp(this.crouch.x, 0, 1)) * hold;
     const frame: Frame = {
       dt, heavy: this.heavy, hz, facing, x: this.x, vx: this.vx, speed, dir: Math.sign(this.vx) || facing, accel, run, sprint,
       mix: [[WALK, stroller], [RUN, run * (1 - sprint)], [SPRINT, sprint]],
       style: this.style * Math.min(1, stroller + lerp(run, 1, sprint)) * (1 - .8 * scramble) * (1 - clamp(this.absorb, 0, 1)) /* low hips leave no room to swing the legs wide */, bow: this.style * (1 - scramble) * lerp(run * RUN_LEAN, 1, sprint) * (this.grounded ? 1 : .55),
       still: 1 - clamp(speed / .5, 0, 1),
-      // Shorter, quicker steps on slopes and stairs, as people take.
+      // Shorter, quicker steps on stairs and steep ground, as people take.
       cycle: lerp(lerp(1.2, lerp(.98, WALK.cycle, this.style), clamp(speed / 1.45, 0, 1)) * (1 - 1.2 * grade), lerp(RUN.cycle, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(lerp(.34, RUN.duty, this.style), SPRINT_DUTY, sprint) - .3 * grade + .28 * scramble, jog),
       climb, slide: skid, scramble, grounded: this.grounded, stay: this.settling,
     };
@@ -1242,7 +1251,7 @@ export class Body {
     if (this.perch) return { x: this.perch.wall - f * .035, y: shoulder.y + (i ? .3 : .06) };
     const grip = this.rungs?.hand(i) ?? this.move?.hand(i);
     if (grip) return grip;
-    const toil = Math.max(0, c.climb); // climbing, the arms pump harder
+    const toil = lerp(Math.max(0, c.climb - .35), Math.max(0, c.climb), r); // running uphill the arms pump harder; walking, only where it is steep
     let a = -leg * lerp(.38, .8, r) * (1 + 1.6 * toil) + .06 + chest * .35 + plan.crouch * .35 + r * .1;
     let bend = lerp(.28, 1.5, r) + toil * 1.6 * (1 - r) + plan.crouch * .5 + Math.max(0, -leg) * .25;
     if (c.style) {
