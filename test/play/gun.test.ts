@@ -61,6 +61,12 @@ it.each([[14, -1], [30, 1], [34, -1], [-24, 1], [-80, 1], [-90, 1], [-88, -1], [
   for (let k = 0; k < 7 / DT; k++) { Object.assign(b.input, IDLE, { move: k * DT > .4 ? -way : 0, run: k * DT > 4 ? 1 : 0, pointing: true, aim: { x: way, y: .1 } }); p.step(DT); down += +(p.state === 'down'); if (p.state !== 'up') continue; apart = Math.max(apart, Math.hypot(p.pose().pelvis.x - b.pose.pelvis.x, p.pose().pelvis.y - b.pose.pelvis.y)); if (b.grounded) b.pose.ankles.forEach(q => { sunk = Math.max(sunk, course(q.x) - q.y); }); }
   expect(down).toBe(0); expect(apart).toBeLessThan(.3); expect(sunk).toBeLessThan(.05); expect((b.x - x) * way).toBeLessThan(.1);
 });
+it('dummies left alone cost nothing, and still answer to a bullet or a blast', () => {
+  const r = range(1, -1, RANGE.foes); r.run(2, () => ({})); expect(r.others.map(q => r.fight.resting(q))).toEqual([true, true, true]);
+  let steps = 0; const { q } = r, was = q.step.bind(q); q.step = dt => { steps++; was(dt); }; r.run(1, () => ({})); expect(steps).toBe(0);
+  r.run(.6, t => ({ shoot: t < 3.1, aim: { x: -1, y: -.08 } })); expect(q.health).toBeLessThan(100); expect(q.dead).toBe(false); expect(steps).toBeGreaterThan(5); r.run(6, () => ({})); expect(r.fight.resting(q)).toBe(true); expect(q.state).toBe('up');
+  const h = q.health; r.p.blast({ x: q.centre(0).x + 1, y: q.centre(0).y - .8 }, 1); r.run(.3, () => ({})); expect(q.health).toBeLessThan(h);
+});
 it('a leg that is hit again gives way, and he gets up', () => {
   const r = range(); r.run(1.5, t => ({ shoot: once(t, .4, .8), aim: { x: -6, y: -1.05 } })); expect(r.q.state).toBe('down'); expect(r.q.dead).toBe(false); r.run(7, () => ({})); expect(r.q.state).toBe('up');
 });

@@ -44,7 +44,7 @@ let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, P
 /** Somebody to practise on: they stand on the range, get up again, and are whole again after a while. */
 const foes = RANGE.foes.map((x, i) => { const q = new Puppet(course, x, [], SLABS); q.wounds.seed = luck(); q.brain.luck = luck(); q.brain.control = [.75, .5, .2][i]; q.brain.place(x, 1, .9); return q; });
 const inside = new Decks(course, SLABS, GAPS), fight = new Fight(p => inside.inside(p), [puppet, ...foes], RANGE.foes.map(x => ({ x, way: 1 as const })));
-drawTerrain(shapes, course, SLABS, GAPS, PANELS, SILLS); drawSoft(shapes, SOFT); drawLadders(shapes, LADDERS);
+shapes.still(() => { drawTerrain(shapes, course, SLABS, GAPS, PANELS, SILLS); drawLadders(shapes, LADDERS); }); drawSoft(shapes, SOFT);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course), grapple = grappleView(shapes, RINGS, BEAMS, course);
 const waters = waterView(shapes, brain.waters, course);
 const coils = coilView(shapes, COILS.length), wings = wingView(shapes), sky = skyView(shapes);

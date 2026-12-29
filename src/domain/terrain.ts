@@ -236,3 +236,13 @@ export function outline(ground: Ground): Vec[] {
   }
   return pts;
 }
+
+/** Drop the points in the middle of straight stretches. */
+export function corners(pts: Vec[]) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = out[out.length - 1], b = pts[i], c = pts[i + 1], len = Math.hypot(c.x - a.x, c.y - a.y) || 1;
+    if (Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / len > 5e-4) out.push(b);
+  }
+  return [...out, pts[pts.length - 1]];
+}

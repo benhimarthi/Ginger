@@ -19,6 +19,7 @@ export class Shapes {
   private mats = new Map<string, StandardMaterial>();
   constructor(canvas: HTMLCanvasElement) {
     this.engine = new Engine(canvas, true, {}, true);
+    this.engine.setHardwareScalingLevel(1 / Math.min(2, window.devicePixelRatio || 1)); // finer than that nobody sees, and it costs a tablet dearly
     this.scene = new Scene(this.engine);
     this.scene.clearColor = new Color4(1, 1, 1, 1);
     this.camera = new FreeCamera('cam', new Vector3(0, 0, -10), this.scene);
@@ -36,10 +37,17 @@ export class Shapes {
       mat = new StandardMaterial(hex, this.scene);
       mat.disableLighting = true; mat.backFaceCulling = false;
       mat.emissiveColor = Color3.FromHexString(hex);
-      this.mats.set(hex, mat);
+      mat.freeze(); this.mats.set(hex, mat); // a flat colour never changes
     }
     m.material = mat; m.position.z = z;
     return m;
+  }
+  /** Whatever this draws never moves again: one mesh for each colour, instead of hundreds to look through every frame. */
+  still(draw: () => void) {
+    const n = this.scene.meshes.length; draw();
+    const rest = (m: Mesh) => { m.freezeWorldMatrix(); m.doNotSyncBoundingInfo = true; }, all = this.scene.meshes.slice(n) as Mesh[], small = all.filter(m => m.isVerticesDataPresent('normal')); // an area is one mesh already
+    all.filter(m => !small.includes(m)).forEach(rest);
+    for (const c of new Set(small.map(m => m.material))) { const m = Mesh.MergeMeshes(small.filter(q => q.material === c), true, true); if (m) { m.material = c; rest(m); } }
   }
   /** Another flat colour for a shape. */
   tint(m: Mesh, hex: string) { this.paint(m, hex, m.position.z); }

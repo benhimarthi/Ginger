@@ -15,7 +15,7 @@ import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, lerp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
-import { EDGE, outline, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { EDGE, corners, outline, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import type { Pool } from '../domain/water';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
@@ -103,7 +103,7 @@ export class Puppet {
     this.ropes = ropes.map(r => new Rope(r));
     this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings); this.brain.soft = soft; this.brain.line.coils = coils.map(at => ({ at, gone: 0 }));
     const earth = this.world.createBody();
-    earth.createFixture(new Chain(outline(ground)), { friction: .8 });
+    earth.createFixture(new Chain(corners(outline(ground))), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
     for (const s of slabs) earth.createFixture(new Box((s.to - s.from) / 2, s.thick / 2, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }, 0), { friction: .8 });
     for (const g of gaps) earth.createFixture(new Box((g.to - g.from) / 2, (g.top - g.under) / 2, { x: (g.from + g.to) / 2, y: (g.top + g.under) / 2 }, 0), { friction: .8 });
@@ -219,6 +219,8 @@ export class Puppet {
     }
   }
 
+  /** Nothing about it moves any more, apart from its breath. */
+  get still() { return this.state !== 'rising' && this.parts.every(q => { const v = q.getLinearVelocity(); return Math.hypot(v.x, v.y) < .06 && Math.abs(q.getAngularVelocity()) < .5; }); }
   /** The first part between two points, and how far along, 0 to 1. */
   between(a: Vec, b: Vec): { part: number; t: number } | null {
     let best: { part: number; t: number } | null = null; const out = { normal: { x: 0, y: 0 }, fraction: 0 } as any, way = { p1: a, p2: b, maxFraction: 1 };
