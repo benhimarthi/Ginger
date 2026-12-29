@@ -72,6 +72,8 @@ Beyond the pit there is a course of seven of them: two climbs, a leap, a third c
 
 A rope is climbed with the legs below 40% mastery (knees up, push, reach) and with the arms alone above.
 
+Running raises dust where each foot comes down, more at a sprint (`src/domain/dust.ts`, drawn by `src/render/dust-view.ts`). It is made of circles that swell and shrink, and lies just behind the ground, which cuts it off level.
+
 A ladder (`src/domain/ladder.ts`) is climbed by one number, the height of the hips: hands and feet follow from it, each on its own rung, a hand moving with the opposite foot (`src/domain/body/rungs.ts`). So climbing down is climbing up backwards, and it can stop and turn round anywhere. More mastery climbs faster.
 
 Jump poses are in `src/domain/body/air.ts`. After five reference videos:

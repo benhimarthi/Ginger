@@ -1,6 +1,7 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
 import { clamp } from '../../domain/math';
-import { course, ROOFS, ROPES, SLABS } from '../../domain/terrain';
+import { Dust } from '../../domain/dust';
+import { course, ROOFS, ROPES, SLABS, surface } from '../../domain/terrain';
 import { LADDERS } from '../../domain/ladder';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
@@ -10,6 +11,7 @@ import { MAX_GRENADES, Puppet } from '../../physics/puppet';
 import { characterView } from '../../render/character-view';
 import { barView } from '../../render/bar-view';
 import { blastView } from '../../render/blast-view';
+import { dustView } from '../../render/dust-view';
 import { drawLadders } from '../../render/ladder-view';
 import { COLOR } from '../../render/palette';
 import { ropeView } from '../../render/rope-view';
@@ -24,6 +26,7 @@ const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
 let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS), { brain } = puppet;
 drawTerrain(shapes, course, SLABS); drawLadders(shapes, LADDERS);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course);
+const dust = new Dust((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back') });
@@ -90,14 +93,14 @@ shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; // not used yet: a frame can pass without a tick
   Object.assign(brain.input, want);
-  for (bank += real; bank >= STEP; bank -= STEP) puppet.step(STEP);
+  for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); dust.step(STEP, puppet.state === 'up' ? brain.feet : [], brain.vx, brain.heavy); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : 0, up ? brain.hanging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hanging ? .7 : brain.raised ? .45 : 0);
   power.draw(up ? brain.charge : 0, puppet.pose().head);
   health.draw(puppet.health / 100, puppet.pose().head, puppet.health < 100);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
-  ropes.draw(puppet.ropes);
+  ropes.draw(puppet.ropes); dusts.draw(dust.puffs);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);
   character.draw(puppet.pose());
   screen.show(controls.held); $('pads').classList.toggle('left', brain.facing < 0);
