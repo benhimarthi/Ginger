@@ -113,3 +113,7 @@ The simulation runs at a fixed 120 steps per second and never touches the screen
 ## Wingsuit
 
 `src/domain/body/glide.ts`: jump once more in the air spreads it, once more folds it. Lift and drag come from how he holds himself against the air, so a dive gives speed and pulling up turns it into height. In flight the hook slings him on (`slings` in `aim.ts`, `reel` in `body.ts`) without folding the wings. The line also flings him off the end of a ramp. `CLIFF` and `RAMP` are at the far left of the course.
+
+## Soft ground
+
+`SOFT` in `terrain.ts`: areas of earth and sand with a `firm` value, the load the hook bears there. Too much load (`loads` in `body.ts`) and it slips out after a moment, on the way or while he is still charging.

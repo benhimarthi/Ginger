@@ -13,13 +13,14 @@ export function grappleView(S: Shapes, rings: readonly Ring[], beams: readonly {
   const line = Array.from({ length: 14 }, () => S.box(COLOR.ink, 1.9)), other = S.box(COLOR.ink, 1.9), head = S.triangle(COLOR.ink, 1.8); head.scaling.set(.1, .1, 1);
   const marks = Array.from({ length: 24 }, () => S.circle(COLOR.accent, 1.7, .09)), dots = Array.from({ length: 24 }, () => S.circle(COLOR.ink, 1.6, .035)), sight = S.circle(COLOR.accent, 1.5, .24), middle = S.circle(COLOR.white, 1.45, .15), none = S.circle(COLOR.mark, 1.5, .2);
   const loose = Array.from({ length: 6 }, () => S.box(COLOR.ink, 1.85)), ends = Array.from({ length: 13 }, () => S.box(COLOR.ink, 1.9)); let thin = false;
-  let lit: Vec | null = null;
+  let lit: Vec | null = null, sure = 1;
   return {
-    draw(points: readonly Vec[], aim: Vec | null, second: readonly [Vec, Vec] | null, all: readonly Vec[], sees: readonly [Vec, Vec] | null, /** What is left of the rope, 1 to 0, and one that has just snapped. */ left = 1, broken: { points: readonly Vec[]; cut: number } | null = null) {
+    draw(points: readonly Vec[], aim: Vec | null, second: readonly [Vec, Vec] | null, all: readonly Vec[], sees: readonly [Vec, Vec] | null, /** What is left of the rope, 1 to 0, and one that has just snapped. */ left = 1, broken: { points: readonly Vec[]; cut: number } | null = null, /** How well it would hold there, 1 = for sure. */ firm = 1) {
       // Choosing: everything he could catch is dotted, a trail runs to where he points, and a target is ringed.
       marks.forEach((m, i) => { m.setEnabled(!!all[i]); if (all[i]) put(m, all[i]); });
       const [a, b] = sees ?? [], d = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0; dots.forEach((m, i) => { const u = (.7 + i * .4) / d; m.setEnabled(!!d && u < 1); if (a && b && u < 1) put(m, { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u }); });
       for (const m of [sight, middle]) { m.setEnabled(!!b && !!aim); if (b) put(m, b); } none.setEnabled(!!b && !aim); if (b) put(none, b);
+      if (firm !== sure) { sure = firm; S.tint(sight, firm < .4 ? COLOR.sandDark : firm < 1 ? COLOR.soilDark : COLOR.accent); }
       if (aim !== lit) { rings.forEach((r, i) => S.tint(round[i], r === aim ? COLOR.accent : COLOR.ink)); lit = aim; }
       line.forEach((l, i) => { const a = points[i], b = points[i + 1]; l.setEnabled(!!b); if (b) span(l, a, b, .035); });
       // Worn it frays: more and more threads stand off it, and near the end it is red.

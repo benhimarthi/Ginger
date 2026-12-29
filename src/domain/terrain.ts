@@ -137,6 +137,15 @@ export const TOWER = { from: 150, to: 155, y: 22.5, foot: 6.5 };
 /** At the far left, for the wingsuit: a tower to leap from, and further on a ramp to be flung off by the hook. Both to the right. */
 export const CLIFF = { from: -327, to: -318, y: 42 };
 export const RAMP = { from: -292, to: -284, up: 3.6 };
+/** Ground or wall in which the hook does not hold well. `firm`: the load it bears, 1 = whatever he can pull. */
+export interface Soft { from: number; to: number; low: number; high: number; firm: number }
+export const EARTH = .65, SAND = .15;
+/** Between the high tower and the ramp: sand, earth, and both again up the side of the tower. Beyond the ramp, for the hook in flight: earth, then sand. */
+export const SOFT: Soft[] = [
+  { from: -305, to: -299, low: 1.2, high: 1.8, firm: SAND }, { from: -315, to: -308, low: 1.2, high: 1.8, firm: EARTH }, { from: -318.6, to: -318, low: 3, high: 6.2, firm: EARTH }, { from: -318.6, to: -318, low: 6.2, high: 10, firm: SAND },
+  { from: -262, to: -248, low: 1.2, high: 1.8, firm: EARTH }, { from: -238, to: -224, low: 1.2, high: 1.8, firm: SAND },
+];
+export const firmness = (areas: readonly Soft[], { x, y }: Vec) => areas.reduce((f, s) => (x > s.from - .1 && x < s.to + .1 && y > s.low && y < s.high + .12 ? Math.min(f, s.firm) : f), 1);
 /** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, a long box, and a wall. At the far right the tower. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {

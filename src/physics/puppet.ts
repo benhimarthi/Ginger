@@ -15,7 +15,7 @@ import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, lerp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
-import { EDGE, outline, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { EDGE, outline, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import type { Pool } from '../domain/water';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
@@ -97,9 +97,9 @@ export class Puppet {
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
-  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = [], pools: readonly Pool[] = [], rings: readonly Ring[] = [], coils: readonly Coil[] = []) {
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = [], pools: readonly Pool[] = [], rings: readonly Ring[] = [], coils: readonly Coil[] = [], soft: readonly Soft[] = []) {
     this.ropes = ropes.map(r => new Rope(r));
-    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings); this.brain.line.coils = coils.map(at => ({ at, gone: 0 }));
+    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings); this.brain.soft = soft; this.brain.line.coils = coils.map(at => ({ at, gone: 0 }));
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
@@ -263,7 +263,7 @@ export class Puppet {
   /** Off his feet in the slide, but his hand is still on the line: it drags him on over the ground. */
   private haul: { to: Vec; way: number; t: number; from: number; loose: boolean } | null = null;
   /** How far the line has dragged him along the ground, and what that cost. */
-  scraped: { far: number; damage: number; /** What sent him down. */ why?: 'snapped' | 'fast' } | null = null;
+  scraped: { far: number; damage: number; /** What sent him down. */ why?: 'snapped' | 'fast' | 'crumbled' } | null = null;
   get dragged() { return this.haul !== null; }
   /** The line is still pulling. */
   get roped() { return !!this.haul && !this.haul.loose; }
@@ -274,8 +274,8 @@ export class Puppet {
     hook.haul(); this.haul = { to: { ...hook.head }, way, t: 0, from: this.centre(3).x, loose: false };
   }
   /** The rope snapped as it dragged him: he goes down and slides on until the ground has stopped him. */
-  private unrope(why: 'snapped' | 'fast') {
-    this.fall(0); this.last.result = why === 'fast' ? 'came in too fast' : 'the rope snapped'; this.blasted = this.fell = this.slammed = this.tore = null; this.scraped = { far: 0, damage: 0, why };
+  private unrope(why: 'snapped' | 'fast' | 'crumbled') {
+    this.fall(0); this.last.result = why === 'fast' ? 'came in too fast' : why === 'crumbled' ? 'the ground gave way' : 'the rope snapped'; this.blasted = this.fell = this.slammed = this.tore = null; this.scraped = { far: 0, damage: 0, why };
     this.haul = { to: { ...this.centre(3) }, way: Math.sign(this.brain.vx) || this.brain.facing, t: 0, from: this.centre(3).x, loose: true };
   }
   private hauled(dt: number) {
@@ -290,9 +290,9 @@ export class Puppet {
     this.unhurt = 0; this.health = Math.max(0, this.health - hurt); const s = this.scraped!; s.damage += hurt; s.far = Math.abs(chest.getPosition().x - o.from);
   }
   /** Pulled so hard that the hook came out, and what sitting down on his back cost. */
-  tore: { damage: number } | null = null;
-  private tear(stands: boolean, snapped = false) {
-    this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0 }; if (stands) return;
+  tore: { damage: number; /** The ground was too weak. */ soft?: boolean } | null = null;
+  private tear(stands: boolean, snapped = false, soft = false) {
+    this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0, soft }; if (stands) return;
     const b = this.brain, way = b.facing; this.tore.damage = TORN; this.unhurt = 0; this.health = Math.max(0, this.health - TORN);
     this.fall(0); this.last.result = snapped ? 'the rope snapped' : 'the hook tore out'; if (!snapped) { b.hook.haul(); b.hook.back(); }
     // All his weight was on the line: the chest goes over backwards, the feet slip out in front.
@@ -402,11 +402,11 @@ export class Puppet {
         if (this.clutch.t > 0 && this.state === 'up') b.targets.hand0 = { x: c.x + b.facing * .09, y: c.y };
         else { delete b.targets.hand0; this.clutch = null; }
       }
-      b.step(dt); this.struck = b.struck; this.ripped = b.torn && !b.torn.snapped ? b.torn.at : null; if (b.line.broken) this.tore = null; // old news
+      b.step(dt); this.struck = b.struck; this.ripped = b.torn && !b.torn.snapped ? b.torn.at : b.slipped; if (b.slipped) { this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0, soft: true }; } if (b.line.broken) this.tore = null; // old news
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash); if (b.slammed) this.slam(b.slammed);
       if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
-      if (b.tripped && this.state === 'up') this.trip(); if (b.torn && this.state === 'up') this.tear(b.torn.stands, b.torn.snapped); if ((b.unroped || b.skids) && this.state === 'up') this.unrope(b.skids ? 'fast' : 'snapped');
+      if (b.tripped && this.state === 'up') this.trip(); if (b.torn && this.state === 'up') this.tear(b.torn.stands, b.torn.snapped, b.torn.soft); if ((b.unroped || b.skids) && this.state === 'up') this.unrope(b.skids ? 'fast' : b.slipped ? 'crumbled' : 'snapped');
       if (b.spilled && this.state === 'up') { this.fall(0); this.last.result = 'came down in the middle of a flip'; this.crunch(b.spilled, true, true); }
       const old = this.goals;
       this.aim(b.pose);
