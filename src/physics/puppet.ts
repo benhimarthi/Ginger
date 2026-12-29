@@ -11,7 +11,7 @@ import { Box, Chain, Circle, Edge, Polygon, RevoluteJoint, World, type Body as R
 import { SIZE } from '../domain/anatomy';
 import { Body } from '../domain/body/body';
 import { blastForce, outcome, type Outcome } from '../domain/blast';
-import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
+import { clamp, lerp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
 import { EDGE, outline, surface, type LowGap, type Panel, type Sill, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
@@ -25,6 +25,8 @@ export interface Collider { points: Vec[]; strength: number | null }
 export const MAX_BALLS = 10, MAX_GRENADES = 6;
 /** Seconds without a blast before health comes back. */
 const HEAL = 5;
+/** Seconds a beginner and a master can hold their breath, how much sooner it is gone in a hurry, seconds to get it back, and what drowning costs, health per second. */
+const HOLDS = [14, 24], PUFFED = 1.5, CATCHES = 2.5, DROWNS = 12;
 export type State = 'up' | 'down' | 'rising';
 
 /** Force of a blast that can tear off two parts at once. */
@@ -45,6 +47,8 @@ export class Puppet {
 
   /** 0 to 100. At 0 it stays down for a while. */
   health = 100;
+  /** Air left, 1 to 0, and whether the want of it was the end. */
+  breath = 1; drowned = false;
   /** The last blast it felt. */
   blasted: Outcome | null = null;
   private grenades: { body: Rigid; fuse: number; size: number }[] = [];
@@ -153,7 +157,7 @@ export class Puppet {
   }
   /** Everything back on, as new. */
   mend() {
-    this.wounds.heal(); this.blasted = this.fell = null; if (!this.broken.size && !this.dead) { this.health = 100; return; }
+    this.wounds.heal(); this.blasted = this.fell = null; if (!this.broken.size && !this.dead) { this.health = 100; this.breath = 1; this.drowned = false; return; }
     const at = this.parts[0].getPosition(), f = this.brain.facing;
     for (const i of this.broken) {
       const { a, b } = this.roots[i], j = new RevoluteJoint({ enableMotor: true, enableLimit: true, maxMotorTorque: PARTS[i].torque, localAnchorA: a, localAnchorB: b } as any, this.parts[PARTS[i].parent], this.parts[i]);
@@ -164,7 +168,7 @@ export class Puppet {
     Object.assign(this.brain.input, { jump: false, flip: false, forth: false, back: false });
     this.brain.place(at.x, f, .6); this.brain.step(1 / 120); this.aim(this.brain.pose); this.turnTo(f); this.setRanges();
     this.parts.forEach((q, i) => { const g = this.goals[i]; q.setTransform(g.pos, g.ang); q.setLinearVelocity({ x: 0, y: 0 }); q.setAngularVelocity(0); });
-    this.strength = PARTS.map(() => 1); this.state = 'up'; this.lost = this.timer = 0; this.health = 100;
+    this.strength = PARTS.map(() => 1); this.state = 'up'; this.lost = this.timer = 0; this.health = 100; this.breath = 1; this.drowned = false;
   }
   private range(i: number): [number, number] {
     const [a, b] = PARTS[i].range;
@@ -304,8 +308,19 @@ export class Puppet {
     for (const g of this.grenades) if ((g.fuse -= dt) <= 0) { const p = g.body.getPosition(); this.blast({ x: p.x, y: p.y }, g.size); }
     this.grenades = this.grenades.filter(g => g.fuse > 0 || (this.world.destroyBody(g.body), false));
     this.blasts = this.blasts.filter(q => (q.age += dt) < .6);
-    this.unhurt += dt;
+    this.unhurt += dt; this.breathe(dt);
     if (this.health > 0 && this.unhurt > HEAL) this.health = Math.min(100, this.health + 25 * dt);
+  }
+
+  /** The head is under water. */
+  get under() { const h = this.centre(HEAD), w = this.brain.waters.find(q => q.over(h.x)); return !!w && h.y < w.top(h.x) - .09; }
+  private breathe(dt: number) {
+    if (this.dead) return; const b = this.brain;
+    if (!this.under) { this.breath = Math.min(1, this.breath + dt / CATCHES); return; }
+    this.breath = Math.max(0, this.breath - dt / lerp(HOLDS[0], HOLDS[1], b.control) * (this.state === 'up' && b.input.move && (b.input.run || b.input.sprint) ? PUFFED : 1));
+    if (this.breath) return;
+    this.unhurt = 0; this.health = Math.max(0, this.health - DROWNS * dt); if (this.health) return;
+    this.drowned = true; this.blasted = this.fell = null; this.fall(0); this.last.result = 'drowned';
   }
 
   /** The part under a point, or the nearest one within `slack` metres. */

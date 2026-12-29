@@ -7,12 +7,14 @@ export interface Drop { at: Vec; v: Vec; r: number }
 /** Metres between two points of the surface; how fast waves run, m/s, and how quickly they die down, 1/s; the highest wave. */
 export const CELL = .1;
 const RUNS = 2.6, CALMS = .9, HIGHEST = .22, STEP = 1 / 120;
-export const MOST_DROPS = 90;
+export const MOST_DROPS = 90, MOST_BUBBLES = 40;
 
 export class Water {
   /** Height above the still surface, and its speed, at every point. */
   readonly h: Float64Array; private v: Float64Array;
   drops: Drop[] = [];
+  /** Air on its way up. */
+  bubbles: Drop[] = [];
   private seed = 3; private bank = 0;
   constructor(readonly pool: Pool) { const n = Math.round((pool.to - pool.from) / CELL) + 1; this.h = new Float64Array(n); this.v = new Float64Array(n); }
   private any(from: number, to: number) { this.seed = this.seed * 16807 % 2147483647; return from + (to - from) * this.seed / 2147483647; }
@@ -33,7 +35,13 @@ export class Water {
       const side = n % 2 ? 1 : -1, up = this.any(.35, 1) * (1 + 4.6 * k); this.drops.push({ at: { x: x + side * this.any(0, .08 + .2 * k), y: this.top(x) + .01 }, v: { x: side * this.any(.1, .55) * (.6 + 2.6 * k) + vx * .25, y: up }, r: this.any(.008, .016 + .026 * k) });
     }
   }
+  /** So many bubbles let go at this place. */
+  bubble(at: Vec, many: number) {
+    for (; many > 0 && this.bubbles.length < MOST_BUBBLES; many--) this.bubbles.push({ at: { x: at.x + this.any(-.04, .04), y: at.y + this.any(-.03, .03) }, v: { x: this.any(-.12, .12), y: this.any(.5, .85) }, r: this.any(.012, .034) });
+  }
   step(dt: number) {
+    for (const o of this.bubbles) { o.at.y += o.v.y * dt; o.at.x += (o.v.x + .16 * Math.sin(o.at.y * 9 + o.r * 400)) * dt; }
+    this.bubbles = this.bubbles.filter(o => this.over(o.at.x) && o.at.y < this.top(o.at.x) - o.r);
     for (this.bank += dt; this.bank >= STEP - 1e-9; this.bank -= STEP) {
       const { h, v } = this, c = (RUNS / CELL) ** 2, n = h.length, calm = Math.exp(-CALMS * STEP);
       for (let i = 0; i < n; i++) { const a = h[Math.max(0, i - 1)], b = h[Math.min(n - 1, i + 1)]; v[i] = (v[i] + (c * (a + b - 2 * h[i]) - 3 * h[i]) * STEP) * calm; }

@@ -65,6 +65,20 @@ describe('swimming', () => {
     for (let k = 0; k < 120; k++) { w.step(DT); high = Math.max(high, ...w.h.map(Math.abs)); } expect(high).toBeGreaterThan(.02); expect(high).toBeLessThan(.8);
     for (let k = 0; k < 120 * 25; k++) w.step(DT); expect(w.drops.length).toBe(0); expect(Math.max(...w.h.map(Math.abs))).toBeLessThan(.01);
   });
+  it('runs out of breath under water, then loses health, and gets both back in the air', () => {
+    const s = afloat(); expect(s.p.breath).toBe(1); s.run(8, () => ({ low: true })); expect(s.p.breath).toBeGreaterThan(.4); expect(s.p.breath).toBeLessThan(.8); expect(s.p.health).toBe(100);
+    s.run(14, () => ({ low: true })); expect(s.p.breath).toBe(0); expect(s.p.health).toBeLessThan(90); expect(s.p.dead).toBe(false);
+    s.run(7, () => ({ up: true })); expect(s.p.breath).toBe(1); s.run(8, () => ({})); expect(s.p.health).toBe(100);
+  });
+  it('drowns in the end, and can be mended', () => {
+    const s = afloat(); s.run(34, () => ({ low: true })); expect(s.p.dead).toBe(true); expect(s.p.drowned).toBe(true); expect(s.p.state).toBe('down');
+    s.p.mend(); s.run(8, () => ({})); expect(s.p.dead).toBe(false); expect(s.p.drowned).toBe(false); expect(s.p.state).toBe('up'); expect(s.b.pose.head.y).toBeGreaterThan(POOL.y - .15);
+  });
+  it('holds its breath longer with mastery, and less long in a hurry; along the surface it breathes', () => {
+    const left = (control: number, run: number) => { const s = afloat(); s.b.control = control; s.run(6, t => ({ low: true, move: Math.floor(t) % 2 ? 1 : -1, run })); return s.p.breath; };
+    expect(left(1, 0)).toBeGreaterThan(left(0, 0) + .08); expect(left(.5, 1)).toBeLessThan(left(.5, 0) - .05);
+    const s = afloat(); s.run(14, t => ({ move: Math.floor(t / 3) % 2 ? 1 : -1, run: t > 7 ? 1 : 0 }), () => expect(s.p.breath).toBeGreaterThan(.93));
+  });
   it('survives any keys', () => {
     for (let seed = 1; seed <= 10; seed++) {
       let r = seed * 7919; const rnd = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648, s = start(seed % 2 ? 217 : WALL + 3, seed % 2 ? 1 : -1, seed % 3 / 2); let want: Want = {};

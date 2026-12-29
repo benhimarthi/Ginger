@@ -12,6 +12,7 @@ export class Debris {
   private ends: { y: number; under: boolean }[] = []; private of: Puppet | null = null;
   /** Every part that goes through the surface of the water splashes: the trunk a lot, a hand or a foot a little. */
   private wet(dt: number, puppet: Puppet) {
+    this.air(dt, puppet);
     const b = puppet.brain, q = puppet.pose(), parts = [q.pelvis, q.head, ...q.hands, ...q.ankles], fresh = this.of !== puppet; this.of = puppet;
     const w = b.waters.find(o => o.over(q.pelvis.x)); if (!w) { this.ends = []; return; }
     parts.forEach((p, i) => {
@@ -19,6 +20,13 @@ export class Debris {
       if (under !== was.under) { const v = (p.y - was.y) / dt; w.splash(p.x, Math.min(9, Math.abs(v)) * (i ? i === 1 ? .35 : .22 : v < 0 ? 1.15 : .5), b.vx); }
     });
     const v = Math.abs(b.vx); if (b.swimming && !b.submerged && v > .4) w.push(q.head.x + b.facing * .15, 1.4 * v * dt, .22); // a wave before the head
+  }
+  private puff = 0;
+  /** Bubbles from the mouth: now and then a few, and a stream of them when the air is gone. */
+  private air(dt: number, puppet: Puppet) {
+    if (!puppet.under || puppet.dead) { this.puff = .5; return; }
+    if ((this.puff -= dt) > 0) return; const h = puppet.pose().head, choking = puppet.breath <= 0; this.puff = choking ? .16 : 1.7;
+    puppet.brain.waters.find(w => w.over(h.x))?.bubble({ x: h.x + puppet.brain.facing * .13, y: h.y }, choking ? 2 : 4);
   }
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
