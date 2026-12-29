@@ -19,7 +19,7 @@ export class Foley {
   private about(x: number, by = .07) { this.seed = this.seed * 16807 % 2147483647; return x * (1 - by + 2 * by * this.seed / 2147483647); }
   private hit(name: string, gain: number, rate = 1, pan = 0) { this.out.play(name, clamp(this.about(gain, .12), 0, 1), this.about(rate), pan); }
 
-  private wing = false; private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
+  private wing = false; private loop = false; private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;
@@ -67,6 +67,7 @@ export class Foley {
       if (v > SWINGS) e.swung = true; else if (v < RESTS && e.swung) { e.swung = false; if (holds) b.laddering ? this.hit('rung', i > 1 ? .5 : .22, i > 1 ? low : 1.15) : i > 1 ? this.hit('step', .4, low) : this.hit('hand', .45); }
     });
     // The grappling hook: off with a whoosh, and iron on iron when it catches.
+    if (b.looping !== this.loop) { this.loop = b.looping; if (up && b.looping) this.hit('dash', .6, .7); }
     if (b.gliding !== this.wing) { this.wing = b.gliding; if (up) this.hit('dash', b.gliding ? .7 : .35, b.gliding ? .85 : 1.2); }
     // The rope: it snaps, he works at the knot, and he picks one up.
     const { line } = b, tying = line.tied > 0; if (line.broken && !this.cut) { this.hit('snap', .9, 1.35); this.hit('rope', .8, 1.3); } this.cut = line.broken; if (tying && !this.knot) this.hit('rope', .4, 1.2); this.knot = tying; if (line.spares > this.spares) this.hit('hand', .6, .9); this.spares = line.spares;

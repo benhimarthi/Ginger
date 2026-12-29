@@ -358,7 +358,7 @@ export class Body {
     const [a, b] = this.pose.ankles, back = (a.x - b.x) * this.vx < 0 ? a : b; return { x: back.x, y: back.y - SIZE.foot.height };
   }
   /** So fast that it leaves shadows behind. */
-  get streaking() { return this.glide !== null && this.glide.speed > 15 || !!this.roll?.streaking || this.turn_ instanceof Handspring || ((this.turn_ instanceof Dash || this.turn_ instanceof Tow) && this.turn_.streaking); }
+  get streaking() { return this.glide !== null && (this.glide.speed > 15 || this.glide.looping) || !!this.roll?.streaking || this.turn_ instanceof Handspring || ((this.turn_ instanceof Dash || this.turn_ instanceof Tow) && this.turn_.streaking); }
   /** In a handspring, or about to go into one. */
   get recovering() { return this.carried > 0 || this.turn_ instanceof Handspring; }
   /** Enough control for flips. */
@@ -800,6 +800,8 @@ export class Body {
   // ---------- wingsuit ----------
   private glide: Glide | null = null; private pressing = false;
   get gliding() { return this.glide !== null; }
+  /** Going round in a loop. */
+  get looping() { return !!this.glide?.looping; }
   /** How far the wings are open, 0 to 1. */
   get wings() { return this.glide ? this.glide.open : 0; }
   /** He came down faster than his legs can run. */
@@ -807,13 +809,13 @@ export class Body {
   /** Jump, pressed once more high enough in the air, spreads the wings; also in the middle of a flip. Again, and he folds them. */
   private spread_(dt: number) {
     const { input, turn_: turn } = this, press = input.jump || input.charge, fresh = press && !this.pressing; this.pressing = press; if (!fresh) return;
-    if (this.glide) { if (this.glide.t > .25) { input.jump = false; this.jumpAsk = 0; this.fold(this.glide); } return; }
+    if (this.glide) { if (this.glide.t > .25 && !this.glide.looping) { input.jump = false; this.jumpAsk = 0; this.fold(this.glide); } return; }
     const flips = turn instanceof Flip || turn instanceof Dismount || turn instanceof Plunge;
     if (this.grounded && !flips || turn && !flips || this.arms < 2 || this.missing[0] || this.missing[1] || this.stun >= .3 || this.swing || this.zip || this.cling || this.hang || this.along || this.rungs || this.perch || this.move || this.swim || this.roll || this.creep || this.hook.state === 'held') return;
     const p = this.pose, v = flips ? { x: (p.com.x - this.before.x) / dt, y: (p.com.y - this.before.y) / dt } : { x: this.vx, y: this.height.v }, room = p.pelvis.y - this.sea(p.pelvis.x) - STAND;
     if (room < 1.4 || fallTime(v.y, room, GRAVITY) < .5) return; // too low: that press is for the next jump
     input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = 0; if (v.x * this.facing < -1) this.turnBack();
-    this.turn_ = null; this.grounded = false; this.reach = {}; this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.slideT = -1; this.glide = new Glide(this.pose, v, this.facing, GRAVITY);
+    this.turn_ = null; this.grounded = false; this.reach = {}; this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.slideT = -1; this.glide = new Glide(this.pose, v, this.facing, GRAVITY, () => this.any());
   }
   /** Seconds the line has been pulling him on in flight, or 0. */
   private reeling = 0;
@@ -831,7 +833,7 @@ export class Body {
   }
   private glideOn(on: Glide, dt: number) {
     const { input, facing: f } = this; input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
-    const was = this.pose.pelvis, low = Math.max(this.ground(was.x), this.ground(was.x + on.v.x * .1), this.ground(was.x + on.v.x * .2)), wet = this.sea(was.x) > this.ground(was.x), p = this.pose = on.step(dt, f, clamp(input.move * f, -1, 1), wet ? 9 : was.y - low - Glide.STANDS, this.control, this.heavy);
+    const was = this.pose.pelvis, low = Math.max(this.ground(was.x), this.ground(was.x + on.v.x * .1), this.ground(was.x + on.v.x * .2)), wet = this.sea(was.x) > this.ground(was.x), p = this.pose = on.step(dt, f, clamp(input.move * f, -1, 1), wet ? 9 : was.y - low - Glide.STANDS, this.control, this.heavy, !this.reeling);
     this.x = p.pelvis.x; this.vx = this.lastVx = on.v.x; this.height.x = p.pelvis.y; this.height.v = on.v.y; this.offX.reset(); this.lean.reset(.05);
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); }); this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
     const way = Math.sign(on.v.x) || f, wall = wallAhead(this.decks.solid, this.x, way, Math.abs(on.v.x) * .09 + .8), deep = Math.min(...p.ankles.map(a => a.y - SIZE.foot.height - this.ground(a.x)), p.pelvis.y - this.ground(this.x) - .5);

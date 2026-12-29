@@ -117,3 +117,5 @@ The simulation runs at a fixed 120 steps per second and never touches the screen
 ## Soft ground
 
 `SOFT` in `terrain.ts`: areas of earth and sand with a `firm` value, the load the hook bears there. Too much load (`loads` in `body.ts`) and it slips out after a moment, on the way or while he is still charging.
+
+In flight with speed, the stick kept back starts a loop (`round` in `glide.ts`); below `ROUND` mastery he may lose it upside down.
