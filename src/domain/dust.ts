@@ -1,5 +1,5 @@
 /**
- * Dust from under a running foot and from a hard landing, after a drawn sheet of loops ("round puffs"): where the foot comes down a low cloud swells up
+ * Dust from under a running foot, from a hard landing and from feet that slide, after a drawn sheet of loops ("round puffs"): where the foot comes down a low cloud swells up
  * and sinks back, and a ball with a few small ones flies off it, up and backwards. Everything is a circle; nothing fades, it shrinks.
  */
 import { SIZE } from './anatomy';
@@ -9,7 +9,7 @@ export interface Puff { at: Vec; v: Vec; /** Full size, size now, and share of i
 /** Below this speed a foot is set down too gently, m/s. */
 export const RAISES = 2.2;
 /** The most circles at once. */
-export const MOST = 120;
+export const MOST = 160;
 /** A landing slower than this raises none, and from the other on they get no bigger, m/s. */
 export const LANDS = 4;
 const HARDEST = 11.5;
@@ -45,6 +45,10 @@ const HEAP: { out: number; up: number; r: number; wait: number; life: number; v:
   { out: .6, up: .4, r: .016, wait: .06, life: .7, v: [1.75, 1.6], flies: true },
   { out: .06, up: .05, r: .02, wait: .02, life: .5, v: [.2, .9], flies: true },
 ];
+
+/** The low trail of the sheet: slower than this feet that slide leave none, m/s; metres between two circles of it; from one hump to the next; and between two balls above it. */
+export const DRAGS = 1.4;
+const EVERY = .07, HUMP = .62, BALLS = .33;
 
 export class Dust {
   puffs: Puff[] = [];
@@ -83,6 +87,24 @@ export class Dust {
       });
     }
     this.trim();
+  }
+  private from: Vec | null = null; private gone = 0; private ball = 0;
+  /** Feet that slide over the ground, touching it at `at`, or null when they do not: a long low swell, thin at the feet, that rises further back and breaks up. */
+  drag(at: Vec | null, vx: number, heavy = 1) {
+    const last = this.from; this.from = at && { ...at };
+    if (!at || !last || Math.abs(vx) < DRAGS || Math.abs(at.x - last.x) > .6) return;
+    const way = Math.sign(vx), size = lerp(.7, 1.35, clamp((Math.abs(vx) - DRAGS) / 5, 0, 1)) * Math.sqrt(heavy), d = (at.x - last.x) * way; if (d <= 0) return;
+    for (let next = EVERY - this.gone % EVERY; next <= d; next += EVERY) { // by the way covered, not by time: the fastest dash leaves no holes
+      const x = last.x + way * next, y = lerp(last.y, at.y, next / d), base = this.floor(x, y + .1); if (y - base > .3) continue;
+      const wave = Math.sin(Math.PI * (this.gone + next) / HUMP) ** 2, full = lerp(.055, .15, wave) * size * this.any(.9, 1.1);
+      this.puffs.push({ at: { x, y: base }, v: { x: way * lerp(.15, .5, wave), y: 0 }, full, r: 0, grow: .4, age: 0, life: lerp(.45, .72, wave) * this.any(.92, 1.08), low: true, base, rise: -full * .3, dark: false });
+      if ((this.ball += EVERY) < BALLS) continue;
+      this.ball = this.any(-.3, .15);
+      for (const [r, up, back] of [[.05, 1.25, .1], [.02, .9, -.35], [.013, 1.5, .3]]) this.puffs.push({
+        at: { x, y: base + r * size }, v: { x: -way * back * this.any(.6, 1.4), y: up * this.any(.5, 1.25) }, full: r * size * this.any(.55, 1.25), r: 0, grow: .3, age: -.06, life: .55 * this.any(.85, 1.15), low: false, base, rise: 0, dark: false,
+      });
+    }
+    this.gone += d; this.trim();
   }
   private trim() { if (this.puffs.length > MOST) this.puffs.splice(0, this.puffs.length - MOST); }
   /** Something came down here this fast: a cloud to each side, the bigger the harder. Moving along, more of it stays behind. */

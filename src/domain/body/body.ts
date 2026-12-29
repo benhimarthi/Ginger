@@ -280,6 +280,11 @@ export class Body {
   get flipping() { return this.turn_ !== null && !this.dashing && !this.gettingUp; }
   get gettingUp() { return this.turn_ instanceof GetUp; }
   get dashing() { return this.turn_ instanceof Dash; }
+  /** Feet sliding over the ground, in a dash or down a slope: the one behind, which leaves the trail. */
+  get dragging(): Vec | null {
+    if (!this.dashing && !(this.sliding && this.grounded)) return null;
+    const [a, b] = this.pose.ankles, back = (a.x - b.x) * this.vx < 0 ? a : b; return { x: back.x, y: back.y - SIZE.foot.height };
+  }
   /** So fast that it leaves shadows behind. */
   get streaking() { return this.turn_ instanceof Handspring || (this.turn_ instanceof Dash && this.turn_.streaking); }
   /** In a handspring, or about to go into one. */

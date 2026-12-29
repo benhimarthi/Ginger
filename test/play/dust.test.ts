@@ -53,3 +53,22 @@ it('against a wall or at an edge nothing hangs in the air or in the wall', () =>
   for (const x of [-75.8, -52.2]) { const d = new Dust(course); d.land(x, course(x) + .9, 11); let most = 0; for (let t = 0; t < 1.2; t += DT) { d.step(DT, [], 0); for (const q of d.puffs) if (q.low) most = Math.max(most, Math.abs(q.base - course(q.at.x))); } expect(most).toBeLessThan(.01); }
 });
 it('walking and running up and down stairs raises no landing cloud', () => { expect(fall(1, 1, 5, p => { p.brain.input.move = p.brain.input.run = 1; }).count).toBe(0); });
+
+/** Dash or slide and look at the trail. */
+function trail(x: number, seconds: number, each: (b: Puppet['brain'], t: number) => void, control = .5) {
+  const p = new Puppet(course, x), b = p.brain, d = new Dust(course), r = { x: [] as number[], high: 0, buried: 0, most: 0, end: 0, tall: 0, hole: 0 }; b.agility = 1.6; b.control = control; b.place(x, 1, .95);
+  for (let t = 0; t < seconds; t += DT) {
+    each(b, t); p.step(DT); const n = d.puffs.length; d.drag(p.state === 'up' ? b.dragging : null, b.vx); r.x.push(...d.puffs.slice(n).filter(q => q.low).map(q => q.at.x)); d.step(DT, [], 0); r.most = Math.max(r.most, d.puffs.length);
+    for (const q of d.puffs) if (q.low) { r.tall = Math.max(r.tall, q.at.y + q.r - course(q.at.x)); r.buried = Math.max(r.buried, Math.abs(q.base - course(q.at.x))); }
+  }
+  const s = [...r.x].sort((a, b) => a - b); r.hole = Math.max(...s.slice(1).map((q, i) => q - s[i])); r.end = d.puffs.length; return r;
+}
+for (const way of ['forth', 'back'] as const) it(`a dash ${way} leaves a low trail without holes`, () => {
+  const r = trail(45, 3, (b, t) => { if (Math.abs(t - .5) < DT / 2) b.input[way] = true; });
+  expect(Math.max(...r.x) - Math.min(...r.x)).toBeGreaterThan(1); expect(r.hole).toBeLessThan(.1); expect(r.tall).toBeGreaterThan(.08); expect(r.tall).toBeLessThan(.25); expect(r.end).toBe(0); expect(r.most).toBeLessThan(MOST);
+});
+it('sliding down the mountain leaves one all the way, on the slope', () => {
+  const r = trail(21.3, 5, (b, t) => { b.input.move = +(t < 2); });
+  expect(Math.max(...r.x) - Math.min(...r.x)).toBeGreaterThan(5); expect(r.hole).toBeLessThan(.1); expect(r.buried).toBeLessThan(.02); expect(r.most).toBeLessThan(MOST); expect(r.end).toBe(0);
+});
+it('walking and running leave no trail', () => { for (const run of [0, 1]) expect(trail(40, 3, b => { b.input.move = 1; b.input.run = run; }).x).toHaveLength(0); });
