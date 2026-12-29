@@ -4,8 +4,9 @@ import { clamp, lerp, RAD, smooth, wrap, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
 import { blend, build, moved, shapeOf, type Shape } from './figure';
 
-/** Flat on the air, one wing below and one above, seen from the side; and coming down on his feet with all the cloth against the air. */
-const FLAT: Shape = { tilt: 90, rel: [-3, -5, -6], head: -46, thigh: [15, -15], knee: [8, 8], foot: [-62, -62], arm: [66, -66], elbow: [10, -10] };
+/** Flat on the air, belly lowest and the legs together, rising behind. The arms are swept back and lifted off it, so that the cloth shows: close to it in a dive, high up to brake. Then coming down on his feet with all the cloth against the air. */
+const DIVE: Shape = { tilt: 81, rel: [-5, -6, -6], head: -34, thigh: [-11, -15], knee: [7, 9], foot: [-66, -66], arm: [-14, -30], elbow: [6, 6] };
+const WIDE: Shape = { ...DIVE, thigh: [-4, -18], arm: [-46, -78], elbow: [8, 8] };
 const LANDS: Shape = { tilt: -8, rel: [3, 5, 5], head: 4, thigh: [44, 22], knee: [38, 34], foot: [4, -6], arm: [78, -58], elbow: [12, -12] };
 /** How he lies in the air, with the stick let go, pushed forward and pulled back; rad above level. */
 const LEVEL = -7 * RAD, DIVES = -62 * RAD, PULLS = 30 * RAD;
@@ -19,7 +20,7 @@ export class Glide {
   /** How far the wings are open, 0 to 1. */
   open = 0;
   /** Rad above level. */
-  private pitch: number; private from: Shape; private landing = 0; private down = false; private p: Vec;
+  private pitch: number; private from: Shape; private landing = 0; /** How far the arms are out, 0 to 1. */ private wide = .5; private down = false; private p: Vec;
   constructor(pose: Pose, v: Vec, f: Facing, private gravity: number) {
     this.v = { ...v }; this.from = shapeOf(pose, 0); this.p = { ...pose.pelvis }; this.pitch = clamp(Math.atan2(v.y, Math.max(1, v.x * f)), -.9, .7);
   }
@@ -41,9 +42,10 @@ export class Glide {
     if (this.landing && v.y < -1.2) v.y = Math.min(-1.2, v.y + lerp(8, 34, skill) * clamp(speed / 11, .3, 1.4) * this.landing * dt); // flares out: speed takes the fall off
     if (this.landing) v.x *= Math.exp(-dt * this.landing * lerp(.5, 1.6, skill));
     this.p.x += v.x * dt; this.p.y += v.y * dt;
+    this.wide += ((stick > 0 ? lerp(.5, 0, stick) : lerp(.5, 1, -stick)) - this.wide) * (1 - Math.exp(-dt * 5));
     // The body lies along its pitch; the arms and legs give a little with every gust.
-    const o = smooth(this.t / .3), l = smooth(this.landing), gust = Math.sin(this.t * 23) * clamp(speed / 25, 0, 1) * 2.2, own: Shape = { ...FLAT, arm: [FLAT.arm[0] + gust, FLAT.arm[1] + gust * .8], thigh: [FLAT.thigh[0] - gust * .5, FLAT.thigh[1] - gust * .5], head: FLAT.head + this.pitch / RAD * .35 };
-    own.tilt = 90 - this.pitch / RAD; const s = blend(this.from, blend(own, LANDS, l), o), q = build(s, 0, 0, f);
+    const o = smooth(this.t / .3), l = smooth(this.landing), gust = Math.sin(this.t * 23) * clamp(speed / 25, 0, 1) * 2.2, out = blend(DIVE, WIDE, this.wide), own: Shape = { ...out, arm: [out.arm[0] + gust, out.arm[1] + gust * .8], thigh: [out.thigh[0] - gust * .5, out.thigh[1] - gust * .5], head: out.head + this.pitch / RAD * .35 };
+    own.tilt = out.tilt - this.pitch / RAD; const s = blend(this.from, blend(own, LANDS, l), o), q = build(s, 0, 0, f);
     return moved(q, this.p.x, this.p.y);
   }
   /** Hip height over the feet when he lands. */
