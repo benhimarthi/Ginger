@@ -48,10 +48,10 @@ export function centreOfMass(t: Trunk, f: Facing, hands: Vec[], ankles: Vec[]): 
   return { x: x / m, y: y / m };
 }
 
-/** The same pose with the back bent forward by `by` rad, a third at each joint. Hips and legs stay where they are. */
-export function leaned(p: Pose, by: number): Pose {
+/** The same pose with the back bent forward by `by` rad, a third at each joint. Hips and legs stay where they are. `peers`: the head comes forward and down, rad. */
+export function leaned(p: Pose, by: number, peers = 0): Pose {
   const f = p.facing, spine = [p.spine[0]], was = shoulderOf(p.spine);
   for (const i of [0, 1, 2]) { const d = rotate(p.spine[i + 1].x - p.spine[i].x, p.spine[i + 1].y - p.spine[i].y, -f * by * (i + 1) / 3); spine.push({ x: spine[i].x + d.x, y: spine[i].y + d.y }); }
-  const now = shoulderOf(spine), up = (a: Vec) => ({ x: a.x + now.x - was.x, y: a.y + now.y - was.y }), neck = rotate(p.head.x - p.spine[3].x, p.head.y - p.spine[3].y, -f * by * .5);
+  const now = shoulderOf(spine), up = (a: Vec) => ({ x: a.x + now.x - was.x, y: a.y + now.y - was.y }), neck = rotate(p.head.x - p.spine[3].x, p.head.y - p.spine[3].y, -f * (by * .5 + peers));
   return { ...p, spine, head: { x: spine[3].x + neck.x, y: spine[3].y + neck.y }, headAngle: p.headAngle + by * .5, shoulders: p.shoulders.map(up), elbows: p.elbows.map(up), hands: p.hands.map(up) };
 }

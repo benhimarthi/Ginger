@@ -14,6 +14,8 @@ const HIP_TURN = .035;
 
 /** Crouched, the hips hang back and the feet step out ahead of them; and where the back foot goes when it kneels, m. */
 const AHEAD = .14, KNEELS = -.6;
+/** Behind a gun: where the front and the back foot stand, m from the hips. */
+const APART = [.27, -.23];
 
 /** Ankle range, from toes pointed to toes pulled up, and how far the toes trail in a run. */
 const POINT = 60 * RAD, FLEX = 20 * RAD, TRAIL = 20 * RAD;
@@ -43,6 +45,10 @@ export class Feet {
   moving = false;
   /** Where the last step before a leap has to land, in time to push off. */
   mark: number | null = null;
+  /** He stands with his feet wide apart, one ahead of the other. */
+  get wide() { return this.wide_; }
+  set wide(on: boolean) { if (on !== this.wide_) this.shifts = true; this.wide_ = on; }
+  private wide_ = false; private shifts = false;
   private phase = 0;
   private stepRest = 0; private knelt = false; private wasKneel = 0;
   /** A planted leg that cannot reach its foot even with the heel up. */
@@ -215,10 +221,13 @@ export class Feet {
     // Going down the foot slides back at once; coming up it stays until the hips are half way.
     this.knelt = c.kneel > this.wasKneel + 1e-5 && c.kneel > .02 || this.knelt && c.kneel > .45; this.wasKneel = c.kneel;
     if (!c.grounded || c.stay || this.moving || this.stepRest >= 0 || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
-    const front = (a.x - b.x) * f >= 0 ? 0 : 1, kneeling = this.knelt, home = (i: number) => c.x + f * (i === front ? .11 : kneeling ? KNEELS : -.1);
+    const front = (a.x - b.x) * f >= 0 ? 0 : 1, kneeling = this.knelt, home = (i: number) => {
+      const x = c.x + f * APART[i === front ? 0 : 1]; if (this.wide_ && !kneeling && Math.abs(this.ground(x) - this.ground(c.x)) < .14) return x; // not over an edge or on another stair
+      return c.x + f * (i === front ? .11 : kneeling ? KNEELS : -.1);
+    };
     const off = this.list.map((q, i) => Math.abs(home(i) - q.x)), worst = off[0] > off[1] ? 0 : 1;
-    if (off[worst] <= .12) return;
-    this.lift(worst, clamp(.36 - off[worst] * .3, .24, .36) * c.heavy, home(worst));
+    if (off[worst] <= (this.shifts ? .05 : .12)) { this.shifts = false; return; }
+    this.lift(worst, this.shifts && this.wide_ ? .2 : clamp(.36 - off[worst] * .3, .24, .36) * c.heavy, home(worst));
     this.stepRest = .05;
   }
 
