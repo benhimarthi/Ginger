@@ -39,12 +39,14 @@ export interface Commands {
   shoot: boolean; pointing: boolean;
   /** True for one tick: put this firearm away and take the next one. */
   swap: boolean;
+  /** Put the firearm away, or take it out again. */
+  stow: boolean;
   /** Up a rope, while held. */
   up: boolean;
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {

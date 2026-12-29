@@ -1,9 +1,9 @@
 import type { Held, Source } from './source';
 
-type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump' | 'up' | 'flip' | 'forth' | 'back' | 'hook' | 'gun' | 'swap';
+type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump' | 'up' | 'flip' | 'forth' | 'back' | 'hook' | 'gun' | 'swap' | 'stow';
 const KEYS: Record<string, Key> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyS: 'crouch', ArrowDown: 'crouch',
-  ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'sprint', Space: 'jump', KeyW: 'up', ArrowUp: 'up', KeyF: 'flip', KeyQ: 'back', KeyR: 'forth', KeyH: 'hook', KeyJ: 'gun', KeyK: 'swap',
+  ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'sprint', Space: 'jump', KeyW: 'up', ArrowUp: 'up', KeyF: 'flip', KeyQ: 'back', KeyR: 'forth', KeyH: 'hook', KeyJ: 'gun', KeyK: 'swap', KeyL: 'stow',
 };
 
 export class Keyboard implements Source {
@@ -25,8 +25,8 @@ export class Keyboard implements Source {
     addEventListener('blur', () => this.down.clear());
   }
   read(): Held {
-    const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), hit = (k: Key) => on(k) || this.tapped.has(k), jump = hit('jump'), up = hit('up'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), crouch = hit('crouch'), hook = hit('hook'), gun = hit('gun'), swap = hit('swap');
+    const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), hit = (k: Key) => on(k) || this.tapped.has(k), jump = hit('jump'), up = hit('up'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), crouch = hit('crouch'), hook = hit('hook'), gun = hit('gun'), swap = hit('swap'), stow = hit('stow');
     this.tapped.clear();
-    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch, duck: crouch, jump, up, hop: up, flip, forth, back, hook, gun, swap, aim: null };
+    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch, duck: crouch, jump, up, hop: up, flip, forth, back, hook, gun, swap, stow, aim: null };
   }
 }

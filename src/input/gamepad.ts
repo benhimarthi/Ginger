@@ -3,7 +3,7 @@ import { crouches, NOTHING, reachesUp, pace, type Held, type Source } from './so
 /** The parts of a browser Gamepad that are used here. */
 export interface Pad { id: string; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }
 
-/** Standard layout: 0 = A / cross, 1 = B / circle, 2 = X / square, 3 = Y / triangle, 4 and 5 = shoulder buttons, 6 and 7 = triggers, 11 = right stick pressed, 12-15 = D-pad. */
+/** Standard layout: 0 = A / cross, 1 = B / circle, 2 = X / square, 3 = Y / triangle, 4 and 5 = shoulder buttons, 6 and 7 = triggers, 8 = the small one left of the middle, 11 = right stick pressed, 12-15 = D-pad. */
 export function readPad(p: Pad): Held {
   const on = (i: number) => !!p.buttons[i]?.pressed, x = p.axes[0] ?? 0, y = p.axes[1] ?? 0;
   const cross = +on(15) - +on(14), stick = pace(x);
@@ -11,16 +11,16 @@ export function readPad(p: Pad): Held {
   return {
     move: cross || stick.move,
     run: Math.max(cross ? 0 : stick.run, squeezed(6)),
-    sprint: squeezed(7), crouch: on(1) || on(13) || crouches(x, y), duck: on(1), jump: on(0), up: on(12) || reachesUp(x, y), flip: on(3), back: on(4), forth: on(5), hook: on(2), gun: on(11), swap: on(10), aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
+    sprint: squeezed(7), crouch: on(1) || on(13) || crouches(x, y), duck: on(1), jump: on(0), up: on(12) || reachesUp(x, y), flip: on(3), back: on(4), forth: on(5), hook: on(2), gun: on(11), swap: on(10), stow: on(8), aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
   };
 }
 
 const SONY = /054c|dualsense|dualshock|playstation/i, NINTENDO = /057e|nintendo|joy-con|pro controller/i;
 /** What the buttons are called on this controller. Browsers number them by position, not by letter. */
 export function buttonNames(id: string) {
-  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', hook: 'Square', gun: 'R3', swap: 'L3', crouch: 'Circle', run: 'L2', sprint: 'R2', back: 'L1', forth: 'R1' };
-  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', hook: 'Y', gun: 'R stick', swap: 'L stick', crouch: 'A', run: 'ZL', sprint: 'ZR', back: 'L', forth: 'R' };
-  return { jump: 'A', flip: 'Y', hook: 'X', gun: 'RS', swap: 'LS', crouch: 'B', run: 'LT', sprint: 'RT', back: 'LB', forth: 'RB' };
+  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', hook: 'Square', gun: 'R3', swap: 'L3', stow: 'Create', crouch: 'Circle', run: 'L2', sprint: 'R2', back: 'L1', forth: 'R1' };
+  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', hook: 'Y', gun: 'R stick', swap: 'L stick', stow: 'Minus', crouch: 'A', run: 'ZL', sprint: 'ZR', back: 'L', forth: 'R' };
+  return { jump: 'A', flip: 'Y', hook: 'X', gun: 'RS', swap: 'LS', stow: 'View', crouch: 'B', run: 'LT', sprint: 'RT', back: 'LB', forth: 'RB' };
 }
 
 /** The first connected controller. A browser reveals it only after one of its buttons is pressed. */

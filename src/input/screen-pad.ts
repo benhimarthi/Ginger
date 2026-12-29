@@ -1,6 +1,6 @@
 import { crouches, NOTHING, reachesUp, pace, type Held, type Source } from './source';
 
-type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back' | 'hook' | 'gun' | 'swap';
+type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back' | 'hook' | 'gun' | 'swap' | 'stow';
 
 /** A controller drawn on the page: works with fingers or the mouse, and shows what any other device is doing. */
 export class ScreenPad implements Source {
@@ -34,9 +34,9 @@ export class ScreenPad implements Source {
     this.x = x / d; this.y = y / d;
   }
   read(): Held {
-    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), hook = hit('hook'), gun = hit('gun'), swap = hit('swap'), s = this.finger < 0 ? NOTHING : pace(this.x);
+    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), hook = hit('hook'), gun = hit('gun'), swap = hit('swap'), stow = hit('stow'), s = this.finger < 0 ? NOTHING : pace(this.x);
     this.tapped.clear();
-    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: duck || crouches(this.x, this.y), duck, jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back, hook, gun, swap, aim: hook || gun ? this.aim : null };
+    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: duck || crouches(this.x, this.y), duck, jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back, hook, gun, swap, stow, aim: hook || gun ? this.aim : null };
   }
   /** Mirror the final input, whichever device it came from. */
   show(h: Held) {

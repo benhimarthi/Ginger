@@ -14,10 +14,11 @@ function range(control = 1, way: 1 | -1 = -1, foes = RANGE.foes.slice(0, 1)) {
   return { p, b, q: others[0], others, fight, run, shots };
 }
 
-it('a tap draws the pistol, shoots the nearest one and puts it away again', () => {
+it('a tap draws the pistol, shoots the nearest one, and he keeps it in his hand until told to holster it', () => {
   const r = range(); let apart = 9; r.run(1.4, t => ({ shoot: once(t, .3) }), () => { if (r.b.gun.out >= 1) apart = Math.min(apart, Math.hypot(r.b.pose.hands[0].x - r.b.pose.hands[1].x, r.b.pose.hands[0].y - r.b.pose.hands[1].y)); });
   expect(r.shots).toHaveLength(1); expect(r.shots[0].t).toBeLessThan(.6); expect(r.q.health).toBeLessThan(100); expect(r.b.gun.rounds).toBe(PISTOL.rounds - 1);
-  expect(apart, 'both hands on it').toBeLessThan(.06); r.run(4, () => ({})); expect(r.b.gun.drawn).toBe(false);
+  expect(apart, 'both hands on it').toBeLessThan(.06); r.run(12, () => ({})); expect(r.b.gun.out, 'still in his hand').toBe(1); expect(r.b.gun.carried).toBe(1);
+  r.run(1, t => ({ stow: once(t, 13.5) })); expect(r.b.gun.drawn).toBe(false); r.run(1, t => ({ stow: once(t, 14.5) })); expect(r.b.gun.out, 'and the same button takes it out').toBe(1); expect(r.shots).toHaveLength(1);
 });
 it('held, it only takes aim, and points where he is told to', () => {
   const r = range(); r.run(1, () => ({ pointing: true, aim: { x: -1, y: 1 } })); expect(r.shots).toHaveLength(0); expect(r.b.gun.tilt).toBeCloseTo(Math.PI / 4, 1);
@@ -106,7 +107,7 @@ it.each([[.5, 1.9], [1, 2.5]])('backwards too only a master runs a little (maste
 it('changes from the pistol to the carbine and back: one away, the other out', () => {
   const r = range(.5), { b } = r, [pistol, carbine] = b.guns; r.run(.5, () => ({ pointing: true })); expect(pistol.out).toBe(1);
   let both = 0; r.run(1, t => ({ swap: once(t, .6) }), () => { both += +(pistol.drawn && carbine.drawn); }); expect(b.gun).toBe(carbine); expect(carbine.out).toBe(1); expect(pistol.drawn).toBe(false); expect(both).toBe(0);
-  r.run(4, () => ({})); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65, 5.7) })); expect(b.gun, 'three times: past the others and round').toBe(pistol);
+  r.run(4, t => ({ stow: once(t, 2) })); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65, 5.7) })); expect(b.gun, 'three times: past the others and round').toBe(pistol);
 });
 it('asked to shoot while he changes, he does it with the other one, as soon as he has it', () => {
   const r = range(.5); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); r.run(1.2, t => ({ swap: once(t, .55), shoot: once(t, .6), aim: { x: -1, y: 0 } })); expect(r.shots).toHaveLength(1); expect(r.b.guns.map(g => g.rounds)).toEqual([PISTOL.rounds, CARBINE.rounds - 1, SHOTGUN.rounds, AK47.rounds]);
@@ -166,4 +167,15 @@ it.each([[0, 1], [1, 1], [2, 1], [3, 1], [3, 0]])('when he is not aiming the gun
   r.run(1, () => ({ move: -1, run }), () => { const p = r.b.pose, g = r.b.gun, x = (p.hands[0].x - p.shoulders[0].x) * r.b.facing; expect(g.carried).toBe(1); near = Math.min(near, x); far = Math.max(far, x); low = Math.min(low, g.tilt); high = Math.max(high, g.tilt); off = Math.max(off, Math.hypot(g.grip.x - p.hands[0].x, g.grip.y - p.hands[0].y)); });
   expect(far - near, 'the arm swings').toBeGreaterThan(.25); expect(high - low, 'and the gun turns with it').toBeGreaterThan(.3); expect(off).toBeLessThan(.001);
   const before = r.shots.length; r.run(.6, t => ({ move: -1, run, pointing: true, shoot: once(t, 7), aim: { x: -1, y: 0 } })); expect(r.shots.length, 'and up it comes to shoot').toBeGreaterThan(before); expect(Math.abs(r.shots[before].y)).toBeLessThan(.2);
+});
+
+it('he keeps it while he runs, jumps, crouches and dashes', () => {
+  const r = range(.7, 1, []); r.b.gun = r.b.guns[3]; r.b.gun.ready(); r.run(1, () => ({ move: 1, run: 1 })); let least = 1; r.run(6, t => ({ move: 1, run: t < 2.6 || t > 5 ? 1 : 0, jump: once(t, 1.5), crouch: t > 3.7 && t < 5, forth: once(t, 6) }), () => { least = Math.min(least, r.b.gun.out); }); expect(least).toBe(1); expect(r.p.state).toBe('up');
+});
+it.each([['a flip', { flip: true }], ['the hook', { aiming: true }]])('for %s he needs his hands: it goes away and stays there', (_, does) => {
+  const r = range(.8, 1, []); r.b.gun = r.b.guns[1]; r.b.gun.ready(); r.run(1, () => ({})); expect(r.b.gun.out).toBe(1);
+  r.run(1, t => 'flip' in does ? { flip: once(t, 1.1) } : t < 1.5 ? does : {}); expect(r.b.gun.drawn).toBe(false); r.run(3, () => ({})); expect(r.b.gun.drawn).toBe(false); expect(r.b.gun.raised).toBe(false);
+});
+it('holstered while he loads, he goes on with it when it is out again', () => {
+  const r = range(1, -1, []); r.b.gun = r.b.guns[3]; r.b.gun.rounds = 1; r.run(1, t => ({ pointing: t < .6 })); expect(r.b.gun.loading).not.toBeNull(); r.run(1, t => ({ stow: once(t, 1.05) })); expect(r.b.gun.drawn).toBe(false); expect(r.b.gun.rounds).toBe(0); r.run(3, t => ({ stow: once(t, 2.1) })); expect(r.b.gun.rounds).toBe(AK47.rounds);
 });

@@ -45,8 +45,6 @@ export const KNOB = { x: -.015, y: .045, up: .06, back: .11 };
 export const PUMPS = .1;
 /** How much it turns with the forearm that carries it, and how far the muzzle hangs below it, rad. */
 const WRIST = [.65, -18 * RAD] as const;
-/** Seconds to keep it out after the last use. */
-const KEEPS = 2.6;
 /** How far off the shots go at worst, rad: a beginner's hands, on the move, in the air, with one hand. */
 const SHAKES = 5.5 * RAD, STEADY = .5 * RAD;
 
@@ -79,14 +77,15 @@ export class Gun {
   /** The trigger was pulled and nothing came. */
   clicked = false;
   /** Which way he wants to point it: rad above level, the way he faces. */
-  private aim = 0; private idle = 9; private asked = 0;
+  private aim = 0; private kept = false; private asked = 0;
   /** What the shots do to it: the muzzle up, rad, and the hands back, m. */
   private up = new Spring(); private back = new Spring();
   private hand: Vec = { x: 0, y: 0 }; private t = 0;
   /** Rad above level as it is really held, for the picture and for the bullet. */
   tilt = 0;
   get drawn() { return this.out > .02; }
-  get raised() { return this.idle < KEEPS; }
+  /** In his hands, or on its way there: until he puts it away or needs them for something else. */
+  get raised() { return this.kept; }
   /** 0 = up where he aims, 1 = it only hangs in his hand and goes wherever the arm swings. */
   carried = 1;
   /** The way the barrel points. */
@@ -110,7 +109,10 @@ export class Gun {
     while (t < 1.35 && !free(t)) t += .1; for (let k = 0, d = .05; k < 4; k++, d /= 2) t += free(t) ? -d : d; return t; // up a hill he lifts it
   }
   /** Take it out, without pointing it at anything yet. */
-  ready() { this.idle = 0; if (!this.rounds) this.loading ??= 0; }
+  ready() { this.kept = true; if (!this.rounds) this.loading ??= 0; }
+
+  /** Back where he wears it. */
+  holster() { this.kept = false; this.asked = 0; this.loading = this.working = null; }
 
   /**
    * `able`: his hands are free for it. `point`: where to, from the shoulders, or null for straight ahead; `holds`: he is taking aim; `fire`: he let go.
@@ -118,13 +120,13 @@ export class Gun {
    */
   step(dt: number, p: Pose, o: { able: boolean; point: Vec | null; holds: boolean; fire: boolean; arms: readonly [boolean, boolean]; skill: number; moves: number; heavy: number; any: () => number; /** He puts it away for another one. */ away?: boolean; /** The trigger is held. */ pulls?: boolean; /** How high the ground is there. */ ground?: (x: number) => number }) {
     const f = p.facing, { up, back } = this, one = o.arms[0] ? 0 : 1, both = o.arms[0] && o.arms[1], skill = o.skill; this.t += dt; this.fired = null; this.clicked = false; this.since += dt;
-    if (!o.able || !o.arms[0] && !o.arms[1]) { this.out = Math.max(0, this.out - dt / .12); this.idle = 9; this.asked = 0; this.loading = this.working = null; if (!this.out) return; }
-    else if (o.away) { this.idle = 9; this.asked = 0; this.loading = this.working = null; this.out = Math.max(0, this.out - dt / (lerp(.24, .13, skill) * this.kind.draw)); }
+    if (!o.able || !o.arms[0] && !o.arms[1]) { this.out = Math.max(0, this.out - dt / .12); this.holster(); if (!this.out) return; }
+    else if (o.away) { this.holster(); this.out = Math.max(0, this.out - dt / (lerp(.24, .13, skill) * this.kind.draw)); }
     else {
       const { auto } = this.kind, over = auto && this.pulled && !o.pulls && this.burst > 0; if (auto && o.pulls && !this.pulled) this.burst = 0; this.pulled = !!o.pulls;
       if (over) this.asked = 0; else if (o.fire || auto && o.pulls) this.asked = .5; else if (this.working === null) this.asked = Math.max(0, this.asked - dt); // asked for while he works the bolt: as soon as it is shut
-      this.idle = o.holds || this.asked || this.loading !== null || !this.cocked && this.out ? 0 : this.idle + dt;
-      this.out = clamp(this.out + (this.idle < KEEPS ? dt / (lerp(.3, .15, skill) * this.kind.draw) : -dt / .35), 0, 1);
+      if (o.holds || this.asked) this.kept = true;
+      this.out = clamp(this.out + (this.kept ? dt / (lerp(.3, .15, skill) * this.kind.draw) : -dt / .35), 0, 1);
     }
     if (o.point && (o.holds || o.fire || this.asked)) this.aim = clamp(Math.atan2(o.point.y, Math.max(.05, o.point.x * f)), -80 * RAD, 85 * RAD); else if (!this.raised) this.aim = 0;
     // Empty: it loads by itself, slowly with one hand.
