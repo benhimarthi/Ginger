@@ -1,4 +1,4 @@
-import type { Vec } from '../../domain/math';
+import { clamp, type Vec } from '../../domain/math';
 import type { Ground } from '../../domain/terrain';
 import type { Shapes } from '../../render/shapes';
 
@@ -36,6 +36,8 @@ export class ViewWindow {
     this.y += off * (1 - Math.exp(-dt * (2.4 + 6 * Math.abs(off))));
     this.shapes.look(this.x, this.y, this.width, this.height);
   }
+  /** How much wider than usual it has to be for so many metres. */
+  fits(metres: number) { return clamp(metres / this.w - 1, 0, 3); }
   toWorld(clientX: number, clientY: number): Vec {
     const r = this.canvas.getBoundingClientRect();
     return { x: this.x + ((clientX - r.left) / r.width - .5) * this.width, y: this.y - ((clientY - r.top) / r.height - .5) * this.height };

@@ -27,6 +27,7 @@ export class Fight {
     for (const [n, q] of others.entries()) {
       if (!this.awake(q)) continue;
       for (const b of me.blasts) if (b.age <= dt) this.calm.delete(q);
+      me.meets(q);
       if (!this.resting(q)) { q.step(dt); this.calm.set(q, q.still && (q.dead || !q.brain.input.move) ? (this.calm.get(q) ?? 0) + dt : 0); }
       for (const b of me.blasts) if (b.age <= dt) { const had = q.health, dead = q.dead; q.blast(b.at, b.size); const damage = Math.round(had - q.health); if (damage > 0 && !dead && !(this.last && this.last.age < .01 && this.last.damage > damage)) this.last = { who: q, part: -1, damage, down: q.state === 'down', dead: q.dead, age: 0 }; }
       if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }

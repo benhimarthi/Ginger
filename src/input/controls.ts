@@ -13,9 +13,9 @@ export class Controls {
     const was = this.held;
     this.held = this.sources.map(s => s.read()).reduce((a, b) => ({
       move: Math.abs(b.move) > Math.abs(a.move) ? b.move : a.move,
-      run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, duck: a.duck || b.duck, jump: a.jump || b.jump, up: a.up || b.up, hop: a.hop || b.hop, flip: a.flip || b.flip, forth: a.forth || b.forth, back: a.back || b.back, hook: a.hook || b.hook, gun: a.gun || b.gun, swap: a.swap || b.swap, stow: a.stow || b.stow, aim: a.aim ?? b.aim,
+      run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, duck: a.duck || b.duck, jump: a.jump || b.jump, up: a.up || b.up, hop: a.hop || b.hop, flip: a.flip || b.flip, forth: a.forth || b.forth, back: a.back || b.back, hook: a.hook || b.hook, gun: a.gun || b.gun, swap: a.swap || b.swap, stow: a.stow || b.stow, nade: a.nade || b.nade, aim: a.aim ?? b.aim,
     }), NOTHING);
-    const { move, run, sprint, crouch, jump, up, hop, flip, forth, back, hook, gun, swap, stow } = this.held, now = hook || gun, aim = now ? this.held.aim ?? this.aim : was.hook || was.gun ? this.aim : null; this.aim = now ? aim : null; // a stick springs back before the button is let go
-    return { move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim, shoot: was.gun && !gun, pointing: gun, swap: swap && !was.swap, stow: stow && !was.stow };
+    const { move, run, sprint, crouch, jump, up, hop, flip, forth, back, hook, gun, swap, stow, nade } = this.held, now = hook || gun || nade, aim = now ? this.held.aim ?? this.aim : was.hook || was.gun || was.nade ? this.aim : null; this.aim = now ? aim : null; // a stick springs back before the button is let go
+    return { move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim, shoot: was.gun && !gun && !nade, pointing: gun && !nade, nade: was.nade && !nade, tossing: nade, swap: swap && !was.swap, stow: stow && !was.stow };
   }
 }

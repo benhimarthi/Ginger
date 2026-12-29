@@ -32,13 +32,15 @@ export class Foley {
     const met = fight.shots.marks.filter(m => !m.age), first = [met.find(m => m.flesh), met.find(m => !m.flesh)]; for (const m of first) if (m) m.flesh ? this.hit('body', .5 * far(m.at.x), 1.5, pan(m.at.x)) : this.hit('wall', .3 * far(m.at.x), 1.6, pan(m.at.x));
     for (const q of others) { const down = q.state === 'down'; if (down && !this.low.has(q)) this.hit('body', .7 * far(q.centre(0).x), .9, pan(q.centre(0).x)); down ? this.low.add(q) : this.low.delete(q); }
   }
+  /** The pin, the throw, and where it strikes the ground. */
+  private nades(p: Puppet) { const { toss } = p.brain, x = p.centre(0).x; if (toss.clicked) this.hit('mag', .5, 1.8); if (toss.thrown) this.hit('dash', .35, 1.5); for (const c of p.clinks) this.hit('rung', clamp(c.v / 14, .08, .5) / (1 + Math.abs(c.at.x - x) / 14), 1.7, clamp((c.at.x - x) / 10, -.7, .7)); }
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;
     const now = { up, grounded: b.grounded, flipping: up && b.flipping, rolling: up && b.rolling, dashing: up && b.dashing, hanging: up && b.hanging, broken: puppet.broken.size, rising: state === 'rising', breaking: up && b.breaking, tumbling: up && b.tumbling, turns: up ? b.turnsUnder : 0 };
     const vy = (q.pelvis.y - this.hips) / dt, ends = [...q.hands, ...q.ankles]; this.hips = q.pelvis.y;
     if (fresh) { this.body = puppet; this.ends = ends.map(at => ({ at: { ...at }, swung: false })); this.was = now; this.tilt = q.tilt; this.down = [true, true]; return; }
-    this.quiet = Math.max(0, this.quiet - dt);
+    this.quiet = Math.max(0, this.quiet - dt); this.nades(puppet);
 
     // Coming down: on the feet, or the whole body.
     const { landed: l, struck: s } = puppet, done = was.flipping && !now.flipping && up && b.grounded;

@@ -6,6 +6,7 @@
  * A hit is an ordinary physics impulse. It also weakens the parts around it, so they give way,
  * and shoves the brain, so the feet have to catch the body. Too big a shove and it falls.
  */
+import { FUSE } from '../domain/body/toss';
 import type { LadderSpec } from '../domain/ladder';
 import type { Coil } from '../domain/body/line';
 import { Box, Chain, Circle, Edge, Polygon, RevoluteJoint, World, type Body as Rigid, type Contact, type Fixture } from 'planck';
@@ -60,7 +61,7 @@ export class Puppet {
   breath = 1; drowned = false;
   /** The last blast it felt. */
   blasted: Outcome | null = null;
-  private grenades: { body: Rigid; fuse: number; size: number }[] = [];
+  private grenades: { body: Rigid; fuse: number; size: number; /** Its speed and its place a step ago, and whom it has come off. */ was: Vec; from: Vec; hit: Puppet | null; own: boolean }[] = [];
   /** Explosions still to be seen. */
   blasts: { at: Vec; age: number; size: number }[] = [];
   private unhurt = 0;
@@ -280,6 +281,7 @@ export class Puppet {
   }
   private fall(dv: number) {
     this.haul = null; this.state = 'down'; this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope(); this.brain.hook.stow();
+    { const at = this.brain.toss.cancel(this.brain.pose); if (at) this.throwGrenade(at, { x: this.brain.vx * .5, y: .5 }, 1, FUSE); } // the pin was out: it falls beside him
     this.last.result = 'knocked down';
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); });
   }
@@ -350,13 +352,19 @@ export class Puppet {
 
   // ---------- explosions ----------
   /** A grenade that goes off when its fuse runs out. It bounces off the ground but not off the character. */
-  throwGrenade(from: Vec, vel: Vec, size = 1, fuse = 1.3) {
+  throwGrenade(from: Vec, vel: Vec, size = 1, fuse = 1.3, /** He threw it himself. */ own = false) {
     if (this.grenades.length >= MAX_GRENADES) return;
     const body = this.world.createBody({ type: 'dynamic', bullet: true, position: { x: from.x, y: Math.max(from.y, this.ground(from.x) + .1) }, linearVelocity: vel, userData: 'grenade', angularDamping: 9 });
     body.createFixture(new Circle(.08), { density: 20, friction: .9, restitution: .2, filterGroupIndex: -1 });
-    this.grenades.push({ body, fuse, size });
+    this.grenades.push({ body, fuse, size, was: { ...vel }, from: { ...from }, hit: null, own });
   }
-  grenadeList() { return this.grenades.map(g => { const p = g.body.getPosition(); return { at: { x: p.x, y: p.y }, fuse: g.fuse }; }); }
+  /** It struck something: where, and how hard, m/s. */
+  clinks: { at: Vec; v: number }[] = [];
+  /** Those of the player that fly into somebody else's body come off it. */
+  meets(q: Puppet) {
+    for (const g of this.grenades) { const p = g.body.getPosition(), v = g.body.getLinearVelocity(), to = { x: p.x, y: p.y }; if (g.hit === q || Math.hypot(v.x, v.y) < 2 || !q.between(g.from, to)) continue; g.hit = q; g.body.setTransform(g.from, 0); g.body.setLinearVelocity({ x: -.25 * v.x, y: .3 * v.y }); this.clinks.push({ at: to, v: 2 }); }
+  }
+  grenadeList() { return this.grenades.map(g => { const p = g.body.getPosition(); return { at: { x: p.x, y: p.y }, fuse: g.fuse, turn: g.body.getAngle(), own: g.own }; }); }
   /** An explosion: depending on its force and on the mastery of movement it staggers, handsprings away, or is thrown. */
   blast(at: Vec, size = 1) {
     if (this.blasts.length >= MAX_GRENADES) this.blasts.shift();
@@ -385,6 +393,7 @@ export class Puppet {
   private burn(dt: number) {
     for (const b of this.booms.splice(0)) this.blast(b.at, b.size);
     for (const g of this.grenades) if ((g.fuse -= dt) <= 0) { const p = g.body.getPosition(); this.blast({ x: p.x, y: p.y }, g.size); }
+    this.clinks = []; for (const g of this.grenades) { const p = g.body.getPosition(), v = g.body.getLinearVelocity(), d = Math.hypot(v.x - g.was.x, v.y - g.was.y); if (d > 1.2) this.clinks.push({ at: { x: p.x, y: p.y }, v: d }); g.was = { x: v.x, y: v.y }; g.from = { x: p.x, y: p.y }; }
     this.grenades = this.grenades.filter(g => g.fuse > 0 || (this.world.destroyBody(g.body), false));
     this.blasts = this.blasts.filter(q => (q.age += dt) < .6);
     this.unhurt += dt; this.breathe(dt);
@@ -420,7 +429,7 @@ export class Puppet {
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false });
+        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, nade: false, tossing: false });
         if (!b.gettingUp) this.state = 'up';
       }
       if (this.clutch) {
@@ -429,7 +438,7 @@ export class Puppet {
         if (this.clutch.t > 0 && this.state === 'up') b.targets.hand0 = { x: c.x + b.facing * .09, y: c.y };
         else { delete b.targets.hand0; this.clutch = null; }
       }
-      b.step(dt); this.struck = b.struck; this.ripped = b.torn && !b.torn.snapped ? b.torn.at : b.slipped; if (b.slipped) { this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0, soft: true }; } if (b.line.broken) this.tore = null; // old news
+      b.step(dt); if (b.toss.thrown) { const { from, vel, fuse } = b.toss.thrown; this.throwGrenade(from, vel, 1, fuse, true); } if (b.lost) { this.throwGrenade(b.lost, { x: 0, y: 0 }, 1, FUSE); b.lost = null; } this.struck = b.struck; this.ripped = b.torn && !b.torn.snapped ? b.torn.at : b.slipped; if (b.slipped) { this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0, soft: true }; } if (b.line.broken) this.tore = null; // old news
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash); if (b.slammed) this.slam(b.slammed);
       if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
