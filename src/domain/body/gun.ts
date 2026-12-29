@@ -43,6 +43,8 @@ export const BARREL = .125;
 export const KNOB = { x: -.015, y: .045, up: .06, back: .11 };
 /** How far the pump slides back, m. */
 export const PUMPS = .1;
+/** How much it turns with the forearm that carries it, and how far the muzzle hangs below it, rad. */
+const WRIST = [.65, -18 * RAD] as const;
 /** Seconds to keep it out after the last use. */
 const KEEPS = 2.6;
 /** How far off the shots go at worst, rad: a beginner's hands, on the move, in the air, with one hand. */
@@ -85,6 +87,8 @@ export class Gun {
   tilt = 0;
   get drawn() { return this.out > .02; }
   get raised() { return this.idle < KEEPS; }
+  /** 0 = up where he aims, 1 = it only hangs in his hand and goes wherever the arm swings. */
+  carried = 1;
   /** The way the barrel points. */
   dir(f: Facing): Vec { return { x: Math.cos(this.tilt) * f, y: Math.sin(this.tilt) }; }
   /** Where the hand holds it. */
@@ -98,6 +102,13 @@ export class Gun {
     const f = p.facing, turn = (a: Vec, b: Vec) => Math.atan2(b.y - a.y, (b.x - a.x) * f); if (this.kind.worn === 'thigh') return { at: mix(p.hips[0], p.knees[0], .22), tilt: turn(p.hips[0], p.knees[0]) };
     const a = turn(p.spine[0], p.spine[3]), m = p.spine[0], { off, lean } = this.kind.stow ?? { off: .15, lean: 7 * RAD }; return { at: { x: m.x - Math.sin(a) * off * f, y: m.y + Math.cos(a) * off }, tilt: a + lean };
   }
+  /** How it lies in a hand that only carries it: along the forearm, the wrist gives a little, and the muzzle stays off the ground. */
+  private hanging(p: Pose, one: number, ground: (x: number) => number) {
+    const e = p.elbows[one], h = p.hands[one]; let a = Math.atan2(h.y - e.y, (h.x - e.x) * p.facing); if (a > 2.4) a -= 2 * Math.PI;
+    const { out } = this.kind.muzzle, free = (a: number) => [.5, .75, 1].every(s => h.y + Math.sin(a) * out * s > ground(h.x + Math.cos(a) * out * s * p.facing) + .06);
+    let t = clamp(a * WRIST[0] + WRIST[1], -1.35, .7); if (free(t)) return t;
+    while (t < 1.35 && !free(t)) t += .1; for (let k = 0, d = .05; k < 4; k++, d /= 2) t += free(t) ? -d : d; return t; // up a hill he lifts it
+  }
   /** Take it out, without pointing it at anything yet. */
   ready() { this.idle = 0; if (!this.rounds) this.loading ??= 0; }
 
@@ -105,7 +116,7 @@ export class Gun {
    * `able`: his hands are free for it. `point`: where to, from the shoulders, or null for straight ahead; `holds`: he is taking aim; `fire`: he let go.
    * `arms`: which of the two he has. `moves`: how much he is shaken about, 0 to 1. Turns the arms of `p` to it.
    */
-  step(dt: number, p: Pose, o: { able: boolean; point: Vec | null; holds: boolean; fire: boolean; arms: readonly [boolean, boolean]; skill: number; moves: number; heavy: number; any: () => number; /** He puts it away for another one. */ away?: boolean; /** The trigger is held. */ pulls?: boolean }) {
+  step(dt: number, p: Pose, o: { able: boolean; point: Vec | null; holds: boolean; fire: boolean; arms: readonly [boolean, boolean]; skill: number; moves: number; heavy: number; any: () => number; /** He puts it away for another one. */ away?: boolean; /** The trigger is held. */ pulls?: boolean; /** How high the ground is there. */ ground?: (x: number) => number }) {
     const f = p.facing, { up, back } = this, one = o.arms[0] ? 0 : 1, both = o.arms[0] && o.arms[1], skill = o.skill; this.t += dt; this.fired = null; this.clicked = false; this.since += dt;
     if (!o.able || !o.arms[0] && !o.arms[1]) { this.out = Math.max(0, this.out - dt / .12); this.idle = 9; this.asked = 0; this.loading = this.working = null; if (!this.out) return; }
     else if (o.away) { this.idle = 9; this.asked = 0; this.loading = this.working = null; this.out = Math.max(0, this.out - dt / (lerp(.24, .13, skill) * this.kind.draw)); }
@@ -125,13 +136,16 @@ export class Gun {
     }
     this.low = clamp(this.low + (this.loading === null ? -dt : dt) / .18, 0, 1);
     up.step(0, lerp(1.9, 4.2, skill), .62, dt); back.step(0, 5.5, .7, dt);
+    // Not aiming, not busy with it: it belongs to the hand, not the hand to it.
+    { const busy = o.holds || this.asked > 0 || this.since < .8 || this.loading !== null || this.working !== null || !this.cocked; this.carried = this.out < .05 ? +!busy : clamp(this.carried + (busy ? -dt / lerp(.2, .12, skill) : dt / .3), 0, 1); }
+    const hangs = smooth(this.carried);
     // Nobody holds it quite still.
     const loose = this.kind.spread * lerp(SHAKES, STEADY, skill) * (both ? 1 : 1.7) * (1 + 1.6 * o.moves), sway = loose * .45 * (Math.sin(this.t * 2.3) * .7 + Math.sin(this.t * 5.7 + 1) * .3);
     const l = this.kind.works ? smooth(this.low) : this.loading === null ? 0 : smooth(Math.min(this.loading, 1 - this.loading) / .16), k = smooth(this.out);
-    this.tilt = lerp(this.kind.worn === 'thigh' ? -70 * RAD : this.stowed(p).tilt, this.aim + sway + up.x, k) + l * .35 + this.bolt.back * (1 - l) * .05;
+    this.tilt = lerp(this.kind.worn === 'thigh' ? -70 * RAD : this.stowed(p).tilt, lerp(this.aim + sway + up.x, hangs ? this.hanging(p, one, o.ground ?? (() => -1e9)) : 0, hangs), k) + l * .35 + this.bolt.back * (1 - l) * .05;
     const s = p.shoulders[one], c = mix(p.shoulders[0], p.shoulders[1], .5), { kind } = this, high = BARREL - kind.muzzle.up, reach = lerp(kind.reach[both ? 0 : 1], kind.reach[2], l) - back.x, at = { x: c.x + Math.cos(this.aim + sway * .6 + up.x * .55) * reach * f, y: c.y + Math.sin(this.aim + sway * .6 + up.x * .55) * reach + high - l * .16 };
     // Out of the holster, up along the body and forward.
-    const hip = this.stowed(p).at, mid = { x: c.x + f * .2, y: c.y - .24 }, way = k < .5 ? mix(hip, mid, smooth(k * 2)) : mix(mid, at, smooth(k * 2 - 1)), own = p.hands[one], take = smooth(this.out / .25);
+    const hip = this.stowed(p).at, mid = { x: c.x + f * .2, y: c.y - .24 }, own = p.hands[one], way = k < .5 ? mix(hip, mid, smooth(k * 2)) : mix(mid, mix(at, own, hangs), smooth(k * 2 - 1)), take = smooth(this.out / .25);
     [p.elbows[one], p.hands[one]] = bend(s, mix(own, way, take), SIZE.upper, SIZE.fore, -1, f); this.hand = { ...p.hands[one] };
     if (kind.action === 'bolt' && (this.working !== null || l && both)) { // this hand leaves the grip for the bolt, and to fetch rounds; the other one and the shoulder hold it
       const d = this.dir(f), on = (x: number, y: number): Vec => ({ x: this.hand.x + d.x * x - d.y * f * y, y: this.hand.y + d.y * x + d.x * f * y }), { lift, back: pulled } = this.bolt, w = this.working, grabs = w === null ? 0 : smooth(w / .1) - smooth((w - .9) / .1);
@@ -140,12 +154,12 @@ export class Gun {
     }
     if (both) { // the other hand closes round the first one; to load it goes down to the belt for another magazine
       const g = this.dir(f), w = mix({ x: kind.fore.out, y: kind.fore.down }, { x: kind.well.out, y: kind.well.down }, kind.action === 'bolt' ? 0 : l), slid = kind.action === 'pump' ? w.x - PUMPS * this.bolt.back : w.x, under = { x: this.hand.x + g.x * slid + f * .012, y: this.hand.y + g.y * (slid + .015) - w.y }, belt = { x: p.pelvis.x + f * .1, y: p.pelvis.y + .08 }, q = this.loading ?? 0, fetch = kind.action === 'bolt' ? 0 : kind.action ? l * Math.sin(Math.PI * q) ** 2 : l * (q < .55 ? smooth(q / .3) : 1 - smooth((q - .55) / .2)), rack = !kind.action && q > .78 ? Math.sin(Math.PI * clamp((q - .78) / .2, 0, 1)) * .1 : 0;
-      const to = mix({ x: under.x - g.x * rack, y: under.y + rack * .9 }, belt, fetch), i = 1 - one; [p.elbows[i], p.hands[i]] = bend(p.shoulders[i], mix(p.hands[i], to, smooth((this.out - .45) / .5)), SIZE.upper, SIZE.fore, -1, f);
+      const to = mix({ x: under.x - g.x * rack, y: under.y + rack * .9 }, belt, fetch), i = 1 - one; [p.elbows[i], p.hands[i]] = bend(p.shoulders[i], mix(p.hands[i], to, smooth((this.out - .45) / .5) * (1 - hangs)), SIZE.upper, SIZE.fore, -1, f);
     }
     { const i = kind.action === 'bolt' && both && this.out >= 1 ? 1 - one : one; this.steady = { hand: i, off: { x: p.hands[i].x - this.hand.x, y: p.hands[i].y - this.hand.y } }; }
     // His eyes go along the barrel.
-    p.headAngle = lerp(p.headAngle, clamp(p.headAngle * .3 - this.aim * .75, -.95, .8), k * (1 - l * .6));
-    if (!this.asked || this.out < 1 || this.since < this.kind.again || this.loading !== null || !this.cocked) return;
+    p.headAngle = lerp(p.headAngle, clamp(p.headAngle * .3 - this.aim * .75, -.95, .8), k * (1 - l * .6) * (1 - hangs));
+    if (!this.asked || this.out < 1 || this.carried || this.since < this.kind.again || this.loading !== null || !this.cocked) return;
     this.asked = 0; if (!this.rounds) { this.clicked = true; this.loading = 0; return; }
     const off = this.tilt + (o.any() * 2 - 1) * loose * .5; this.fired = { from: this.muzzle(f), dir: { x: Math.cos(off) * f, y: Math.sin(off) }, power: kind.power, speed: kind.speed, range: kind.range, behind: kind.muzzle.out + .2 }; this.since = 0; this.rounds--; this.burst++; this.cocked = !kind.works;
     if (kind.pellets) { const { count, cone, fades } = kind.pellets, wide = cone * lerp(1.35, 1, skill); this.fired.fades = fades; this.fired.more = Array.from({ length: count - 1 }, (_, i) => { const a = off + wide * ((i + .5 + (o.any() - .5) * .8) / (count - 1) * 2 - 1); return { x: Math.cos(a) * f, y: Math.sin(a) }; }); }

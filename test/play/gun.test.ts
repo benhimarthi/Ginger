@@ -159,3 +159,11 @@ it('empties 30 rounds, takes another magazine and goes on while the trigger is h
   const r = ak(1, []); r.run(7, () => ({ pointing: true, aim: { x: -1, y: 0 } })); expect(r.shots.length).toBeGreaterThan(AK47.rounds + 5); const gap = Math.max(...r.shots.slice(1).map((s, i) => s.t - r.shots[i].t)); expect(gap).toBeGreaterThan(1.4); expect(gap).toBeLessThan(1.9);
   const q = ak(1); q.run(1.5, () => ({ pointing: true })); expect(q.q.dead).toBe(true);
 });
+
+it.each([[0, 1], [1, 1], [2, 1], [3, 1], [3, 0]])('when he is not aiming the gun belongs to his hand and swings with the arm (gun %s, run %s)', (n, run) => {
+  const r = range(.5, -1, []); r.b.gun = r.b.guns[n]; r.run(.7, t => ({ move: -1, run, pointing: t < .5, shoot: once(t, .5), aim: { x: -1, y: 0 } })); expect(r.b.gun.carried, 'still aiming').toBe(0);
+  r.run(4, () => ({ move: -1, run }), () => {}); r.b.gun.ready(); r.run(1, () => ({ move: -1, run })); let [near, far, low, high] = [9, -9, 9, -9], off = 0;
+  r.run(1, () => ({ move: -1, run }), () => { const p = r.b.pose, g = r.b.gun, x = (p.hands[0].x - p.shoulders[0].x) * r.b.facing; expect(g.carried).toBe(1); near = Math.min(near, x); far = Math.max(far, x); low = Math.min(low, g.tilt); high = Math.max(high, g.tilt); off = Math.max(off, Math.hypot(g.grip.x - p.hands[0].x, g.grip.y - p.hands[0].y)); });
+  expect(far - near, 'the arm swings').toBeGreaterThan(.25); expect(high - low, 'and the gun turns with it').toBeGreaterThan(.3); expect(off).toBeLessThan(.001);
+  const before = r.shots.length; r.run(.6, t => ({ move: -1, run, pointing: true, shoot: once(t, 7), aim: { x: -1, y: 0 } })); expect(r.shots.length, 'and up it comes to shoot').toBeGreaterThan(before); expect(Math.abs(r.shots[before].y)).toBeLessThan(.2);
+});
