@@ -91,6 +91,8 @@ Every part of the body except the hips has its own damage, 0 to 100 (`src/domain
 
 Hand grenades: a `Toss` (`src/domain/body/toss.ts`) goes through reach, pin, wind, hurl and after; `lob` works out how to throw it to a place, `Toss.path` draws the arc, and `Puppet.throwGrenade` makes it a rigidbody. `Body.lost` is one he had to let go of with the pin out.
 
+Limp bodies: `LIMP` (`src/physics/parts.ts`) holds the human joint limits; they close in from the pose he fell in (`Puppet.slacken`, `close`), and `withhold` turns back what a hard knock pushed past them.
+
 Rockets: a `Firearm` with `rocket` fires a bullet that speeds up and goes off (`Shots.booms`); `Fight` hands each explosion to the player's next step (`Puppet.booms`), which is where grenades go off too, so everybody near feels it.
 
 Machine gun: a `Heavy` (`src/domain/body/heavy.ts`) stands in the world, not on his back. `Body.mounts` lists them; `Body.tend` brings his feet to his place behind it or carries it, `Body.manOn` puts his hands on it. `Heavy.hurt` takes explosions, `Heavy.wreck` is what is left of it, and `Heavy.mend` puts another one in its old place.

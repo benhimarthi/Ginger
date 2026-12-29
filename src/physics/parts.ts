@@ -23,6 +23,11 @@ export const PARTS: Spec[] = [
   { name: 'head', parent: 3, mass: 5, len: SIZE.neck + SIZE.head * .8, width: .1, up: true, range: [-65, 60], torque: 45 },
   ...side(3, 5, 'near'), ...side(3, 10, 'far'),
 ];
+/** How far each joint of a limp body goes, in degrees: the usual ranges measured on people (hip 125 forward and 18 back, knee 0 to 148, ankle 20 up and 45 down, shoulder 180 and 55, elbow 0 to 147, the back 90 forward and 30 back in all, the neck 50 and 60). On his feet the muscles of an acrobat may use the wider `range`. */
+const LIMP_SIDE: [number, number][] = [[-18, 125], [-148, 0], [-45, 20], [-55, 180], [0, 147]];
+export const LIMP: [number, number][] = [[0, 0], [-31, 11], [-31, 11], [-28, 8], [-50, 60], ...LIMP_SIDE, ...LIMP_SIDE];
+/** With a straight knee the back of the leg stops the hip much sooner than with a bent one. */
+export const TAUT = 85;
 export const HEAD = 4;
 /** First part of a side: thigh, shin, foot, upper arm, forearm follow each other. */
 export const LIMB = (i: number) => 5 + i * 5;

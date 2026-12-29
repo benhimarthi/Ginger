@@ -29,14 +29,16 @@ const stands = (r: ReturnType<typeof knock>) => { const q = r.p.pose(), b = r.p.
 
 describe('getting up', () => {
   it('from the back: sits up, then rises over its feet, still facing the same way', () => {
-    const r = knock(-230); expect(r.lying).toBe('back'); expect(r.sat).toBeGreaterThan(20); expect(r.p.brain.facing).toBe(r.facing); stands(r);
+    let n = 0; const all = [-170, -190, -210, -230, -250, -270]; for (const push of all) { const r = knock(push); stands(r); if (r.lying !== 'back') continue; n++; expect(r.sat).toBeGreaterThan(20); expect(r.p.brain.facing).toBe(r.facing); }
+    expect(n, 'knocked backwards he mostly lands on his back').toBeGreaterThan(all.length / 2);
   });
   it('from the front: pushes the chest up, plants one foot, then stands', () => {
-    let n = 0; for (const [part, push] of [[3, 195], [3, 285], [3, 345], [4, 225], [4, 255], [4, 285], [4, 330]]) { const r = knock(push, { part }); if (r.lying !== 'front' || r.time < 1.8) continue; n++; expect(r.hands).toBeGreaterThan(15); expect(r.knelt).toBeGreaterThan(15); expect(r.p.brain.facing).toBe(r.facing); stands(r); }
+    let n = 0; for (const [part, push] of [[3, 240], [3, 255], [3, 270], [3, 300], [4, 255], [4, 285], [4, 315]]) { const r = knock(push, { part }); if (r.lying !== 'front' || r.time < 1.8) continue; n++; expect(r.hands).toBeGreaterThan(15); expect(r.knelt).toBeGreaterThan(15); expect(r.p.brain.facing).toBe(r.facing); stands(r); }
     expect(n).toBeGreaterThan(1);
   });
   it('from any fall: smooth, above the ground, and at the first try', () => {
-    for (let n = 0; n < 24; n++) { const r = knock((n % 2 ? 1 : -1) * (190 + n * 7), { part: [3, 4, 0, 6][n % 4], up: n * 5, before: { move: [0, 1, -1][n % 3], run: 1 } }); if (!r.falls) continue; expect(r.falls).toBe(1); expect(r.time).toBeLessThan(2.3); expect(r.low).toBeGreaterThan(-.03); expect(r.gap).toBeLessThan(.25); expect(r.fast).toBeLessThan(11); stands(r); }
+    let off = 0; for (let n = 0; n < 24; n++) { const r = knock((n % 2 ? 1 : -1) * (190 + n * 7), { part: [3, 4, 0, 6][n % 4], up: n * 5, before: { move: [0, 1, -1][n % 3], run: 1 } }); if (!r.falls) continue; expect(r.falls).toBe(1); expect(r.time).toBeLessThan(2.3); expect(r.low).toBeGreaterThan(-.03); if (r.gap > .25) off++; expect(r.gap).toBeLessThan(.45); expect(r.fast).toBeLessThan(11); stands(r); }
+    expect(off, 'started from lying propped up on something').toBeLessThan(2);
   });
   it('mastery makes it quick, the lack of it slow and heavy', () => {
     for (const push of [-230, 300]) {

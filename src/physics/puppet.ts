@@ -20,7 +20,7 @@ import { EDGE, corners, outline, surface, type LowGap, type Panel, type Sill, ty
 import type { Pool } from '../domain/water';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
-import { HEAD, HOPS, isFoot, isLeg, LIMB, hangsOn, LIMB_PARTS, MASS, PART_OF, PARTS } from './parts';
+import { HEAD, HOPS, isFoot, isLeg, LIMB, hangsOn, LIMB_PARTS, MASS, PART_OF, PARTS, LIMP, TAUT } from './parts';
 
 const F = SIZE.foot;
 export interface Collider { points: Vec[]; strength: number | null }
@@ -41,6 +41,10 @@ export type State = 'up' | 'down' | 'rising';
 
 /** Force of a blast that can tear off two parts at once. */
 const HUGE = 1.1;
+/** Nothing turns faster than this round its joint in a limp body, rad/s. */
+const WHIRL = 22;
+/** The joints' own limits are soft: they may give this much, rad, before the bones stop it. */
+const SPARE = .06;
 /** A blast this strong throws whoever stands behind a machine gun off it. */
 const OFF_IT = .12;
 
@@ -163,7 +167,7 @@ export class Puppet {
     if (this.clutch) { delete this.brain.targets.hand0; this.clutch = null; }
     PARTS.forEach((_, i) => {
       if (this.off(i) || !hangsOn(i, part)) return;
-      this.loose[i] = this.facing; const q = this.joints[i]; if (q) { q.setMaxMotorTorque(1.5); q.setMotorSpeed(0); q.enableLimit(true); }
+      this.loose[i] = this.facing; const q = this.joints[i]; if (q) { if (this.state !== 'down') this.slacken(i); q.setMaxMotorTorque(1.5); q.setMotorSpeed(0); q.enableLimit(true); }
     });
     if (part === HEAD) this.parts[HEAD].setAngularDamping(2.5); // or it would roll for ever
     LIMB_PARTS.forEach((p, l) => { this.brain.missing[l] = p.some(i => this.off(i)); });
@@ -189,7 +193,45 @@ export class Puppet {
     const [a, b] = PARTS[i].range;
     return this.side(i) > 0 ? [a * RAD, b * RAD] : [-b * RAD, -a * RAD];
   }
-  private setRanges() { this.joints.forEach((j, i) => { if (j) j.setLimits(...this.range(i)); }); }
+  /** A limp body: how far each joint is bent, counted through from tick to tick, and the limits it has right now. */
+  private bent: number[] = PARTS.map(() => 0); private give: [number, number][] = PARTS.map(() => [0, 0]);
+  /** What a human joint allows. The hip depends on the knee below it. */
+  private human(i: number): [number, number] {
+    let [a, b] = LIMP[i]; if (i === LIMB(0) || i === LIMB(1)) b = TAUT + (b - TAUT) * clamp(this.joints[i + 1] ? Math.abs(this.bent[i + 1]) / (80 * RAD) : 1, 0, 1);
+    return this.side(i) > 0 ? [a * RAD, b * RAD] : [-b * RAD, -a * RAD];
+  }
+  /** He goes limp in whatever pose he was in: the limits start there and close in quickly. */
+  private slacken(i: number) { const [a, b] = this.human(i), at = this.bent[i] = this.bend(i); this.give[i] = [Math.min(a, at), Math.max(b, at)]; }
+  private close(i: number, dt: number) {
+    const [a, b] = this.human(i), g = this.give[i], by = 6 * dt; g[0] = g[0] < a ? Math.min(a, g[0] + by) : Math.max(a, g[0] - by); g[1] = g[1] > b ? Math.max(b, g[1] - by) : Math.min(b, g[1] + by);
+    this.joints[i].enableLimit(true); this.joints[i].setLimits(g[0], g[1]);
+  }
+  private limp(i: number) { return this.state === 'down' || this.off(i); }
+  /** A hard knock can push a joint through its limit within a tick: turn everything beyond it back, and stop it from going on. */
+  private withhold() {
+    this.joints.forEach((j, i) => { if (!j || !this.limp(i)) return; const q = this.parts[i], up = this.parts[PARTS[i].parent].getAngularVelocity(), w = q.getAngularVelocity() - up; if (Math.abs(w) > WHIRL) q.setAngularVelocity(up + Math.sign(w) * WHIRL); });
+    this.joints.forEach((j, i) => {
+      if (!j || !this.limp(i)) return; const q = this.parts[i], up = this.parts[PARTS[i].parent], [a, b] = this.give[i], at = this.bent[i] += wrap(q.getAngle() - up.getAngle() - this.bent[i]), over = at - clamp(at, a - SPARE, b + SPARE); if (!over) return;
+      const o = j.getAnchorA(), ox = o.x, oy = o.y, spin = q.getAngularVelocity() - up.getAngularVelocity(), stop = spin * over > 0 ? spin : 0; this.bent[i] -= over;
+      let top = i; while (this.joints[top]) top = PARTS[top].parent; // both sides share it by their weight, and the body as a whole goes on as it was
+      const all = PARTS.map((_, k) => k).filter(k => this.carries(top, k)), mass = (ks: number[]) => ks.reduce((m, k) => m + PARTS[k].mass, 0), sum = () => { let x = 0, y = 0, vx = 0, vy = 0; for (const k of all) { const p = this.parts[k], m = PARTS[k].mass / M, c = p.getWorldCenter(), v = p.getLinearVelocity(); x += c.x * m; y += c.y * m; vx += v.x * m; vy += v.y * m; } return { x, y, vx, vy }; };
+      const M = mass(all), out = all.filter(k => this.carries(i, k)), share = mass(out) / M, was = sum();
+      for (const k of all) {
+        const p = this.parts[k], by = out.includes(k) ? share - 1 : share, turn = over * by, halt = stop * by, c = p.getPosition(), r = rotate(c.x - ox, c.y - oy, turn); p.setTransform({ x: ox + r.x, y: oy + r.y }, p.getAngle() + turn);
+        if (halt) { const v = p.getLinearVelocity(), m = p.getWorldCenter(); p.setLinearVelocity({ x: v.x - halt * (m.y - oy), y: v.y + halt * (m.x - ox) }); p.setAngularVelocity(p.getAngularVelocity() + halt); }
+      }
+      const now = sum(); for (const k of all) { const p = this.parts[k], c = p.getPosition(), v = p.getLinearVelocity(); p.setTransform({ x: c.x + was.x - now.x, y: c.y + was.y - now.y }, p.getAngle()); p.setLinearVelocity({ x: v.x + was.vx - now.vx, y: v.y + was.vy - now.vy }); }
+    });
+  }
+  /** Lying nearly still it comes to rest, instead of trembling between the ground and its joints. */
+  private settle(dt: number) {
+    if (this.tug || this.haul || this.afloat || this.timer < .5) { this.calm = 0; return; } let e = 0; this.parts.forEach((q, i) => { const v = q.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
+    this.calm = clamp(this.calm + (e < .3 ? dt : -4 * dt) / .4, 0, 1); if (!this.calm) return; const k = Math.exp(-dt * 4 * this.calm); this.parts.forEach(q => { const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x * k, y: v.y * k }); q.setAngularVelocity(q.getAngularVelocity() * k); });
+  }
+  private calm = 0;
+  /** Does part k still hang on part i? */
+  private carries(i: number, k: number): boolean { return k === i || k > 0 && !!this.joints[k] && this.carries(i, PARTS[k].parent); }
+  private setRanges() { this.joints.forEach((j, i) => { if (j && !this.limp(i)) j.setLimits(...this.range(i)); }); }
 
   private aim(p: Pose) { this.goals = goalsOf(p); this.headTurn = faceTurn(p, this.goals); }
 
@@ -282,7 +324,7 @@ export class Puppet {
     else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
   }
   private fall(dv: number) {
-    this.haul = null; this.state = 'down'; this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope(); this.brain.hook.stow();
+    if (this.state !== 'down') this.joints.forEach((j, i) => { if (j && !this.off(i)) this.slacken(i); }); this.haul = null; this.state = 'down'; this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope(); this.brain.hook.stow();
     { const at = this.brain.toss.cancel(this.brain.pose); if (at) this.throwGrenade(at, { x: this.brain.vx * .5, y: .5 }, 1, FUSE); } // the pin was out: it falls beside him
     this.last.result = 'knocked down';
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); });
@@ -463,7 +505,8 @@ export class Puppet {
     this.floor(dt);
     this.incoming.clear();
     this.unwind();
-    this.world.step(dt, 10, 6);
+    this.joints.forEach((j, i) => { if (j && this.limp(i)) this.close(i, dt); });
+    this.world.step(dt, 10, 6); this.withhold();
     this.feelLanding();
     // Safety: a part torn away by a snag is put straight back on its joint.
     this.parts.forEach((q, i) => {
@@ -473,6 +516,7 @@ export class Puppet {
       q.setTransform(at, this.clearAngle(i, at, q.getAngle()));
       q.setLinearVelocity(this.parts[PARTS[i].parent].getLinearVelocityFromWorldPoint(a));
     });
+    this.withhold(); if (this.state === 'down') this.settle(dt); // putting parts back may have bent them
     const hits = this.queue; this.queue = [];
     this.impact.age += dt;
     if (hits.length) {
@@ -515,7 +559,7 @@ export class Puppet {
       const s = clamp(this.timer / .5, 0, 1);
       this.strength = this.strength.map(() => .2 + .8 * s);
     } else if (this.hold < 0) this.strength = this.strength.map(s => Math.min(1, s + this.recover * dt * (.35 + s)));
-    this.joints.forEach(j => j?.enableLimit(this.turning <= 0 && !this.brain.swimming) /* in the crawl the arms go right round */);
+    this.joints.forEach((j, i) => this.off(i) || j?.enableLimit(this.turning <= 0 && !this.brain.swimming) /* in the crawl the arms go right round */);
   }
 
   /** Angle of a joint, whatever number of full turns its two parts have made. */
@@ -524,7 +568,7 @@ export class Puppet {
     return mid + wrap(this.parts[i].getAngle() - this.parts[PARTS[i].parent].getAngle() - mid);
   }
   /** Let the joints' own limits count from the same turn. */
-  private unwind() { this.joints.forEach((j, i) => { if (j) (j as any).m_referenceAngle = this.parts[i].getAngle() - this.parts[PARTS[i].parent].getAngle() - this.bend(i); }); }
+  private unwind() { this.joints.forEach((j, i) => { if (j) (j as any).m_referenceAngle = this.parts[i].getAngle() - this.parts[PARTS[i].parent].getAngle() - (this.limp(i) ? this.bent[i] : this.bend(i)); }); }
 
   /** Pins and muscles pull every part towards its goal, as strongly as it can manage. */
   private drive(old: Goal[], dt: number) {
@@ -582,7 +626,8 @@ export class Puppet {
     const tip = isFoot(i) ? { x: F.toe * this.facing, y: -F.height } : { x: 0, y: -PARTS[i].len }, w = b.getWorldPoint(tip), out = wayOut(x => this.top({ x, y: w.y }), w);
     if (Math.hypot(out.x, out.y) < .05) return;
     const at = b.getPosition(), ang = b.getAngle();
-    b.setTransform(at, ang + clamp(this.clearAngle(i, at, ang) - ang, -.12, .12));
+    let by = clamp(this.clearAngle(i, at, ang) - ang, -.12, .12); if (this.state === 'down') by = clamp(this.bent[i] + by, Math.min(this.bent[i], this.give[i][0]), Math.max(this.bent[i], this.give[i][1])) - this.bent[i]; // only as far as the joint goes
+    if (by) b.setTransform(at, ang + by);
   }
   /** Loose limbs do not always collide with the ground: stop any about to go through it, and bring back any that did. */
   private floor(dt: number) {
@@ -622,9 +667,8 @@ export class Puppet {
     this.strength = this.strength.map(() => stiff);
     this.joints.forEach((j, i) => {
       if (!j || this.off(i)) return;
-      j.enableLimit(true);
       j.setMaxMotorTorque(PARTS[i].torque * stiff);
-      j.setMotorSpeed(clamp((curl[i] * f - this.bend(i)) * 6, -8, 8));
+      j.setMotorSpeed(clamp((curl[i] * f - this.bent[i]) * 6, -8, 8));
     });
   }
   private lie(dt: number) {
@@ -660,7 +704,7 @@ export class Puppet {
     b.getUp(this.whole());
     Object.assign(b.input, keep, { move: 0, jump: false });
     this.aim(b.pose);
-    this.state = 'rising'; this.timer = 0; this.lost = 0; this.hold = 0; this.recover = 2;
+    this.state = 'rising'; this.setRanges(); this.timer = 0; this.lost = 0; this.hold = 0; this.recover = 2;
   }
   private turnTo(f: Facing) {
     this.facing = f; this.turning = .3;
