@@ -33,7 +33,7 @@ export class Foley {
     for (const q of others) { const down = q.state === 'down'; if (down && !this.low.has(q)) this.hit('body', .7 * far(q.centre(0).x), .9, pan(q.centre(0).x)); down ? this.low.add(q) : this.low.delete(q); }
   }
   /** The pin, the throw, and where it strikes the ground. */
-  private nades(p: Puppet) { const { toss } = p.brain, x = p.centre(0).x; if (toss.clicked) this.hit('mag', .5, 1.8); if (toss.thrown) this.hit('dash', .35, 1.5); for (const c of p.clinks) this.hit('rung', clamp(c.v / 14, .08, .5) / (1 + Math.abs(c.at.x - x) / 14), 1.7, clamp((c.at.x - x) / 10, -.7, .7)); }
+  private nades(p: Puppet) { const { toss } = p.brain, x = p.centre(0).x; for (const m of p.brain.mounts) if (m.smashed) { this.hit('wall', .9, .8, clamp((m.at.x - x) / 10, -.7, .7)); this.hit('rack', .9, .6); this.hit('rung', .7, .7); } if (toss.clicked) this.hit('mag', .5, 1.8); if (toss.thrown) this.hit('dash', .35, 1.5); for (const c of p.clinks) this.hit('rung', clamp(c.v / 14, .08, .5) / (1 + Math.abs(c.at.x - x) / 14), 1.7, clamp((c.at.x - x) / 10, -.7, .7)); }
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;

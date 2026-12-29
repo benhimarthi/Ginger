@@ -523,7 +523,7 @@ export class Body {
   /** Backwards or forwards to his place behind it; seconds he has been trying to get there, and to get away. */
   private steps = false; private tries = 0; private leaves = 0; private down = false;
   /** One within reach, if his hands are free for it. */
-  get mountNear() { return !this.post && this.arms > 1 && this.grounded && this.jumpT < 0 && this.mayShoot && !this.sliding ? this.mounts.find(m => !m.manned && !m.lift && Math.abs(m.at.x - this.x) < 1.25 && Math.abs(m.at.y - this.ground(this.x)) < .4) ?? null : null; }
+  get mountNear() { return !this.post && this.arms > 1 && this.grounded && this.jumpT < 0 && this.mayShoot && !this.sliding ? this.mounts.find(m => !m.broken && !m.manned && !m.lift && Math.abs(m.at.x - this.x) < 1.25 && Math.abs(m.at.y - this.ground(this.x)) < .4) ?? null : null; }
   /** Takes hold of it, from the side he is on. */
   private grab(m: Heavy) { this.gun.holster(); this.again = this.later = false; this.next = null; this.post = m; m.manned = true; m.way = this.x <= m.at.x ? 1 : -1; this.tries = this.leaves = 0; this.down = false; this.owned = this.gun; }
   private owned: Gun | null = null;

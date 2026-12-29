@@ -54,3 +54,25 @@ it.each([0, 1])('it does not kick: only a light shake, as much down as up, and h
   expect(Math.abs(mean(tilt)), 'the aim does not climb').toBeLessThan(.15); expect(most(tilt)).toBeGreaterThan(.2); expect(most(tilt)).toBeLessThan(1.6); expect(most(up), 'one can see it').toBeGreaterThan(.004); expect(most(up), 'but light').toBeLessThan(.02); expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(.03); expect(most(apart), 'his hands shake with it').toBeLessThan(.06);
   r.run(1, () => ({})); expect(Math.abs(r.m.pivot.y - r.m.at.y - 1.14)).toBeLessThan(.0005);
 });
+
+it.each([[.5, true], [2, false], [3.5, false]])('a grenade going off %s m from it: destroyed %s', (d, gone) => {
+  const r = scene(.5, AT + 12, []); r.p.blast({ x: AT + d, y: course(AT + d) + .08 }, 1); expect(r.m.broken).toBe(gone); expect(r.m.health).toBeLessThan(100); if (gone) return expect(r.m.health).toBe(0); expect(r.m.health).toBeGreaterThan(20); const h = r.m.health; r.run(2, () => ({})); expect(r.m.health, 'it does not heal').toBe(h);
+  r.p.blast({ x: AT + .5, y: course(AT) + .08 }, 1); expect(r.m.broken, 'and the next one ends it').toBe(true);
+});
+it('far away it does nothing', () => { const r = scene(.5, AT + 12, []); r.p.blast({ x: AT + 6, y: course(AT) }, 1); expect(r.m.health).toBe(100); });
+it('a rocket shot at it goes off on it and destroys it; bullets do not', () => {
+  for (const [gun, gone] of [[4, true], [1, false]] as const) { const r = scene(1, AT + 9, []); r.b.gun = r.b.guns[gun]; r.run(2.5, t => ({ shoot: once(t, .3), aim: { x: -9, y: -.35 } })); expect(r.shots).toHaveLength(1); expect(r.m.broken).toBe(gone); expect(r.m.health).toBe(gone ? 0 : 100); }
+});
+it('in pieces it lies on the ground, nobody can take it, and after a while there is another one', () => {
+  const r = scene(.5, AT + 12, []), first = { ...r.m.at }; r.p.blast({ x: AT + .4, y: course(AT) + .08 }, 1); let long = 0; r.run(4, () => ({}), () => { for (const { ends: [a, b], long: l } of r.m.wreck) long = Math.max(long, Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - l)); });
+  expect(r.m.wreck).toHaveLength(5); expect(long, 'no piece stretches').toBeLessThan(.06); for (const { ends, was } of r.m.wreck) ends.forEach((p, i) => { expect(p.y - course(p.x)).toBeGreaterThan(0); expect(p.y - course(p.x)).toBeLessThan(.12); expect(Math.hypot(p.x - was[i].x, p.y - was[i].y), 'at rest').toBeLessThan(.002); });
+  r.run(16, () => ({ move: r.b.x > AT + 1 ? -1 : 0 }), () => { if (r.m.broken) expect(r.b.mountNear).toBeNull(); }); expect(r.m.broken).toBe(false); expect(r.m.health).toBe(100); expect(r.m.at.x).toBeCloseTo(first.x, 5); expect(r.b.mountNear).toBe(r.m);
+});
+it.each([false, true])('blown up under his hands (carrying it: %s) he has lost it', carries => {
+  const r = scene(1); r.run(1.2, t => ({ stow: once(t, .2) })); if (carries) r.run(1.5, t => ({ swap: once(t, 1.4) })); expect(r.b.post).toBe(r.m); const c = r.m.pivot; r.p.blast({ x: c.x - .9, y: c.y - .3 }, 1.7); expect(r.m.broken).toBe(true); expect(r.b.post).toBeNull(); expect(r.b.gun).toBe(r.b.guns[0]); r.run(5, () => ({})); expect(r.p.health).toBeLessThan(100);
+});
+
+it.each([[0, 1.5], [1, 1.5], [1, 3]])('a grenade throws whoever is on it off it, also a master (mastery %s, %s m)', (c, d) => {
+  const r = scene(c, AT + 1.2, []); r.run(1.4, t => ({ stow: once(t, .2) })); expect(r.b.post).toBe(r.m); const x = r.b.x + d; r.p.blast({ x, y: course(x) + .08 }, 1);
+  expect(r.p.state).toBe('down'); expect(r.p.blasted!.result).toBe('thrown'); expect(r.b.post).toBeNull(); expect(r.p.health).toBeLessThan(100); r.run(6, () => ({})); if (!r.p.dead) expect(r.p.state).toBe('up'); expect(r.b.post).toBeNull();
+});

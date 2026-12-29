@@ -21,7 +21,7 @@ export class Shots {
   constructor(private solid: (p: Vec) => boolean) {}
   add(s: Shot, by: number) { for (const dir of [s.dir, ...s.more ?? []]) this.list.push({ at: { ...s.from }, dir, gone: 0, by, power: s.power, speed: s.speed, range: s.range, behind: s.behind, fades: s.fades, rocket: s.rocket }); }
   /** `meet` says what body lies between two points, if any. */
-  step(dt: number, meet: (a: Vec, b: Vec, by: number) => Met | null) {
+  step(dt: number, meet: (a: Vec, b: Vec, by: number, /** One that has left its launcher: it goes off on things as well. */ rocket: boolean) => Met | null) {
     for (const m of this.marks) m.age += dt; this.marks = this.marks.filter(m => m.age < .25);
     this.booms = [];
     this.list = this.list.filter(q => {
@@ -29,7 +29,7 @@ export class Shots {
       const off = (at: Vec) => { this.booms.push({ at, size: rocket!.size, by: q.by }); return false; };
       const back = q.gone ? 0 : q.behind, a = { x: q.at.x - q.dir.x * back, y: q.at.y - q.dir.y * back }, b = { x: q.at.x + q.dir.x * q.speed * dt, y: q.at.y + q.dir.y * q.speed * dt }, point = (t: number): Vec => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
       let wall = 2; for (let k = 0; k <= 16; k++) if (this.solid(point(k / 16))) { wall = k / 16; break; }
-      const m = meet(a, b, q.by), way = Math.sign(q.dir.x) || 1;
+      const m = meet(a, b, q.by, !!rocket && q.gone > .8), way = Math.sign(q.dir.x) || 1;
       if (rocket && (m && m.t < wall || wall <= 1)) return off(point(Math.max(0, Math.min(wall, m?.t ?? 2) - .1)));
       if (m && m.t < wall) { const at = point(m.t); m.then(at, q.dir, q.fades === undefined ? q.power : q.power * Math.max(.1, (1 - clamp((q.gone - q.fades) / (q.range - q.fades), 0, 1)) ** 2)); this.marks.push({ at, way, age: 0, flesh: true }); return false; }
       if (wall <= 1) { this.marks.push({ at: point(Math.max(0, wall - .06)), way, age: 0, flesh: false }); return false; }

@@ -1,5 +1,6 @@
 /** A machine gun too heavy to shoot from the hands: it stands on its tripod, he holds it by two handles, walks round with it, or picks it up and carries it somewhere else. */
 import { SIZE } from '../anatomy';
+import { blastForce } from '../blast';
 import { clamp, lerp, mix, RAD, smooth, Spring, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
 import { bend } from './figure';
@@ -21,7 +22,46 @@ const HELD = { out: .3, down: .36, tilt: 9 * RAD };
 /** The belt hanging out of it: so many links, that long, m, with so many rounds in each. */
 const LINKS = 15, LINK = .075, IN_LINK = 2;
 
+/** What an explosion as strong as a grenade's right beside it takes from its health of 100; and seconds until another one stands in its old place. */
+const WRECKS = 130, ANOTHER = 12;
+/** How it comes apart: from where to where along the barrel, m; the legs come after these two. */
+export const PIECES = { house: [-.36, .2], jacket: [.24, .95] } as const, LEGS = [-.56, .1, .44] as const;
+/** A piece of the wreck: a stick between two ends that fall and slide by themselves. */
+export interface Piece { ends: [Vec, Vec]; was: [Vec, Vec]; long: number }
+const nearest = (p: Vec, a: Vec, b: Vec): Vec => { const x = b.x - a.x, y = b.y - a.y, k = clamp(((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1), 0, 1); return { x: a.x + x * k, y: a.y + y * k }; };
+
 export class Heavy extends Gun {
+  /** 100 = whole; at 0 it falls to pieces. */
+  health = 100; wreck: Piece[] = []; private gone = 0; private readonly home: Vec; private readonly faced: Facing; private floor: (x: number) => number = () => 0;
+  /** Destroyed in this very step. */
+  smashed = false;
+  get broken() { return this.wreck.length > 0; }
+  /** An explosion at `at`. Says whether that was the end of it. */
+  hurt(at: Vec, size: number, ground: (x: number) => number) {
+    if (this.broken) return false; const c = this.pivot, all = [nearest(at, { x: c.x, y: c.y - PIVOT + .15 }, c), nearest(at, this.handles, this.muzzle())], by = all.sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0], force = blastForce(ground, at, by, size); if (force < .05) return false;
+    this.left = 0; this.health = Math.max(0, this.health - Math.round(WRECKS * force ** 1.3)); const way = Math.sign(c.x - at.x) || 1; this.shakes[0].v += way * force * 2.2; this.shakes[1].v += force * 2; if (this.health) return false;
+    const d = this.dir(this.way), q = (x: number): Vec => ({ x: c.x + d.x * x, y: c.y + d.y * x }), low = c.y - PIVOT, hub = { x: c.x, y: c.y - .1 }, { house, jacket } = PIECES;
+    this.floor = x => { const g = ground(x); return Math.abs(g - low) > 1.5 && Math.abs(x - c.x) < 3 ? low : g; }; // he may have carried it up somewhere
+    this.wreck = [[q(house[0]), q(house[1])], [q(jacket[0]), q(jacket[1])], ...LEGS.map(x => [{ ...hub }, { x: c.x + x, y: low + .02 }])].map(([a, b], i) => {
+      const flung = (p: Vec, k: number): Vec => { const x = p.x - at.x, y = p.y - at.y, l = Math.hypot(x, y) || 1, v = Math.min(1.6, force) * 3.2 * (1 + .45 * Math.sin(i * 7 + k * 4)); return { x: (x / l * .7 + way * .3) * v, y: 2.4 + Math.max(0, y / l) * v + Math.sin(i * 5 + k * 9) }; }, back = (p: Vec, v: Vec): Vec => ({ x: p.x - v.x / 120, y: p.y - v.y / 120 });
+      return { ends: [a, b], was: [back(a, flung(a, 0)), back(b, flung(b, 1))], long: Math.hypot(b.x - a.x, b.y - a.y) };
+    });
+    this.smashed = true; this.gone = 0; this.manned = this.hauled = false; this.last = this.loading = null; this.lift = this.out = 0; this.heat = 0; this.overheated = false; return true;
+  }
+  /** Whole again, where it was at first. */
+  mend() { this.wreck = []; this.gone = 0; this.health = 100; this.rounds = HEAVY.rounds; this.tilt = this.level = 0; this.way = this.turn = this.faced; this.put(this.home.x, this.home.y); this.hang(); }
+  private hang() { this.belt.forEach((b, i) => { b.x = this.at.x; b.y = Math.max(this.at.y + .03, this.at.y + PIVOT - i * LINK); this.was[i] = { ...b }; }); }
+  /** The pieces fall, bounce and lie still. */
+  private crumble(dt: number) {
+    for (const { ends, was, long } of this.wreck) {
+      ends.forEach((p, i) => { const w = was[i], v = { x: p.x - w.x, y: p.y - w.y }; was[i] = { ...p }; p.x += v.x; p.y += v.y - 10.5 * dt * dt; });
+      for (let k = 0; k < 3; k++) { const [a, b] = ends, x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1e-6, by = (l - long) / l / 2; a.x += x * by; a.y += y * by; b.x -= x * by; b.y -= y * by; ends.forEach((p, i) => { const g = this.floor(p.x) + .03; if (p.y < g) { const vy = p.y - was[i].y; p.y = g; was[i].y = g + Math.min(0, vy) * .25; was[i].x += (p.x - was[i].x) * .35; } }); }
+    }
+  }
+  /** Does the way from a to b meet it, and how far along, 0 to 1? */
+  met(a: Vec, b: Vec) {
+    if (this.broken) return null; const c = this.pivot, h = this.handles, m = this.muzzle(), foot = { x: c.x, y: c.y - PIVOT }; for (let k = 0; k <= 12; k++) { const p = { x: a.x + (b.x - a.x) * k / 12, y: a.y + (b.y - a.y) * k / 12 }, off = (q: Vec) => Math.hypot(q.x - p.x, q.y - p.y); if (off(nearest(p, h, m)) < .12 || !this.lift && off(nearest(p, c, foot)) < .14) return k / 12; } return null;
+  }
   /** The belt, from the gun down: it hangs, swings and heaps up on the ground. */
   belt: Vec[]; private was: Vec[];
   /** Where the tripod stands, or would. */
@@ -40,20 +80,20 @@ export class Heavy extends Gun {
   manned = false;
   /** Let go of in the air it falls, m/s. */
   private falls = 0; private bump = new Spring(); private shove = new Spring(); private clock = 0; private trigger = 0; private last: Vec | null = null;
-  constructor(x: number, way: Facing, ground: number) { super(HEAVY); this.at = { x, y: ground }; this.way = this.turn = way; this.carried = 0;
+  constructor(x: number, way: Facing, ground: number) { super(HEAVY); this.home = { x, y: ground }; this.faced = way; this.at = { x, y: ground }; this.way = this.turn = way; this.carried = 0;
     this.belt = Array.from({ length: LINKS + 1 }, (_, i) => ({ x, y: Math.max(ground + .03, ground + PIVOT - i * LINK) })); this.was = this.belt.map(q => ({ ...q })); }
   /** Stands it somewhere else. */
   put(x: number, y: number) { const dx = x - this.at.x, dy = y - this.at.y; this.at = { x, y }; for (const q of [...this.belt, ...this.was]) { q.x += dx; q.y += dy; } this.left = 0; }
   /** Nobody has touched it for a while: nothing on it moves any more. */
-  get still() { return this.left > 4 && this.heat === 0 && this.turn === this.way; }
+  get still() { return !this.broken && this.left > 4 && this.heat === 0 && this.turn === this.way; }
   private left = 0;
   /** How many links of it still hang out. */
   get links() { return Math.min(LINKS, Math.ceil(this.rounds / IN_LINK)); }
   private swing(dt: number) {
-    const { belt, was } = this, d = this.dir(this.way), c = this.pivot, top = { x: c.x + d.x * .03 + d.y * this.way * .02, y: c.y + d.y * .03 - .02 }, floor = this.at.y + .03, keep = Math.exp(-2.2 * dt);
-    for (let i = 1; i <= LINKS; i++) { const q = belt[i], v = { x: (q.x - was[i].x) * keep, y: (q.y - was[i].y) * keep }; if (q.y <= floor + .001) v.x *= .8; was[i] = { ...q }; q.x += v.x; q.y += v.y - 10 * dt * dt; }
+    const { belt, was } = this, d = this.dir(this.way), c = this.pivot, top = { x: c.x + d.x * .03 + d.y * this.way * .02, y: c.y + d.y * .03 - .02 }, { broken } = this, floor = (broken ? this.floor(belt[7].x) : this.at.y) + .03, keep = Math.exp(-2.2 * dt);
+    for (let i = broken ? 0 : 1; i <= LINKS; i++) { const q = belt[i], v = { x: (q.x - was[i].x) * keep, y: (q.y - was[i].y) * keep }; if (q.y <= floor + .001) v.x *= .8; was[i] = { ...q }; q.x += v.x; q.y += v.y - 10 * dt * dt; }
     if (this.fired) belt[2].x += this.way * -.006 * (1 + this.clock % .3); // every shot jerks at it
-    for (let k = 0; k < 8; k++) { belt[0] = { ...top }; for (let i = 1; i <= LINKS; i++) { const a = belt[i - 1], b = belt[i], x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1e-6, by = (l - LINK) / l * (i === 1 ? 1 : .5); b.x -= x * by; b.y -= y * by; if (i > 1) { a.x += x * by; a.y += y * by; } if (b.y < floor) { b.y = floor; b.x += this.way * -.0004 * (i % 2 ? 1 : -.6); } } }
+    for (let k = 0; k < 8; k++) { if (!broken) belt[0] = { ...top }; for (let i = 1; i <= LINKS; i++) { const a = belt[i - 1], b = belt[i], x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1e-6, by = (l - LINK) / l * (i === 1 && !broken ? 1 : .5); b.x -= x * by; b.y -= y * by; if (i > 1 || broken) { a.x += x * by; a.y += y * by; } if (b.y < floor) { b.y = floor; b.x += this.way * -.0004 * (i % 2 ? 1 : -.6); } } }
   }
 
   /** The point it turns on. */
@@ -72,6 +112,7 @@ export class Heavy extends Gun {
 
   /** Whatever happens to it by itself. */
   rest(dt: number) {
+    this.smashed = false; if (this.broken) { this.fired = null; this.clicked = false; this.swing(dt); if (this.gone < 6) this.crumble(dt); if ((this.gone += dt) > ANOTHER) this.mend(); return; }
     this.left = this.manned || this.hauled || this.last || this.since < 1 ? 0 : this.left + dt; if (!this.still) this.swing(dt); this.fired = null; this.clicked = false; this.since += dt; this.clock += dt;
     if (this.since > .25) this.heat = Math.max(0, this.heat - COOLS * dt); if (this.overheated && this.heat < COOLED) this.overheated = false;
     this.turn += clamp(this.way - this.turn, -dt * 3.2, dt * 3.2); this.bump.step(0, 11, .4, dt); for (const s of this.shakes) s.step(0, 12, .35, dt); this.shove.step(0, 7, .7, dt);
@@ -82,7 +123,7 @@ export class Heavy extends Gun {
     this.last.y -= this.falls ? Math.min(over, this.falls * dt) : over * Math.min(1, dt * 10); if (!this.lift && Math.abs(over) < .02) this.last = null;
   }
   /** He turns away from it, or has to: `ground` is what it comes down on. */
-  leave(ground: (x: number) => number) { if (this.last) this.at = { x: this.last.x, y: ground(this.last.x) }; this.manned = this.hauled = false; this.loading = null; this.out = this.falls = 0; }
+  leave(ground: (x: number) => number) { if (this.broken) return; if (this.last) this.at = { x: this.last.x, y: ground(this.last.x) }; this.manned = this.hauled = false; this.loading = null; this.out = this.falls = 0; }
 
   /** Turned and fired by him: `to` is what he aims at, in the world, or null to leave it where it points. */
   man(dt: number, p: Pose, o: { ready: boolean; to: Vec | null; pulls: boolean; skill: number; any: () => number }) {

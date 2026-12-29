@@ -41,6 +41,8 @@ export type State = 'up' | 'down' | 'rising';
 
 /** Force of a blast that can tear off two parts at once. */
 const HUGE = 1.1;
+/** A blast this strong throws whoever stands behind a machine gun off it. */
+const OFF_IT = .12;
 
 export class Puppet {
   private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
@@ -369,9 +371,11 @@ export class Puppet {
   blast(at: Vec, size = 1) {
     if (this.blasts.length >= MAX_GRENADES) this.blasts.shift();
     this.blasts.push({ at, age: 0, size });
+    const manned = this.state === 'up' && !!this.brain.post; for (const m of this.brain.mounts) if (m.hurt(at, size, this.ground) && this.brain.post === m) this.brain.letGoOfGun();
     const b = this.brain, c = this.parts[1].getWorldCenter(), force = blastForce(this.ground, at, c, size), alive = this.health > 0;
     const o = outcome(force, b.control, alive && this.state === 'up' && b.canRetreat(at.x));
     if (o.result === 'nothing') return;
+    if (manned && force > OFF_IT) { o.result = 'thrown'; o.damage += o.saved; o.saved = 0; } // both hands on the machine gun: no mastery helps, it throws him off
     const dead = this.dead, whole = PARTS.map((_, i) => (!i || this.broken.has(i) || this.off(i) && !dead ? null : this.centre(i)));
     const lost = this.wounds.blast(this.ground, at, whole, size, o.damage / Math.max(1, o.damage + o.saved), dead ? 3 : force > HUGE ? 2 : 1);
     if (lost.length) o.result = 'thrown';

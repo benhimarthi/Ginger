@@ -1,5 +1,6 @@
 import { KNOB, PUMPS, type Firearm, type Gun } from '../domain/body/gun';
-import type { Heavy } from '../domain/body/heavy';
+import { PIECES, type Heavy, type Piece } from '../domain/body/heavy';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import type { Shots } from '../domain/shots';
@@ -97,27 +98,35 @@ export function heavyView(S: Shapes) {
   const box = S.piece([
     { hex: COLOR.steel, z: 1.9, a: v(-.36, .005), b: v(.2, .005), w: .135 }, { hex: COLOR.ink, z: 1.88, a: v(-.34, .078), b: v(.14, .078), w: .022 }, { hex: COLOR.ink, z: 1.89, a: v(-.3, -.02), b: v(-.02, -.02), w: .012 }, // the housing and its lid
     { hex: COLOR.ink, z: 1.92, a: v(-.43, .06), b: v(-.415, -.09), w: .038 }, { hex: COLOR.steel, z: 1.91, a: v(-.43, .06), b: v(-.35, .05), w: .018 }, { hex: COLOR.steel, z: 1.91, a: v(-.418, -.075), b: v(-.35, -.04), w: .018 }, // the two handles
-    { hex: COLOR.ink, z: 1.88, a: v(-.27, .09), b: v(-.21, .09), w: .03 }, { hex: COLOR.ink, z: 1.88, a: v(-.24, .09), b: v(-.24, .145), w: .02 }, { hex: COLOR.ink, z: 1.88, a: v(.9, .045), b: v(.9, .085), w: .014 }, // sights
-    { hex: COLOR.steel, z: 1.89, a: v(.2, 0), b: v(.93, 0), w: .088 }, { hex: COLOR.ink, z: 1.88, a: v(.92, 0), b: v(.95, 0), w: .094 }, { hex: COLOR.ink, z: 1.95, a: v(0, -.02), b: v(0, -.12), w: .09 }, // the jacket
+    { hex: COLOR.ink, z: 1.88, a: v(-.27, .09), b: v(-.21, .09), w: .03 }, { hex: COLOR.ink, z: 1.88, a: v(-.24, .09), b: v(-.24, .145), w: .02 }, // sights
+    { hex: COLOR.ink, z: 1.95, a: v(0, -.02), b: v(0, -.12), w: .09 },
+  ]), tube = S.piece([
+    { hex: COLOR.steel, z: 1.89, a: v(.2, 0), b: v(.93, 0), w: .088 }, { hex: COLOR.ink, z: 1.88, a: v(.92, 0), b: v(.95, 0), w: .094 }, { hex: COLOR.ink, z: 1.88, a: v(.9, .045), b: v(.9, .085), w: .014 }, // the jacket
   ]), through = S.piece([], holes); // one sees the barrel in them
   const brake = S.box(COLOR.ink, 1.93), bolt = S.box(COLOR.ink, 1.86), links = S.bars(COLOR.ink, 1.8, 34), brass = S.bars(COLOR.brass, 1.79, 34), tips = S.bars(COLOR.copper, 1.78, 34), legs = S.bars(COLOR.steel, 2, 5), feet = S.bars(COLOR.ink, 1.99, 3), hub = S.circle(COLOR.ink, 1.97, .05), flash = [S.triangle(COLOR.info, 1.7), S.triangle(COLOR.white, 1.68)], steam = Array.from({ length: 5 }, () => S.circle(COLOR.mark, 1.6, 1)), dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), cases = Array.from({ length: 6 }, () => ({ m: S.box(COLOR.brass, 1.66), at: v(0, 0), go: v(0, 0), t: 9, a: 0 }));
-  const all = [box, through, brake, bolt, hub]; let glow = -1, time = 0, next = 0, last = 9, drawn = false;
+  const all = [box, tube, through, brake, bolt, hub]; let glow = -1, time = 0, next = 0, last = 9, drawn = false;
+  const smoke = (at: Vec, on: boolean, big: number) => steam.forEach((m, i) => { const u = (time * .7 + i / 5) % 1; m.setEnabled(on); if (on) { put(m, { x: at.x + (i - 2) * .1 / big + Math.sin(time * 3 + i) * .03, y: at.y + u * .5 * big }); const r = (.02 + .05 * Math.sin(Math.PI * u)) * big; m.scaling.set(r, r, 1); } });
   return {
     /** `to`: he is taking aim at this distance; `ground` for its feet. */
     draw(g: Heavy, ground: (x: number) => number, to: number | null, dt: number, near = true) {
       if (g.still && near && drawn) return; // as it was
       all.forEach(m => m.setEnabled(near)); for (const m of [links, brass, tips, legs, feet]) m.show(near); drawn = near && g.still; if (!near) { for (const m of [...flash, ...steam, ...dots, ...cases.map(s => s.m)]) m.setEnabled(false); return; }
       time += dt; const c = g.pivot, t = g.turn, wide = Math.abs(t) < .15 ? .15 * (Math.sign(t) || g.way) : t, a = g.tilt, C = Math.cos(a), N = Math.sin(a), q = (x: number, y: number): Vec => ({ x: c.x + (x * C - y * N) * wide, y: c.y + x * N + y * C }), back = .06 * Math.max(0, 1 - g.since / .08);
-      put(box, c, a * Math.sign(wide)); put(through, c, a * Math.sign(wide)); box.scaling.x = through.scaling.x = wide; span(brake, q(.94 - back * .5, 0), q(1.1 - back * .5, 0), .046); span(bolt, q(-.14 - back, .035), q(-.06 - back, .035), .03);
+      put(box, c, a * Math.sign(wide)); put(tube, c, a * Math.sign(wide)); put(through, c, a * Math.sign(wide)); box.scaling.x = tube.scaling.x = through.scaling.x = wide; for (const m of [box, tube, through]) m.scaling.y = 1; span(brake, q(.94 - back * .5, 0), q(1.1 - back * .5, 0), .046); span(bolt, q(-.14 - back, .035), q(-.06 - back, .035), .03);
       const hot = Math.round(g.heat * 8); if (hot !== glow) { glow = hot; const k = Math.max(0, hot / 8 - .25) / .75, hex = '#' + [[0x15, 0xe0], [0x17, 0x40], [0x1c, 0x1f]].map(([p, r]) => Math.round(p + (r - p) * k).toString(16).padStart(2, '0')).join(''); S.tint(through, hex); S.tint(brake, hex); }
       const rounds = Array.from({ length: g.links * 2 }, (_, i) => { const n = i >> 1, A = g.belt[n], B = g.belt[n + 1], u = i % 2 ? .75 : .25, l = Math.hypot(B.x - A.x, B.y - A.y) || 1, s = Math.sign(wide), x = -(B.y - A.y) / l, y = (B.x - A.x) / l, o = { x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u }; return (d: number, e: number, w: number) => ({ a: { x: o.x + x * d * s, y: o.y + y * d * s }, b: { x: o.x + x * e * s, y: o.y + y * e * s }, w }); });
       brass.set(rounds.map(r => r(-.055, .025, .026))); links.set(rounds.map(r => r(-.028, .002, .036))); tips.set(rounds.map(r => r(.025, .052, .014)));
       const down = { x: c.x, y: c.y - .1 }, k = g.lift, ends = [-.56, .1, .44].map((x, i) => { const X = c.x + x - (g.lift ? 0 : g.shakes[0].x), stands = { x: X, y: Math.max(c.y - 1.5, ground(X)) }, folded = q(-.5 + i * .05, -.14 - i * .02); return { x: stands.x + (folded.x - stands.x) * k, y: stands.y + (folded.y - stands.y) * k }; }), half = (e: Vec) => ({ x: (down.x + e.x) / 2, y: (down.y + e.y) / 2 });
+      if (g.broken) { // each piece by itself; the belt lies where it fell
+        const [house, jacket, ...sticks] = g.wreck, lay = (m: Mesh, { ends: [A, B] }: Piece, from: number) => { const r = Math.atan2(B.y - A.y, B.x - A.x), x = Math.cos(r), y = Math.sin(r); put(m, { x: A.x - x * from, y: A.y - y * from }, r); m.scaling.x = 1; m.scaling.y = g.way; };
+        lay(box, house, PIECES.house[0]); for (const m of [tube, through]) lay(m, jacket, PIECES.jacket[0]); for (const m of [brake, bolt, hub, ...flash, ...dots, ...cases.map(o => o.m)]) m.setEnabled(false);
+        legs.set(sticks.map(({ ends: [A, B] }) => ({ a: A, b: B, w: .034 }))); feet.set([]); smoke({ x: (house.ends[0].x + house.ends[1].x) / 2, y: (house.ends[0].y + house.ends[1].y) / 2 }, true, 1.8); return;
+      }
       hub.position.set(c.x, c.y - .1, 1.97); legs.set([...ends.map((e, i) => ({ a: down, b: e, w: i === 1 ? .028 : .036 })), { a: half(ends[0]), b: half(ends[2]), w: .02 }]); feet.set(k < .5 ? ends.map(e => ({ a: { x: e.x - .075, y: e.y + .013 }, b: { x: e.x + .075, y: e.y + .013 }, w: .026 })) : []);
       const shot = g.since < .04; flash.forEach((m, i) => { m.setEnabled(shot); if (shot) { const l = i ? .17 : .33; put(m, q(1.1 + l / 2.2, 0), wide > 0 ? a : Math.PI - a); m.scaling.set(l, i ? .08 : .15, 1); } });
       if (g.since < last) { const s = cases[next++ % cases.length]; s.at = q(-.05, .09); s.go = v(-Math.sign(wide) * (1 + Math.random()), 2 + Math.random()); s.t = 0; } last = g.since;
       for (const s of cases) { s.t += dt; const on = s.t < .55; s.m.setEnabled(on); if (on) { s.go.y -= 10 * dt; s.at.x += s.go.x * dt; s.at.y += s.go.y * dt; s.a += dt * 25; put(s.m, s.at, s.a); s.m.scaling.set(.075, .02, 1); } }
-      steam.forEach((m, i) => { const u = (time * .7 + i / 5) % 1, on = g.overheated || g.heat > .8; m.setEnabled(on); if (on) { const h = q(.5 + i * .11, .03); put(m, { x: h.x + Math.sin(time * 3 + i) * .03, y: h.y + u * .5 }); const r = .02 + .05 * Math.sin(Math.PI * u); m.scaling.set(r, r, 1); } });
+      smoke(q(.7, .03), g.overheated || g.heat > .8 || g.health < 50, g.health < 50 ? 1.4 : 1);
       const m = g.muzzle(); dots.forEach((d, i) => { const u = .5 + i * .55, on = to !== null && g.out >= 1 && g.round && u < to; d.setEnabled(on); if (on) put(d, { x: m.x + C * g.way * u, y: m.y + N * u }); });
     },
   };
