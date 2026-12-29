@@ -59,7 +59,7 @@ addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.
 
 // ---------- places ----------
 /** From the start to the first rooftop, the platforms or the ropes, and back. */
-const PLACES = { place: { name: 'Go to the rooftops', x: ROOFS[0].from - 2, way: -1 }, slab: { name: 'Go to the platforms', x: SLABS[0].from - 3, way: 1 }, ropes: { name: 'Go to the ropes', x: ROPES[0].x - 4, way: 1 }, ladder: { name: 'Go to the ladder', x: LADDERS[0].wall + 3, way: LADDERS[0].way } } as const;
+const PLACES = { place: { name: 'Go to the rooftops', x: ROOFS[0].from - 2, way: -1 }, slab: { name: 'Go to the platforms', x: SLABS[0].from - 3, way: 1 }, ropes: { name: 'Go to the ropes', x: ROPES[0].x - 4, way: 1 }, ladder: { name: 'Go to the ladder', x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { name: 'Go to the tower', x: LADDERS[1].wall - 3, way: LADDERS[1].way } } as const;
 type Place = keyof typeof PLACES;
 let at: Place | null = null;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {

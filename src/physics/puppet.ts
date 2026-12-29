@@ -88,7 +88,7 @@ export class Puppet {
     this.brain = new Body(ground, x, this.ropes, slabs, ladders);
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
-    for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 9 }));
+    for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
     for (const s of slabs) earth.createFixture(new Box((s.to - s.from) / 2, s.thick / 2, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }, 0), { friction: .8 });
     this.aim(this.brain.pose);
     PARTS.forEach((p, i) => {

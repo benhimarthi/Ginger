@@ -121,4 +121,4 @@ export function airArm(f: Flight, i: number): [number, number] {
 /** Forward lean: tall at take-off, folding over the knees, ready to absorb the landing. */
 export const airLean = (f: Flight) => f.how ? moment(f, .1, m => [m[5]])[0] * RAD * (f.how === 'feet' ? f.bold ?? 1 : 1) : f.over ? along(OVER_LEAN.map(a => [a]), f)[0] : f.lead < 0 ? lerp(lerp(-.08, .24, smooth(f.since / .25)), .3, smooth(1 - f.left / .3)) : .14;
 /** Time until a falling body has dropped by `h`. */
-export const fallTime = (v: number, h: number, g: number) => (v + Math.sqrt(Math.max(0, v * v + 2 * g * clamp(h, 0, 9)))) / g;
+export const fallTime = (v: number, h: number, g: number) => (v + Math.sqrt(Math.max(0, v * v + 2 * g * clamp(h, 0, 25)))) / g;
