@@ -41,3 +41,9 @@ it('dropped or knocked down with it, it comes to stand on the ground, and he can
     r.run(1, () => ({})); expect(r.m.lift).toBe(0); expect(r.m.pivot.y - course(r.m.at.x)).toBeCloseTo(1.14, 1); expect(r.shots).toHaveLength(0);
   }
 });
+
+it('its belt hangs from it to the ground, holds together while he shoots and carries it, and gets shorter at the end', () => {
+  const r = scene(1); let stretch = 0, under = 0; const look = () => { const { belt } = r.m; for (let i = 1; i < belt.length; i++) { stretch = Math.max(stretch, Math.hypot(belt[i].x - belt[i - 1].x, belt[i].y - belt[i - 1].y)); under = Math.max(under, course(belt[i].x) - belt[i].y); } };
+  r.run(3, t => ({ stow: once(t, .2), pointing: t > 1 }), look); r.run(5, t => ({ swap: once(t, 3.1, 7), move: t > 4 && t < 6.5 ? -1 : 0 }), look); expect(stretch).toBeLessThan(.11); expect(under).toBeLessThan(.01); expect(Math.abs(r.m.belt[0].x - r.m.pivot.x)).toBeLessThan(.1); expect(r.m.links).toBe(15);
+  r.m.rounds = 6; expect(r.m.links).toBe(3); r.run(6, () => ({ move: 1 })); expect(r.b.post).toBeNull(); expect(r.m.still, 'left alone it rests').toBe(true);
+});

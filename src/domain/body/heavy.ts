@@ -18,7 +18,12 @@ const LIFTS = [1.1, .65] as const;
 /** Where he carries it: from the middle of his shoulders, m, and how it is tilted. */
 const HELD = { out: .3, down: .36, tilt: 9 * RAD };
 
+/** The belt hanging out of it: so many links, that long, m, with so many rounds in each. */
+const LINKS = 15, LINK = .075, IN_LINK = 2;
+
 export class Heavy extends Gun {
+  /** The belt, from the gun down: it hangs, swings and heaps up on the ground. */
+  belt: Vec[]; private was: Vec[];
   /** Where the tripod stands, or would. */
   at: Vec;
   /** Which way it points, and how far it has turned there: 1 right, -1 left, between them on its way round. */
@@ -35,7 +40,21 @@ export class Heavy extends Gun {
   manned = false;
   /** Let go of in the air it falls, m/s. */
   private falls = 0; private bump = new Spring(); private shove = new Spring(); private clock = 0; private trigger = 0; private last: Vec | null = null;
-  constructor(x: number, way: Facing, ground: number) { super(HEAVY); this.at = { x, y: ground }; this.way = this.turn = way; this.carried = 0; }
+  constructor(x: number, way: Facing, ground: number) { super(HEAVY); this.at = { x, y: ground }; this.way = this.turn = way; this.carried = 0;
+    this.belt = Array.from({ length: LINKS + 1 }, (_, i) => ({ x, y: Math.max(ground + .03, ground + PIVOT - i * LINK) })); this.was = this.belt.map(q => ({ ...q })); }
+  /** Stands it somewhere else. */
+  put(x: number, y: number) { const dx = x - this.at.x, dy = y - this.at.y; this.at = { x, y }; for (const q of [...this.belt, ...this.was]) { q.x += dx; q.y += dy; } this.left = 0; }
+  /** Nobody has touched it for a while: nothing on it moves any more. */
+  get still() { return this.left > 4 && this.heat === 0 && this.turn === this.way; }
+  private left = 0;
+  /** How many links of it still hang out. */
+  get links() { return Math.min(LINKS, Math.ceil(this.rounds / IN_LINK)); }
+  private swing(dt: number) {
+    const { belt, was } = this, d = this.dir(this.way), c = this.pivot, top = { x: c.x + d.x * .03 + d.y * this.way * .02, y: c.y + d.y * .03 - .02 }, floor = this.at.y + .03, keep = Math.exp(-2.2 * dt);
+    for (let i = 1; i <= LINKS; i++) { const q = belt[i], v = { x: (q.x - was[i].x) * keep, y: (q.y - was[i].y) * keep }; if (q.y <= floor + .001) v.x *= .8; was[i] = { ...q }; q.x += v.x; q.y += v.y - 10 * dt * dt; }
+    if (this.fired) belt[2].x += this.way * -.006 * (1 + this.clock % .3); // every shot jerks at it
+    for (let k = 0; k < 8; k++) { belt[0] = { ...top }; for (let i = 1; i <= LINKS; i++) { const a = belt[i - 1], b = belt[i], x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1e-6, by = (l - LINK) / l * (i === 1 ? 1 : .5); b.x -= x * by; b.y -= y * by; if (i > 1) { a.x += x * by; a.y += y * by; } if (b.y < floor) { b.y = floor; b.x += this.way * -.0004 * (i % 2 ? 1 : -.6); } } }
+  }
 
   /** The point it turns on. */
   get pivot(): Vec { return this.last ?? { x: this.at.x, y: this.at.y + PIVOT }; }
@@ -51,7 +70,7 @@ export class Heavy extends Gun {
 
   /** Whatever happens to it by itself. */
   rest(dt: number) {
-    this.fired = null; this.clicked = false; this.since += dt; this.clock += dt;
+    this.left = this.manned || this.hauled || this.last || this.since < 1 ? 0 : this.left + dt; if (!this.still) this.swing(dt); this.fired = null; this.clicked = false; this.since += dt; this.clock += dt;
     if (this.since > .25) this.heat = Math.max(0, this.heat - COOLS * dt); if (this.overheated && this.heat < COOLED) this.overheated = false;
     this.turn += clamp(this.way - this.turn, -dt * 3.2, dt * 3.2); this.bump.step(0, 6, .6, dt); this.shove.step(0, 7, .7, dt);
     if (this.manned || this.hauled) return;

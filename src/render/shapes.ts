@@ -80,6 +80,14 @@ export class Shapes {
     const mat = new StandardMaterial(hex + alpha, this.scene); mat.disableLighting = true; mat.backFaceCulling = false; mat.emissiveColor = Color3.FromHexString(hex); mat.alpha = alpha; m.material = mat; m.position.z = z;
     return { set(x: readonly number[], top: readonly number[], bottom: readonly number[]) { for (let i = 0; i < n; i++) { pts[i * 6] = pts[i * 6 + 3] = x[i]; pts[i * 6 + 1] = top[i]; pts[i * 6 + 4] = bottom[i]; } m.updateVerticesData('position', pts); } };
   }
+  /** Up to n boxes that all move every frame, in one mesh. */
+  bars(hex: string, z: number, n: number) {
+    const m = new Mesh('bars', this.scene), d = new VertexData(), pts = new Float32Array(n * 12); d.positions = pts;
+    d.indices = Array.from({ length: n }, (_, i) => [0, 1, 2, 0, 2, 3].map(k => i * 4 + k)).flat(); d.applyToMesh(m, true); m.alwaysSelectAsActiveMesh = true; this.paint(m, hex, z);
+    return { show(on: boolean) { m.setEnabled(on); }, set(list: readonly { a: Vec; b: Vec; w: number }[]) {
+      pts.fill(0); list.slice(0, n).forEach(({ a, b, w }, i) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, x = -(b.y - a.y) / l * w / 2, y = (b.x - a.x) / l * w / 2; [a.x + x, a.y + y, 0, b.x + x, b.y + y, 0, b.x - x, b.y - y, 0, a.x - x, a.y - y, 0].forEach((v, k) => { pts[i * 12 + k] = v; }); }); m.updateVerticesData('position', pts);
+    } };
+  }
   /** A flat piece with n corners that change every frame, all of them seen from the first. */
   patch(hex: string, z: number, n: number) {
     const m = new Mesh('patch', this.scene), d = new VertexData(), pts = new Float32Array(n * 3); d.positions = pts;
