@@ -2,9 +2,7 @@
 import type { Vec } from './math';
 import type { Shot } from './body/gun';
 
-/** How far behind the muzzle the first look starts, m: something may already be there. */
-const BEHIND = .4;
-export interface Bullet { at: Vec; dir: Vec; gone: number; /** Whoever fired it: it cannot hit him. */ by: number; power: number; speed: number; range: number }
+export interface Bullet { at: Vec; dir: Vec; gone: number; /** Whoever fired it: it cannot hit him. */ by: number; power: number; speed: number; range: number; behind: number }
 /** Something it met: how far along this step, 0 to 1. */
 export interface Met { t: number; then: (at: Vec, dir: Vec, power: number) => void }
 export interface Mark { at: Vec; way: number; age: number; /** It hit a body, not a wall. */ flesh: boolean }
@@ -14,12 +12,12 @@ export class Shots {
   /** Where they ended, for a moment. */
   marks: Mark[] = [];
   constructor(private solid: (p: Vec) => boolean) {}
-  add(s: Shot, by: number) { this.list.push({ at: { ...s.from }, dir: s.dir, gone: 0, by, power: s.power, speed: s.speed, range: s.range }); }
+  add(s: Shot, by: number) { this.list.push({ at: { ...s.from }, dir: s.dir, gone: 0, by, power: s.power, speed: s.speed, range: s.range, behind: s.behind }); }
   /** `meet` says what body lies between two points, if any. */
   step(dt: number, meet: (a: Vec, b: Vec, by: number) => Met | null) {
     for (const m of this.marks) m.age += dt; this.marks = this.marks.filter(m => m.age < .25);
     this.list = this.list.filter(q => {
-      const back = q.gone ? 0 : BEHIND, a = { x: q.at.x - q.dir.x * back, y: q.at.y - q.dir.y * back }, b = { x: q.at.x + q.dir.x * q.speed * dt, y: q.at.y + q.dir.y * q.speed * dt }, point = (t: number): Vec => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      const back = q.gone ? 0 : q.behind, a = { x: q.at.x - q.dir.x * back, y: q.at.y - q.dir.y * back }, b = { x: q.at.x + q.dir.x * q.speed * dt, y: q.at.y + q.dir.y * q.speed * dt }, point = (t: number): Vec => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
       let wall = 2; for (let k = 0; k <= 16; k++) if (this.solid(point(k / 16))) { wall = k / 16; break; }
       const m = meet(a, b, q.by), way = Math.sign(q.dir.x) || 1;
       if (m && m.t < wall) { const at = point(m.t); m.then(at, q.dir, q.power); this.marks.push({ at, way, age: 0, flesh: true }); return false; }

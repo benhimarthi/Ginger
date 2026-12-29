@@ -92,7 +92,7 @@ it('one arm is enough, none is not', () => {
   r.p.sever(8); r.run(8, () => ({})); const m = r.shots.length; r.run(1, () => ({ shoot: true })); expect(r.shots.length).toBe(m);
 });
 it('walls stop bullets, and nobody is hit through his own gun', () => {
-  const r = range(); r.fight.shots.add({ from: { x: RANGE.from, y: course(RANGE.from) + .5 }, dir: { x: 0, y: -1 }, power: 1, speed: 75, range: 60 }, 0); r.run(.1, () => ({})); expect(r.fight.shots.list).toHaveLength(0); expect(r.p.health).toBe(100);
+  const r = range(); r.fight.shots.add({ from: { x: RANGE.from, y: course(RANGE.from) + .5 }, dir: { x: 0, y: -1 }, power: 1, speed: 75, range: 60, behind: .4 }, 0); r.run(.1, () => ({})); expect(r.fight.shots.list).toHaveLength(0); expect(r.p.health).toBe(100);
 });
 
 it('changes from the pistol to the carbine and back: one away, the other out', () => {
@@ -107,13 +107,13 @@ it('the carbine: in both hands, the stock in his shoulder, wherever he points it
   const r = range(1); r.b.gun = r.b.guns[1]; for (const y of [0, 1, -.7]) { r.run(1.2, () => ({ pointing: true, aim: { x: -1, y } })); const p = r.b.pose, g = r.b.gun, d = g.dir(-1), on = (q: { x: number; y: number }, out: number) => Math.hypot(q.x - p.hands[0].x - d.x * out, q.y - p.hands[0].y - d.y * out); expect(on(p.hands[1], CARBINE.fore.out)).toBeLessThan(.05); expect(on(p.shoulders[0], -.25), 'the stock').toBeLessThan(.16); }
 });
 it('the carbine hits much harder, straighter and further than the pistol', () => {
-  const tries = [0, 1].map(n => { const r = range(.3); r.b.gun = r.b.guns[n]; r.run(8, t => ({ pointing: true, aim: { x: -1, y: 0 }, shoot: t > 1 && t % 1.3 < DT })); const spread = Math.max(...r.shots.map(s => s.y)) - Math.min(...r.shots.map(s => s.y)); const q = range(1); q.b.gun = q.b.guns[n]; q.run(1.6, t => ({ shoot: once(t, .9), pointing: t < .9, aim: { x: -6.3, y: -.5 } })); return { spread, hurt: 100 - q.q.health }; });
-  expect(tries[1].spread).toBeLessThan(tries[0].spread * .6); expect(tries[1].hurt).toBeGreaterThan(tries[0].hurt * 2); expect(tries[1].hurt).toBeLessThan(100); expect(CARBINE.range).toBeGreaterThan(PISTOL.range);
+  const tries = [0, 1].map(n => { const r = range(.3); r.b.gun = r.b.guns[n]; r.run(9, t => ({ pointing: true, aim: { x: -1, y: 0 }, shoot: t > 1 && t % 1.6 < DT })); const spread = Math.max(...r.shots.map(s => s.y)) - Math.min(...r.shots.map(s => s.y)); const q = range(1); q.b.gun = q.b.guns[n]; q.run(1.6, t => ({ shoot: once(t, .9), pointing: t < .9, aim: { x: -6.3, y: -.5 } })); return { spread, hurt: 100 - q.q.health }; });
+  expect(tries[1].spread).toBeLessThan(tries[0].spread * .6); expect(tries[1].hurt).toBeGreaterThan(tries[0].hurt * 2.5); expect(tries[1].hurt).toBeLessThan(100); expect(CARBINE.range).toBeGreaterThan(PISTOL.range);
 });
-it.each([[0, .95], [1, .45]])('after every shot he works the lever by hand, and only then can he shoot again (mastery %s)', (c, takes) => {
+it.each([[0, 1.35], [1, .65]])('after every shot he works the bolt by hand, and only then can he shoot again (mastery %s)', (c, takes) => {
   const r = range(c); r.b.gun = r.b.guns[1]; r.run(1, () => ({ pointing: true, aim: { x: -1, y: 1 } })); let far = 0, apart = 9;
-  r.run(5, () => ({ shoot: true, aim: { x: -1, y: 1 } }), () => { const g = r.b.gun, p = r.b.pose; if (g.open > .95) { far = Math.max(far, Math.hypot(p.hands[0].x - g.grip.x, p.hands[0].y - g.grip.y)); apart = Math.min(apart, Math.hypot(p.hands[1].x - g.grip.x, p.hands[1].y - g.grip.y)); } });
-  const gaps = r.shots.slice(1, 4).map((s, i) => s.t - r.shots[i].t); expect(Math.min(...gaps)).toBeGreaterThan(takes); expect(Math.max(...gaps)).toBeLessThan(takes + .2); expect(far, 'the hand goes with the lever').toBeGreaterThan(.08); expect(apart, 'the other one holds the barrel').toBeGreaterThan(.2);
+  r.run(6, () => ({ shoot: true, aim: { x: -1, y: 1 } }), () => { const g = r.b.gun, p = r.b.pose; if (g.bolt.back > .95) { far = Math.max(far, Math.hypot(p.hands[0].x - g.grip.x, p.hands[0].y - g.grip.y)); apart = Math.min(apart, Math.hypot(p.hands[1].x - g.grip.x, p.hands[1].y - g.grip.y)); } });
+  const gaps = r.shots.slice(1, 4).map((s, i) => s.t - r.shots[i].t); expect(Math.min(...gaps)).toBeGreaterThan(takes); expect(Math.max(...gaps)).toBeLessThan(takes + .2); expect(far, 'the hand goes with the bolt').toBeGreaterThan(.12); expect(apart, 'the other one holds the barrel').toBeGreaterThan(.2);
 });
 it('he loads it round by round, and stops to shoot with what is in it', () => {
   const r = range(1); r.b.gun = r.b.guns[1]; r.run(9, () => ({ shoot: r.shots.length < CARBINE.rounds, aim: { x: -1, y: 1 } })); expect(r.shots).toHaveLength(CARBINE.rounds); expect(r.b.gun.rounds, 'full again').toBe(CARBINE.rounds);
