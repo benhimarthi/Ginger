@@ -1,0 +1,22 @@
+/** Makes the crouch button a switch: one press and he stays down, the next lets him up. Pulling the stick down still crouches only for as long as it is held. */
+import type { Body } from '../../domain/body/body';
+import type { Commands } from '../../domain/pose';
+
+export class StayLow {
+  /** Staying down by itself. */
+  low = false;
+  private pressed = false; private spent = false; private body: Body | null = null;
+
+  /** `button` is held right now; `want` has crouch set by it or by the stick, and says whether to crouch afterwards. */
+  apply(want: Commands, button: boolean, body: Body, up: boolean) {
+    const press = button && !this.pressed, stick = want.crouch && !button; this.pressed = button;
+    if (!button) this.spent = false;
+    // On a ladder, a rope or a climb, and knocked over, the button is what it always was.
+    const free = up && body === this.body && !body.climbing && !body.hanging && !body.crawling && !body.missing[0] && !body.missing[1]; this.body = body;
+    if (!free) this.low = false;
+    else if (press) { this.low = !this.low; this.spent = !this.low; }
+    // Anything that needs him on his feet gets him up.
+    if (this.low && !press && (want.jump || want.flip || want.forth || want.back || body.breaking)) { this.low = false; this.spent = button; }
+    want.crouch = this.low || stick || button && !this.spent;
+  }
+}

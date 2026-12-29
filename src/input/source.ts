@@ -7,6 +7,8 @@ export interface Held {
   /** 0 = no, 1 = flat out: faster than a run. */
   sprint: number;
   crouch: boolean;
+  /** Crouch by its button or key, not by pulling the stick down. */
+  duck: boolean;
   jump: boolean;
   /** Pushing up, to climb a rope. */
   up: boolean;
@@ -19,7 +21,7 @@ export interface Held {
 }
 export interface Source { read(): Held }
 
-export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, up: false, flip: false, forth: false, back: false };
+export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false };
 
 const DEAD = .18, WALK = .65;
 /** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */

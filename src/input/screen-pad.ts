@@ -29,9 +29,9 @@ export class ScreenPad implements Source {
     this.x = x / d; this.y = y / d;
   }
   read(): Held {
-    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), s = this.finger < 0 ? NOTHING : pace(this.x);
+    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), s = this.finger < 0 ? NOTHING : pace(this.x);
     this.tapped.clear();
-    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: on('crouch') || crouches(this.x, this.y), jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back };
+    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: duck || crouches(this.x, this.y), duck, jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back };
   }
   /** Mirror the final input, whichever device it came from. */
   show(h: Held) {

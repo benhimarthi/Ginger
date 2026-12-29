@@ -18,6 +18,7 @@ import { ropeView } from '../../render/rope-view';
 import { shadowView } from '../../render/shadow-view';
 import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
+import { StayLow } from './stay-low';
 import { Debris } from './debris';
 import { Foley } from './foley';
 import { Player } from '../../sound/player';
@@ -38,7 +39,7 @@ for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () 
 document.addEventListener('visibilitychange', () => (document.hidden ? player.sleep() : player.wake()));
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back') });
-const controls = new Controls([gamepad, new Keyboard(), screen]);
+const controls = new Controls([gamepad, new Keyboard(), screen]), stay = new StayLow();
 
 // ---------- feel ----------
 const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'control', 'blast', 'weight', 'sound'];
@@ -112,6 +113,7 @@ let bank = 0;
 shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; // not used yet: a frame can pass without a tick
+  stay.apply(want, controls.held.duck, brain, puppet.state === 'up');
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); debris.step(STEP, puppet); foley.step(STEP, puppet); }
   // Look a little ahead when moving fast.
@@ -123,7 +125,7 @@ shapes.engine.runRenderLoop(() => {
   ropes.draw(puppet.ropes); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);
   character.draw(puppet.pose(), puppet.wounds.of);
-  screen.show(controls.held); $('pads').classList.toggle('left', brain.facing < 0);
+  screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }); $('pads').classList.toggle('left', brain.facing < 0);
   report();
   shapes.scene.render();
 });
