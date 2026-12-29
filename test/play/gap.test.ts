@@ -10,20 +10,21 @@ const inside = (q: Puppet['brain']['pose'], g: LowGap) => Math.max(0, ...[q.head
 /** Moving at the gap, with Crouch tapped this far before it (0 = never). */
 function go(g: LowGap, input: object, press: number, { way = 1 as 1 | -1, held = false, seconds = 7, weight = 1 } = {}) {
   const near = way > 0 ? g.from : g.to, p = new Puppet(() => 0, near - way * 8, [], [], [], [g]), b = p.brain, stay = new StayLow(); b.place(b.x, way, .9); b.agility = 1.6; b.heavy = weight;
-  let since = -1, cut = 0, slid = 0, was = false, rolled = false, low = 9; const states = new Set<string>();
+  let since = -1, cut = 0, slid = 0, was = false, rolled = false, low = 9, turns = 0; const states = new Set<string>();
   for (let k = 0; k < seconds / DT; k++) {
     if (since < 0 && press && k > 1 && (near - b.x) * way < press) since = k;
     if (k % 2 === 0) { const button = since >= 0 && (held || k - since < 12), want = { ...IDLE, move: way, ...input, crouch: button }; stay.apply(want, button, b, p.state === 'up'); Object.assign(b.input, want); }
-    p.step(DT); cut = Math.max(cut, inside(p.pose(), g)); states.add(p.state); if (b.gliding && !was) slid++; was = b.gliding; rolled ||= b.rolling; low = Math.min(low, b.pose.head.y);
+    p.step(DT); cut = Math.max(cut, inside(p.pose(), g)); states.add(p.state); if (b.tumbling && !was) slid++; was = b.tumbling; rolled ||= b.rolling; turns = Math.max(turns, b.turnsUnder); low = Math.min(low, b.pose.head.y);
   }
-  return { b, p, stay, cut, slid, rolled, low, states: [...states], past: (b.x - (way > 0 ? g.to : g.from)) * way };
+  return { b, p, stay, cut, slid, rolled, turns, low, states: [...states], past: (b.x - (way > 0 ? g.to : g.from)) * way };
 }
 
 describe('low gaps', () => {
   for (const [pace, input, v] of [['walk', {}, 1.4], ['run', { run: 1 }, 3.5], ['sprint', { run: 1, sprint: 1 }, 5.8]] as const) for (const way of [1, -1] as const) for (const wide of [1.2, 3])
-    it(`${pace}, ${way > 0 ? 'right' : 'left'}, ${wide} m: crouch slides through and he goes on`, () => {
+    it(`${pace}, ${way > 0 ? 'right' : 'left'}, ${wide} m: crouch rolls through and he goes on`, () => {
       for (const press of pace === 'walk' ? [.9, .6] : [2.6, 1.8, 1, .7]) { const r = go(gap(0, wide, .9), input, press, { way, seconds: 11 }); expect(r.past).toBeGreaterThan(2); expect(r.cut).toBeLessThan(.02); expect(r.slid).toBe(1); expect(r.rolled).toBe(false); expect(r.states).toEqual(['up']); expect(r.stay.low).toBe(false); expect(Math.abs(r.b.vx)).toBeGreaterThan(v); expect(r.b.pose.head.y).toBeGreaterThan(1.15); }
     });
+  it('the longer the gap, the more turns', () => { const turns = [1.2, 3, 8].map(w => go(gap(0, w, .9), { run: 1 }, 1.8, { seconds: 9 })).map(r => { expect(r.past).toBeGreaterThan(1); expect(r.cut).toBeLessThan(.02); return r.turns; }); expect(turns).toEqual([2, 3, 5]); });
   it('without crouch it is a wall', () => { for (const input of [{}, { run: 1 }, { run: 1, sprint: 1 }]) for (const high of [.9, 1.5]) { const r = go(gap(0, 1.2, high), input, 0); expect(r.past).toBeLessThan(-1.4); expect(r.cut).toBeLessThan(.02); expect(r.states).toEqual(['up']); } });
   it('heavy and light', () => { for (const weight of [.6, 1.8]) { const r = go(gap(0, 1.2, .9), { run: 1 }, 1.8, { weight, seconds: 9 }); expect(r.past).toBeGreaterThan(2); expect(r.cut).toBeLessThan(.02); } });
   it('crouch held: he stays low after it', () => { const r = go(gap(0, 1.2, .9), { run: 1 }, 1.8, { held: true }); expect(r.past).toBeGreaterThan(2); expect(r.b.ducked).toBeGreaterThan(.95); });

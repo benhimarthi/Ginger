@@ -27,7 +27,7 @@ import { Hop } from './hop';
 import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
-import { DOWN, Slide } from './slide';
+import { DOWN, TumbleUnder } from './tumble-under';
 import { WallRun } from './wallrun';
 import { Dash, type Burst } from './dash';
 import { Dismount, Flip, flipLanding, openFlip, Tumble } from './flip';
@@ -78,8 +78,8 @@ const CRASH = 2.4;
 /** Highest obstacle that is climbed with the hands, and highest one that is taken at a run. */
 const CLIMB_MAX = 1.5, VAULT_MAX = 1.25;
 /** How high an edge the hands reach by jumping up to it, and by running up the wall. Anything above is a wall. */
-/** Height it needs standing, crouched and sliding. */
-const TALL = 1.85, SNEAKS = 1.45, SLIDES = .75;
+/** Height it needs standing, crouched and rolled up. */
+const TALL = 1.85, SNEAKS = 1.45, ROLLS = .75;
 const bones = (p: Pose) => [p.pelvis, p.head, ...p.knees, ...p.ankles];
 const JUMP_REACH = 2.4, RUN_REACH = 3.2;
 /** With one arm: how much lower it reaches, how much more effort a climb is, and its pace on a ladder and on a steep slope. */
@@ -229,7 +229,7 @@ export class Body {
   private roll: Roll | null = null;
   /** Climbing over an edge. */
   private move: Move | null = null;
-  private turn_: Flip | Dismount | Plunge | Handspring | Dash | GetUp | Slide | null = null;
+  private turn_: Flip | Dismount | Plunge | Handspring | Dash | GetUp | TumbleUnder | null = null;
   /** Force of a blast still in the body, 1 = a grenade right beside it. Each handspring away from it burns some off, until none is left. */
   carried = 0;
   private blastX = 0;
@@ -312,12 +312,12 @@ export class Body {
   get climbing() { return this.move !== null || this.rungs !== null; }
   /** Going up or down a ladder. */
   get laddering() { return this.rungs !== null; }
-  get flipping() { return this.turn_ !== null && !this.dashing && !this.gettingUp && !this.gliding; }
+  get flipping() { return this.turn_ !== null && !this.dashing && !this.gettingUp && !this.tumbling; }
   get gettingUp() { return this.turn_ instanceof GetUp; }
   get dashing() { return this.turn_ instanceof Dash; }
   /** Feet sliding over the ground, in a dash or down a slope: the one behind, which leaves the trail. */
   get dragging(): Vec | null {
-    if (!this.dashing && !(this.turn_ instanceof Slide && this.turn_.low) && !(this.sliding && this.grounded)) return null;
+    if (!this.dashing && !(this.sliding && this.grounded)) return null;
     const [a, b] = this.pose.ankles, back = (a.x - b.x) * this.vx < 0 ? a : b; return { x: back.x, y: back.y - SIZE.foot.height };
   }
   /** So fast that it leaves shadows behind. */
@@ -337,8 +337,9 @@ export class Body {
   /** Shooting out of a crouch into a run. */
   get breaking() { return this.burst > 0; }
   get rolling() { return this.roll !== null; }
-  /** Sliding through a gap, or about to. */
-  get gliding() { return this.turn_ instanceof Slide || this.slideAsk; }
+  /** Rolling through a gap, or about to; and how many turns so far. */
+  get tumbling() { return this.turn_ instanceof TumbleUnder || this.underAsk; }
+  get turnsUnder() { return this.turn_ instanceof TumbleUnder ? this.turn_.count : 0; }
   /** Under something too low to stand up in, and too low even for a crouch? */
   under(low = false) { const g = this.decks.within(this.x, .4); return !!g && (!low || g.under - this.ground(this.x) < SNEAKS); }
   /** How far the jump is charged, 0 to 1. */
@@ -406,27 +407,28 @@ export class Body {
   // ---------- gaps ----------
   /** How high it is decides which gaps are open to it. */
   private squeeze() {
-    const low = this.turn_ instanceof Slide || this.crawling, crouched = this.input.crouch && this.duck.x > .8 && this.grounded;
-    this.decks.squeeze(low ? SLIDES : crouched ? SNEAKS : TALL, this.x, this.pose ? bones(this.pose) : []);
+    const low = this.turn_ instanceof TumbleUnder || this.crawling, crouched = this.input.crouch && this.duck.x > .8 && this.grounded;
+    this.decks.squeeze(low ? ROLLS : crouched ? SNEAKS : TALL, this.x, this.pose ? bones(this.pose) : []);
   }
   /** With something right over its head it stays down, whatever is asked. */
   private keepLow() {
     if (!this.grounded || this.turn_ || this.roll || this.move || this.limp || !this.under() || this.duck.x < .5 && !this.decks.within(this.x, 0)) return;
     const { input } = this; input.crouch = true; input.jump = input.flip = input.forth = input.back = this.defied = false; this.burst = 0;
   }
-  /** Crouch, at a gap too low to walk through: slide. Pressed from further away at a run it waits for the right moment. */
+  /** Crouch, at a gap too low to walk through: roll, as many times as it takes. Pressed from further away at a run it waits for the right moment. */
   private meetGap() {
     const { input, facing: f } = this, speed = Math.abs(this.vx), fast = speed > (this.walkSpeed + this.runSpeed) / 2, fresh = input.crouch && !this.ducking;
     const free = this.grounded && !this.sliding && !this.turn_ && !this.roll && !this.perch && !this.move && !this.rungs && !this.swing && !this.missing[0] && !this.missing[1] && this.jumpT < 0 && this.stun < .3;
     const g = free && input.move * f > 0 && this.vx * f > -.1 ? this.decks.gapAhead(this.x, f, Math.max(1, speed * .6 + 1)) : null;
-    if (!g || g.high < SLIDES || Math.abs(this.ground(this.x + f * g.d * .5) - this.ground(this.x)) > .1) { this.slideAsk = false; return; }
+    if (!g || g.high < ROLLS || Math.abs(this.ground(this.x + f * g.d * .5) - this.ground(this.x)) > .1) { this.underAsk = false; return; }
     const sneaks = g.high >= SNEAKS;
-    if (fresh && fast || input.crouch && !sneaks) this.slideAsk = true;
-    if (!this.slideAsk) return;
+    if (fresh && fast || input.crouch && !sneaks) this.underAsk = true;
+    if (!this.underAsk) return;
     this.ducking ||= input.crouch; this.rollAsk = 0; if (fast) input.crouch = false; // it runs up to it on its feet
     const v = Math.max(speed, 2.3); if (g.d > v * DOWN + .45) return;
-    this.slideAsk = false; this.absorb = 0; this.climbAsk = false;
-    this.turn_ = new Slide(this.pose, this.footwork.foremost, speed, g.end, clamp((g.d - .1) / v, .14, DOWN), this.ground); this.squeeze();
+    this.underAsk = false; this.absorb = 0; this.climbAsk = false;
+    const end = (g.end - this.x) * f, next = Math.min(this.decks.gapAhead(g.end + f * .1, f, 4)?.d ?? 9, wallAhead(this.decks.solid, g.end + f * .1, f, 4).d);
+    this.turn_ = new TumbleUnder(this.pose, this.footwork.foremost, speed, end, end + next - .5, clamp((g.d - .1) / v, .14, DOWN), this.ground); this.squeeze();
   }
   /** Too tall for a gap that is still open around its feet. */
   private stopAtGap(dt: number) {
@@ -490,7 +492,7 @@ export class Body {
     const g = this.ground(x);
     this.letGoOfRope(); this.left = null; this.rungs = null; this.pushing = 0; this.limp = null;
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = this.slideAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = this.underAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.duck, this.kneel, this.twist, ...this.rel]) q.reset(); this.burst = 0; this.defied = false;
@@ -608,7 +610,7 @@ export class Body {
     }
   }
 
-  private slideAsk = false;
+  private underAsk = false;
   /** Walked off an edge: from here on it falls. */
   private dropOff() {
     this.ledge = null; this.grounded = false; this.jumpT = this.slideT = -1; this.height.v = Math.min(0, this.height.v);
@@ -879,9 +881,10 @@ export class Body {
       else { const level = this.ground(this.x), ahead = openFlip(() => level, this.x, way, speed); this.turn_ = new Tumble(this.pose, { over: ahead, run: speed }, lead, GRAVITY, turn, this.solid, this.control, reach); }
     } else {
       // Between walls it turns more on the spot. An edge, a slope or a roof is its own risk: it goes all the same.
-      const back = [1.7, 1.1, .6].find(far => this.open(-way, far + 1)), walled = wallAhead(this.decks.shut, this.x, -way, 2.7).d < 2.7;
-      this.turn_ = reach === 1 && (back === 1.7 || back && walled) ? new Flip(this.pose, { back: back!, run: this.vx * way }, lead, GRAVITY, -1, this.ground)
-        : new Tumble(this.pose, { back: walled ? .6 : 1.7, run: this.vx * way }, lead, GRAVITY, -1, this.solid, this.control, reach);
+      const back = [1.7, 1.1, .6].find(far => this.open(-way, far + 1)), walled = wallAhead(this.decks.shut, this.x, -way, 2.7).d < 2.7,
+        space = (to: number) => Math.max(0, wallAhead(this.decks.shut, this.x, to, 2).d - ROOM) * 2, run = clamp(this.vx * way, -space(-way), space(way)); // it gathers without going into a wall
+      this.turn_ = reach === 1 && (back === 1.7 || back && walled) ? new Flip(this.pose, { back: back!, run }, lead, GRAVITY, -1, this.ground)
+        : new Tumble(this.pose, { back: walled ? .6 : 1.7, run }, lead, GRAVITY, -1, this.solid, this.control, reach);
     }
     this.flipAsk = this.absorb = 0; this.climbAsk = false;
   }
@@ -1108,7 +1111,7 @@ export class Body {
     for (; u <= far + .5; u += .1) { const next = this.decks.solid(x + way * u); if (Math.abs(next - y) > .075 || Math.abs(x + way * u) > EDGE - .6) break; y = next; }
     return clamp(u - .6, 0, far);
   }
-  private flipOn(flip: Flip | Dismount | Plunge | Handspring | Dash | GetUp | Slide, dt: number) {
+  private flipOn(flip: Flip | Dismount | Plunge | Handspring | Dash | GetUp | TumbleUnder, dt: number) {
     const f = this.facing; this.input.jump = false; this.jumpAsk = this.rollAsk = 0;
     const flying = flip instanceof Plunge && !flip.down, p = this.pose = flip.step(dt, f);
     if (flying && flip.down) this.landed = flip.hit;
@@ -1126,7 +1129,7 @@ export class Body {
     }
     this.comeUp(p, flip.lead);
     if (flip instanceof Dismount) this.stick(flip.hit);
-    if (flip instanceof Slide) this.duck.reset(this.input.crouch ? .6 : 0);
+    if (flip instanceof TumbleUnder) this.duck.reset(this.input.crouch ? .6 : 0);
     if (flip instanceof Dash) { this.crouch.reset(.4); this.absorb = .3; }
     if (flip instanceof GetUp) { this.vx = this.lastVx = 0; this.crouch.reset(.1); this.absorb = 0; }
   }

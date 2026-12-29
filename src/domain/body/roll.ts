@@ -10,7 +10,7 @@ import { blend, build, moved, resting, shapeOf, type Shape } from './figure';
 
 const REACH: Shape = { tilt: 12, rel: [20, 22, 22], head: 34, thigh: [98, 78], knee: [104, 96], foot: [8, -10], arm: [138, 120], elbow: [38, 50] };
 const TUCK: Shape = { tilt: 8, rel: [28, 30, 30], head: 46, thigh: [128, 120], knee: [134, 138], foot: [-12, -16], arm: [84, 72], elbow: [92, 100] };
-const RISE: Shape = { tilt: 26, rel: [10, 11, 11], head: -30, thigh: [84, 18], knee: [78, 54], foot: [20, 22], arm: [40, -10], elbow: [70, 70] };
+export const RISE: Shape = { tilt: 26, rel: [10, 11, 11], head: -30, thigh: [84, 18], knee: [78, 54], foot: [20, 22], arm: [40, -10], elbow: [70, 70] };
 
 export class Roll {
   /** 0 to 1. */
