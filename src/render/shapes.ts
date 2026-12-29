@@ -65,6 +65,14 @@ export class Shapes {
     d.applyToMesh(m);
     return this.paint(m, hex, z);
   }
+  /** Boxes from a to b and discs that never move among themselves, each in its own colour: one mesh for all of them. */
+  piece(bars: readonly { a: Vec; b: Vec; w: number; z: number; hex: string }[], discs: readonly { at: Vec; r: number; z: number; hex: string }[] = []) {
+    const m = new Mesh('piece', this.scene), d = new VertexData(), pos: number[] = [], col: number[] = [], ind: number[] = [];
+    const add = (pts: Vec[], z: number, hex: string) => { const c = Color3.FromHexString(hex), n = pos.length / 3; for (const p of pts) { pos.push(p.x, p.y, z); col.push(c.r, c.g, c.b, 1); } for (let i = 2; i < pts.length; i++) ind.push(n, n + i - 1, n + i); };
+    for (const { a, b, w, z, hex } of bars) { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, x = -(b.y - a.y) / l * w / 2, y = (b.x - a.x) / l * w / 2; add([{ x: a.x + x, y: a.y + y }, { x: b.x + x, y: b.y + y }, { x: b.x - x, y: b.y - y }, { x: a.x - x, y: a.y - y }], z, hex); }
+    for (const { at, r, z, hex } of discs) add(Array.from({ length: 20 }, (_, i) => ({ x: at.x + r * Math.cos(i * Math.PI / 10), y: at.y + r * Math.sin(i * Math.PI / 10) })), z, hex);
+    d.positions = pos; d.colors = col; d.indices = ind; d.applyToMesh(m); return this.paint(m, '#ffffff', 0);
+  }
   /** See-through, between two lines of n points that change every frame. */
   sheet(hex: string, z: number, alpha: number, n: number) {
     const m = new Mesh('sheet', this.scene), d = new VertexData(), pts = new Float32Array(n * 6); d.positions = pts;
