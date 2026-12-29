@@ -78,8 +78,8 @@ export class Puppet {
   /** Where the body just hit a wall in flight, or null. */
   struck: Body['struck'] = null;
   private falling = 0;
-  /** The last landing that hurt: how fast, and what it broke. */
-  fell: { speed: number; lost?: string } | null = null;
+  /** The last landing that hurt: how fast, and what it cost and broke. */
+  fell: { speed: number; damage: number; lost?: string } | null = null;
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
@@ -388,8 +388,9 @@ export class Puppet {
       if (!i || this.off(i)) return 0; if (!limp) return isLeg(i) ? 1 : 0;
       const c = this.centre(i); return clamp(1.2 - (c.y - this.top(c)) * 2.5, 0, 1);
     });
-    const lost = this.wounds.land(speed, share, how); this.fell = { speed, lost: lost.length ? PARTS[lost[0]].name : undefined }; this.blasted = null;
-    if (!limp && (lost.length || speed > Wounds.harmless(how) + 1.5)) { this.fall(0); this.last.result = 'landed too hard'; }
+    const lost = this.wounds.land(speed, share, how), damage = Wounds.cost(speed, how); this.fell = { speed, damage, lost: lost.length ? PARTS[lost[0]].name : undefined }; this.blasted = null;
+    this.unhurt = 0; this.health = Math.max(0, this.health - damage);
+    if (!limp && (this.dead || lost.length || speed > Wounds.harmless(how) + 1.5)) { this.fall(0); this.last.result = 'landed too hard'; }
     lost.forEach(i => this.sever(i));
   }
   private regain(dt: number) {

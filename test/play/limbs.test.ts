@@ -94,6 +94,10 @@ describe('falling from high up', () => {
     return { p, legs: Math.max(...[5, 6, 7, 10, 11, 12].map(i => p.wounds.of[i])), how, hands };
   };
   it('an ordinary height does no harm, a great one hurts the legs, and the higher the more', () => { expect(off(3).legs).toBe(0); const a = off(6.5), b = off(9); expect(a.legs).toBeGreaterThan(10); expect(b.legs).toBeGreaterThan(a.legs); expect(a.p.fell!.speed).toBeGreaterThan(10); });
+  it('it costs health as well: nothing from an ordinary height, more from higher up, and in the end his life; mastery saves some', () => {
+    const [low, mid, high] = [3, 6.5, 9].map(h => off(h, { control: 0 }).p.fell?.damage ?? 0); expect(low).toBe(0); expect(mid).toBeGreaterThan(20); expect(high).toBeGreaterThan(mid); expect(high).toBeLessThan(100);
+    const p = off(15, { control: 0 }).p; expect(p.dead).toBe(true); expect(p.health).toBe(0); expect(p.state).toBe('down'); expect(off(6.5, { control: 1 }).p.fell?.damage ?? 0).toBeLessThan(mid / 2); expect(off(15, { control: 1 }).p.health).toBeGreaterThan(0);
+  });
   it('mastery takes more of it', () => expect(off(5.5, { control: 1 }).legs).toBeLessThan(off(5.5, { control: 0 }).legs));
   it('enough of it breaks something off', () => { const p = off(12, { control: 0 }).p; expect(p.fell!.lost).toBeTruthy(); expect(gone(p)).toBeGreaterThan(0); });
   it('lying limp, whatever hits the ground is hurt, arms too', () => { let arms = 0; for (const vx of [-2, 0, 2]) { const p = new Puppet(x => (x < 0 ? 8 : 0), -.4), b = p.brain; run(p, .2); p.drop(); p.parts.forEach(q => q.setLinearVelocity({ x: 4 + vx, y: 1 })); run(p, 4); arms = Math.max(arms, ...[8, 9, 13, 14].map(i => p.wounds.of[i])); expect(b).toBeDefined(); } expect(arms).toBeGreaterThan(5); });

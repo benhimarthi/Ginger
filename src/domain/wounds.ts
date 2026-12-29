@@ -10,6 +10,8 @@ export const TEARS = 100;
 const DAMAGE = 78, KNOCK = .1, MOST = TEARS - 10;
 /** Landing speeds that do no harm, m/s: on its feet with no and with full mastery, what a roll adds to that, and falling limp. Then the damage for every m/s above it. */
 const LANDS = [8.5, 11.5], ROLLS = 2.5, LIMP = 7.5, BREAKS = 24;
+/** Health lost for every m/s above it. */
+const COSTS = 14;
 
 export class Wounds {
   readonly of = FEELS.map(() => 0);
@@ -31,6 +33,8 @@ export class Wounds {
   land(speed: number, share: readonly number[], how: { limp?: boolean; mastery?: number; rolling?: boolean; heavy?: number }): number[] {
     const over = Math.max(0, speed - Wounds.harmless(how)); return over ? this.take(share.map(s => s * over * BREAKS), 1) : [];
   }
+  /** Health a landing costs. */
+  static cost(speed: number, how: Parameters<typeof Wounds.harmless>[0]) { return Math.round(COSTS * Math.max(0, speed - Wounds.harmless(how))); }
   static harmless({ limp = false, mastery = 0, rolling = false, heavy = 1 }) { return (limp ? LIMP : lerp(LANDS[0], LANDS[1], mastery) + (rolling ? ROLLS : 0)) / heavy ** .25; }
   knock(part: number, impulse: number) { if (this.of[part] < MOST) this.of[part] = clamp(this.of[part] + impulse * KNOCK * Math.sign(FEELS[part]), 0, MOST); }
   heal() { this.of.fill(0); }
