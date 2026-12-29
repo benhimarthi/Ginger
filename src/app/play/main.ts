@@ -114,6 +114,7 @@ function news() {
   const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. The menu can mend him.' : '';
   if (puppet.drowned) return `He drowned.${end}`;
   if (puppet.slammed) return `Pulled into it at ${puppet.slammed.speed.toFixed(0)} m/s: ${puppet.slammed.damage} damage.${end}`;
+  if (puppet.tore) return `Pulled too hard: the hook tore out.${puppet.tore.damage ? ` ${puppet.tore.damage} damage.` : ''}${end}`;
   if (puppet.scraped) return `Tripped on the line and was dragged ${puppet.scraped.far.toFixed(1)} m: ${Math.round(puppet.scraped.damage)} damage.${end}`;
   if (fell) return `Landed ${fell.badly ? 'badly ' : ''}at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
   if (!b) return '';
@@ -136,7 +137,7 @@ shapes.engine.runRenderLoop(() => {
   const target = brain.hook.sight ?? (brain.tension === null ? null : brain.hook.head);
   const ring = brain.hook.aim && !brain.hook.aim.corner && !brain.hook.aim.surface && !brain.hook.aim.floor ? brain.hook.aim : null;
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? target ? clamp((target.x - brain.x) * .5, -4, 4) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hook.state === 'held' && brain.tension === null ? 1.15 : ring || brain.hook.marks.length || target ? 1.45 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
-  power.draw(up ? brain.tension ?? brain.strength ?? brain.charge : 0, puppet.pose().head);
+  power.draw(up ? brain.tension ?? brain.strength ?? brain.charge : 0, puppet.pose().head, undefined, up ? brain.loosening : 0);
   const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : shown.head; // above all of him, head down too
   breath.draw(puppet.breath, over, puppet.breath < 1 && !puppet.dead);
   health.draw(puppet.health / 100, over, puppet.health < 100 && !puppet.dead);

@@ -118,3 +118,12 @@ describe('tension on the line before he goes', () => {
     const no = go(0, 1.6), calm = go(0, .05), good = go(.9, 1.6); expect(no.p.slammed!.damage).toBeGreaterThan(8); expect(no.p.slammed!.damage).toBeLessThan(45); expect(no.states.has('down')).toBe(true); expect(no.p.dead).toBe(false); expect(calm.p.slammed).toBeNull(); expect(good.p.slammed).toBeNull(); expect([...good.states]).toEqual(['up']);
   });
 });
+describe('pulling too hard', () => {
+  const tear = (control: number, luck = 23, ground = (_: number) => 0, aim: Vec = spot(7)) => {
+    let full = 0, gone = 0, n = 0, at: Vec | null = null, back = 0, pull = 0; const r = play(8, aim, (t, b, p) => { if (b.tension === 1) full ||= t; pull = Math.max(pull, b.loosening); if (p.ripped) { n++; gone ||= t; at = p.ripped; } if (gone) back = Math.min(back, p.centre(0).x); return b.tension !== null ? { aiming: true } : {}; }, { waits: true, control, luck, ground });
+    return { ...r, held: gone - full, n, at: at as Vec | null, back, pull };
+  };
+  it('the hook tears out, once, and he does not go anywhere', () => { for (const [g, aim] of [[(_: number) => 0, spot(7)], [(x: number) => (x > 5 ? 9 : 0), { x: 5, y: 2.5 }]] as const) for (const c of [.2, .8]) { const r = tear(c, 23, g, aim); expect(r.n).toBe(1); expect(r.pull).toBeGreaterThan(.9); expect(r.time).toBe(0); expect(r.b.hook.state).toBe('in'); expect(r.b.tension).toBeNull(); expect(r.at!.x).toBeGreaterThan(4.5); expect(Math.abs(r.b.x)).toBeLessThan(1.5); } });
+  it('skilled he staggers back on his feet, a beginner lands on his back', () => { const good = tear(.8), bad = tear(.2); expect([...good.states]).toEqual(['up']); expect(good.back).toBeLessThan(-.25); expect(good.p.health).toBe(100); expect(good.lag).toBeLessThan(.3); expect(bad.states.has('down')).toBe(true); expect(bad.p.tore!.damage).toBe(4); expect(bad.p.health).toBeGreaterThan(90); expect(bad.p.state).toBe('up'); });
+  it('it takes a different while each time, and longer the better he is', () => { const all = (c: number) => [0, 1, 2, 3].map(k => tear(c, 1e8 + k * 4e8).held), low = all(0), high = all(1); for (const h of [...low, ...high]) { expect(h).toBeGreaterThan(.35); expect(h).toBeLessThan(1.55); } expect(Math.max(...low)).toBeLessThan(Math.min(...high)); expect(new Set(low.map(h => h.toFixed(2))).size).toBeGreaterThan(1); });
+});

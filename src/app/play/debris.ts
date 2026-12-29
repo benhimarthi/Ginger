@@ -35,6 +35,7 @@ export class Debris {
     dust.step(dt, up && !b.swimming && b.wading < .03 ? b.feet : [], b.vx, b.heavy); dust.drag(up ? b.dragging : null, b.vx, b.heavy); shards.step(dt);
     if (l.hit && !b.wading) dust.land(l.x, l.y, l.hit, l.vx, b.heavy);
     if (s) shards.strike(s.at, Math.abs(s.v), Math.sign(s.v), b.heavy);
+    const at = puppet.ripped; if (at) { shards.strike(at, 7, -b.facing, 1); dust.land(at.x, at.y, 4.5); }
     for (const q of puppet.blasts) if (q.age <= dt) { // just now
       const w = b.waters.find(o => o.over(q.at.x) && q.at.y < o.pool.y); if (w) { for (const d of [-.25, 0, .25]) w.splash(q.at.x + d, 9 * Math.sqrt(q.size)); continue; }
       shards.burst(q.at, q.size); const high = q.at.y - this.floor(q.at.x, q.at.y + .1); dust.land(q.at.x, q.at.y + .1, LIKE * Math.sqrt(q.size) * Math.max(0, 1 - high / 3));
