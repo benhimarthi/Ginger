@@ -15,6 +15,7 @@ import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math'
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
 import { EDGE, outline, surface, type LowGap, type Panel, type Sill, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import type { Pool } from '../domain/water';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
 import { HEAD, HOPS, isFoot, isLeg, LIMB, hangsOn, LIMB_PARTS, MASS, PARTS } from './parts';
@@ -83,9 +84,9 @@ export class Puppet {
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
-  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = []) {
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = [], pools: readonly Pool[] = []) {
     this.ropes = ropes.map(r => new Rope(r));
-    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills);
+    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools);
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
@@ -186,7 +187,7 @@ export class Puppet {
     if (part && other.isStatic()) {
       if (this.off(part.getUserData() as number)) return; // a loose piece
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -234,9 +235,9 @@ export class Puppet {
 
     const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
     // A sprint is no easier to knock over than a run.
-    const speed = this.brain.hanging || this.brain.laddering || this.brain.clinging ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
+    const speed = this.brain.hanging || this.brain.laddering || this.brain.clinging || this.brain.swimming ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
-    const limit = this.brain.grounded || this.brain.hanging || this.brain.wallRunning || this.brain.clinging ? 2.9 : 1.5;
+    const limit = this.brain.grounded || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
     else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
   }
@@ -343,8 +344,8 @@ export class Puppet {
       if (b.facing !== this.facing) this.turnTo(b.facing);
       this.regain(dt);
       this.drive(old, dt);
-    } else this.slump();
-    for (const r of this.ropes) r.step(dt);
+    } else { this.slump(); this.buoy(dt); }
+    for (const r of this.ropes) r.step(dt); for (const w of b.waters) w.step(dt);
 
     if (this.tug) {
       const q = this.parts[this.tug.part], c = q.getWorldCenter(), v = q.getLinearVelocity(), k = 900, d = 90;
@@ -382,6 +383,7 @@ export class Puppet {
     if (this.state !== 'down') { this.falling = 0; if (b.landed) { Object.assign(l, { hit: b.landed, x: b.x, y: b.pose.pelvis.y, vx: b.vx }); this.crunch(b.landed, false); } return; }
     const v = this.parts[0].getLinearVelocity(), at = this.parts[0].getWorldCenter(), down = -v.y;
     if (down > this.falling) { this.falling = down; return; }
+    if (this.afloat) { this.falling = 0; return; } // water is soft enough
     if (down < this.falling * .5) { if (this.falling > 1) { Object.assign(l, { hit: this.falling, x: at.x, y: at.y, vx: v.x }); if (this.timer > .25) this.crunch(this.falling, true); /* not once more for the landing that knocked it down */ } this.falling = 0; }
   }
   /** A landing from high up hurts what it lands on: the legs, or lying limp whatever is lowest. Too much, and it goes down, or something breaks. */
@@ -403,7 +405,7 @@ export class Puppet {
       const s = clamp(this.timer / .5, 0, 1);
       this.strength = this.strength.map(() => .2 + .8 * s);
     } else if (this.hold < 0) this.strength = this.strength.map(s => Math.min(1, s + this.recover * dt * (.35 + s)));
-    this.joints.forEach(j => j?.enableLimit(this.turning <= 0));
+    this.joints.forEach(j => j?.enableLimit(this.turning <= 0 && !this.brain.swimming) /* in the crawl the arms go right round */);
   }
 
   /** Angle of a joint, whatever number of full turns its two parts have made. */
@@ -416,7 +418,7 @@ export class Puppet {
 
   /** Pins and muscles pull every part towards its goal, as strongly as it can manage. */
   private drive(old: Goal[], dt: number) {
-    const rising = this.state === 'rising', goalAng: number[] = [], haveAng: number[] = [];
+    const rising = this.state === 'rising', near0 = (a: number) => (this.brain.swimming ? wrap(a) : a), goalAng: number[] = [], haveAng: number[] = [];
     // The hips and shoulders slide a little as the trunk twists; move the joints with them.
     for (const i of [0, 1]) for (const [part, base] of [[LIMB(i), 0], [LIMB(i) + 3, 3]] as const) {
       if (this.off(part)) continue;
@@ -435,7 +437,7 @@ export class Puppet {
         const j = this.joints[i], rel = goalAng[i] - goalAng[p.parent];
         j.setMaxMotorTorque(p.torque * s * s);
         const flow = wrap(g.ang - old[i].ang - this.goals[p.parent].ang + old[p.parent].ang); // how fast the pose itself bends
-        j.setMotorSpeed(clamp(flow / dt, -25, 25) + clamp((rel - flow - this.bend(i)) * 22, -25, 25));
+        j.setMotorSpeed(clamp(flow / dt, -25, 25) + clamp(near0(rel - flow - this.bend(i)) * 22, -25, 25));
       }
       const c = b.getLocalCenter(), t = rotate(c.x, c.y, g.ang), was = rotate(c.x, c.y, old[i].ang), at = b.getWorldCenter(), v = b.getLinearVelocity();
       const cap = rising ? 2.2 : 14, k = rising ? 9 : 34;
@@ -445,7 +447,7 @@ export class Puppet {
       const grip = .85 * s ** 5;
       b.setLinearVelocity({ x: v.x + (wx - v.x) * grip, y: v.y + (wy - v.y) * grip + 10.5 * dt * Math.min(1, s * 1.2) });
       const turn = wrap(g.ang - old[i].ang);
-      const spin = clamp(turn / dt, -25, 25) + clamp((goalAng[i] - turn - haveAng[i]) * k, -25, 25);
+      const spin = clamp(turn / dt, -25, 25) + clamp(near0(goalAng[i] - turn - haveAng[i]) * k, -25, 25);
       b.setAngularVelocity(b.getAngularVelocity() + (spin - b.getAngularVelocity()) * grip);
     });
   }
@@ -521,8 +523,18 @@ export class Puppet {
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
     this.quiet = e < .35 && !this.tug ? this.quiet + dt : 0;
     if (this.tug) this.timer = Math.min(this.timer, 1);
-    if (this.creeping || (this.quiet > .45 && this.timer > 1 || this.timer > 5)) { this.creeping = this.creepOut(); if (!this.creeping) this.rise(); }
+    if (this.creeping || (this.quiet > .45 && this.timer > 1 || this.timer > 1.6 && this.afloat || this.timer > 5)) { this.creeping = this.creepOut(); if (!this.creeping) this.rise(); }
   }
+  /** Limp in the water: it carries every part, the trunk a little better than the limbs, and takes the speed away. */
+  private buoy(dt: number) {
+    for (const w of this.brain.waters) this.parts.forEach((q, i) => {
+      const c = q.getWorldCenter(); if (!w.over(c.x)) return; const deep = clamp((w.top(c.x) - c.y) / .16 + .5, 0, 1); if (!deep) return;
+      const v = q.getLinearVelocity(), slow = Math.exp(-dt * deep * (1.6 + .9 * Math.hypot(v.x, v.y))), lift = i === HEAD ? 13.5 : i < HEAD ? 12.2 : 10;
+      q.setLinearVelocity({ x: v.x * slow, y: v.y * slow + lift * deep * dt }); q.setAngularVelocity(q.getAngularVelocity() * Math.exp(-dt * 3 * deep));
+    });
+  }
+  /** Limp in water too deep to stand in. */
+  private get afloat() { const c = this.parts[0].getWorldCenter(), w = this.brain.waters.find(q => q.over(c.x)); return !!w && c.y < w.pool.y + .1 && w.pool.y - this.ground(c.x) > 1.2; }
   private creeping = false;
   /** Lying under something too low to get up in: it drags itself out the nearer way first. */
   private creepOut() {

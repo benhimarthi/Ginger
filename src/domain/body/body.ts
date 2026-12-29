@@ -39,6 +39,8 @@ import { Roll } from './roll';
 import { Rungs } from './rungs';
 import { Swing } from './swing';
 import { Hang } from './hang';
+import { Swim } from './swim';
+import { Water, type Pool } from '../water';
 import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
 
 /** The spring that carries the walking hips, and how many seconds late it follows. */
@@ -151,6 +153,9 @@ const HEADLONG = .6, HIGH = .9, PLUNGE = 5.2;
 const DEEP = .8, STEEP = 6;
 /** Falling for longer than this, s, after stepping off an edge, the arms fly up. Back on the ground it moves on once this little is left to absorb. */
 const FALLING = .72, FALL_TIME = .55, SETTLED = .55;
+
+/** Water deeper than this it swims in, and shallower than this it stands up again. */
+const AFLOAT = 1.35, STANDS = 1.2;
 
 /** Force of a blast that one handspring uses up. */
 const SPEND = .22;
@@ -290,7 +295,8 @@ export class Body {
 
   private decks: Decks; private ground: Ground;
 
-  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = [], private ladders: readonly LadderSpec[] = [], gaps: readonly LowGap[] = [], private panels: readonly Panel[] = [], private sills: readonly Sill[] = []) {
+  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = [], private ladders: readonly LadderSpec[] = [], gaps: readonly LowGap[] = [], private panels: readonly Panel[] = [], private sills: readonly Sill[] = [], pools: readonly Pool[] = []) {
+    this.waters = pools.map(p => new Water(p));
     this.decks = new Decks(base, slabs, gaps); const ground = this.ground = this.decks.ground;
     this.x = x;
     this.floor = new Spring(ground(x));
@@ -332,6 +338,53 @@ export class Body {
   /** Hanging by the hands from an edge or a ledge. */
   get clinging() { return this.hang !== null; }
   private hang: Hang | null = null; /** Climbing down to hang there. */ private lowering = false; /** Seconds until it takes hold of an edge again. */ private offEdge = 0;
+  // ---------- water ----------
+  readonly waters: Water[];
+  private swim: Swim | null = null; /** Seconds it has been pushing against the edge of the water, to get out. */ private outward = 0;
+  get swimming() { return this.swim !== null; }
+  /** Under water with the whole body. */
+  get submerged() { return !!this.swim?.under; }
+  /** Strokes of the arms so far. */
+  get strokes() { return this.swim?.strokes ?? 0; }
+  /** The water over x, if there is any. */
+  waterAt(x: number) { return this.waters.find(w => w.over(x) && w.pool.y > this.ground(x)) ?? null; }
+  /** How deep it stands in the water, m. */
+  get wading() { const w = !this.swim && this.grounded ? this.waterAt(this.x) : null; return w ? clamp(w.pool.y - this.ground(this.x), 0, STAND) : 0; }
+  /** What a fall ends on: the ground, or in deep water a little below its surface. */
+  private sea(x: number) { const w = this.waterAt(x), g = this.ground(x); return w && w.pool.y - g > AFLOAT ? w.pool.y - STAND : g; }
+  /** Deep enough here to swim, and in up to the waist? */
+  private before: Vec = { x: 0, y: 0 };
+  private getWet(dt: number) {
+    const w = this.pose && this.waterAt(this.x), p = this.pose; if (!w || w.pool.y - this.ground(this.x) < AFLOAT || p.pelvis.y > w.top(this.x) - (p.head.y < p.pelvis.y ? -.05 : .3) || this.move && !this.lowering) return;
+    this.float(p, this.turn_ || this.roll ? { x: (p.com.x - this.before.x) / dt, y: (p.com.y - this.before.y) / dt } : { x: this.vx, y: this.height.v });
+  }
+  /** Whatever it was doing, it swims now. */
+  private float(p: Pose, v: Vec) {
+    this.letGoOfRope(); this.swim = new Swim(p, v, this.facing); this.outward = 0;
+    this.move = this.turn_ = this.roll = this.perch = this.limp = null; this.lowering = this.climbAsk = this.underAsk = this.settling = false; this.ledge = this.gap = this.footwork.mark = null; this.touch = null;
+    this.jumpT = this.slideT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = this.spread = this.carried = this.burst = 0; this.grounded = false; this.walled = false; this.reach = {};
+    this.duck.reset(); this.kneel.reset(); this.skid.reset(); this.scramble.reset();
+  }
+  /** Left and right swim, crouch goes down, up comes up, jump is one hard kick. At the far wall it climbs out, at the beach it stands up. */
+  private swimOn(on: Swim, dt: number) {
+    const { input } = this, w = this.waterAt(this.x)!, legs = +!this.missing[0] + +!this.missing[1], edge = w ? wallAhead(this.ground, this.x, on.f, .75) : null;
+    const out = !!edge && edge.d < .62 && edge.top - w.pool.y < .9 && edge.top > w.pool.y && on.sunk < .22 && on.t > .3 && this.arms > 0 && legs === 2;
+    this.outward = out && input.move * on.f > 0 ? this.outward + dt : 0; const up = input.up && !this.upHeld; this.upHeld = input.up;
+    const climbs = out && (this.outward > .22 && on.flat < .75 || input.jump || up);
+    const p = this.pose = on.step(dt, { move: clamp(input.move, -1, 1), hurry: input.run, sprint: input.sprint, dive: input.crouch, rise: input.up, kick: input.jump && !climbs, power: (.25 + .2 * this.arms + .175 * legs) * lerp(.9, 1.08, this.control), heavy: this.heavy }, this.ground, x => (w ? w.top(x) : this.ground(x)));
+    input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
+    if (on.f !== this.facing) this.flip();
+    this.x = p.pelvis.x; this.vx = this.lastVx = on.v.x; this.height.x = p.pelvis.y; this.height.v = on.v.y; this.offX.reset();
+    this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
+    this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
+    if (climbs) {
+      this.swim = null; this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0; this.rising = -1; this.lean.reset(clamp(wrap(p.tilt), -.2, .6)); this.grounded = true; const v = { x: 0, y: this.height.v }; this.vx = this.height.v = 0;
+      const { d, top } = edge!; this.pullUp({ d, edge: this.x + on.f * (d + .02), floor: this.ground(this.x), top, width: Infinity, beyond: top }, v); this.move!.rest = Infinity; return;
+    }
+    const deep = w ? w.pool.y - this.ground(this.x) : 0;
+    if (w && (deep > STANDS || on.sunk > .3 && deep > .8 || on.flat > .5 && deep > 1)) return;
+    this.swim = null; this.comeUp(p, this.footwork.foremost); this.crouch.reset(.5); this.absorb = .5; this.grounded = true; this.height.v = 0; this.vx *= .7; this.lastVx = this.vx;
+  }
   /** Running along a wall. */
   get wallRunning() { return this.along !== null; }
   private along: WallRun | null = null; /** Once in every jump. */ private walled = false;
@@ -365,6 +418,8 @@ export class Body {
     this.ducking = this.input.crouch || this.defied;
     this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
     if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);
+    if (!this.swim) this.getWet(dt); if (this.pose) this.before = this.pose.com;
+    if (this.swim) { this.swimOn(this.swim, dt); return; }
     if ((this.missing[0] || this.missing[1]) && !this.gettingUp) { this.goLimping(dt); return; }
     this.tapped(dt);
     if (this.left && (this.left.t -= dt) <= 0) this.left = null;
@@ -462,7 +517,7 @@ export class Body {
   /** Is it in a position to handspring away from something at x? */
   canRetreat(from: number) {
     if (this.missing[0] || this.missing[1] || !this.arms) return false;
-    if (this.swing || this.hang || this.along || this.rungs || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
+    if (this.swim || this.swing || this.hang || this.along || this.rungs || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
     if (this.turn_ instanceof Handspring && (from - this.x) * this.facing < 0) return false;
     return this.springRoom(Math.sign(this.x - from) || -this.facing);
   }
@@ -486,11 +541,11 @@ export class Body {
     this.turn_ = new Handspring(this.pose, this.footwork.foremost, force, this.ground);
   }
   /** Follow the physical body when it has been pushed off its pose. */
-  drift(dx: number) { if (!this.swing && !this.hang) this.x += dx; }
+  drift(dx: number) { if (this.swim) this.swim.x += dx; if (!this.swing && !this.hang) this.x += dx; }
   /** Let go of the rope or the ladder. */
   letGoOfRope() {
     if (this.hang) this.offEdge = .5;
-    this.rungs = this.along = this.hang = null;
+    this.rungs = this.along = this.hang = this.swim = null;
     if (!this.swing) return;
     const { rope } = this.swing; rope.held = null; this.left = { rope, t: .7 }; this.swing = null;
   }
@@ -509,7 +564,8 @@ export class Body {
   }
   /** Get up from lying like this, on the front or on the back. */
   getUp(lying: Pose) {
-    const { x } = lying.pelvis;
+    const { x } = lying.pelvis, w = this.waters.find(q => q.over(x));
+    if (w && w.pool.y - this.ground(x) > STANDS && lying.pelvis.y < w.pool.y + .1) { const f = lying.facing; this.place(x, f, 0, lying); this.pose = lying; this.x = x; this.height.reset(lying.pelvis.y); this.float(lying, { x: 0, y: 0 }); return; }
     if (this.missing[0] && this.missing[1]) { // no legs to stand on: over onto the front, whichever way the head lies
       const f = lying.head.x < x ? -1 : 1, back = f !== lying.facing; this.place(x, f, .15, lying); this.pose = back ? { ...lying, facing: f, tilt: -lying.tilt, headAngle: -lying.headAngle, soles: lying.soles.map(a => -a) } : lying; return;
     }
@@ -549,7 +605,7 @@ export class Body {
     const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
     const holds = this.arms < 2 ? lerp(1, ONE_HOLD, scramble) : 1, hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
     this.settling &&= this.grounded && this.absorb > SETTLED && this.jumpT < 0;
-    const want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease * holds : this.pull;
+    const want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease * holds * (1 - .5 * smooth(this.wading / STAND)) : this.pull;
     // In the air there is little to push against, and nothing at all that slows down a body flying the way it wants to go.
     const grip = !this.grounded && this.flight.over ? 0 : (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : want * this.vx > 0 && Math.abs(want) < Math.abs(this.vx) ? .2 : 1.5) * this.agility * hz * (1 - .7 * this.stun) * (this.burst && this.grounded ? 1 + .35 * this.bursting : 1);
     this.stun = Math.max(0, this.stun - dt * 1.3);
@@ -622,7 +678,7 @@ export class Body {
   /** Walked off an edge: from here on it falls. */
   private dropOff() {
     this.ledge = null; this.grounded = false; this.jumpT = this.slideT = -1; this.height.v = Math.min(0, this.height.v);
-    const time = (x: number) => fallTime(0, this.height.x - this.ground(x) - STAND * .93, GRAVITY), drop = time(this.x), left = Math.max(drop, time(this.x + this.vx * drop));
+    const time = (x: number) => fallTime(0, this.height.x - this.sea(x) - STAND * .93, GRAVITY), drop = time(this.x), left = Math.max(drop, time(this.x + this.vx * drop));
     this.flight = { since: 0, left, lead: Math.abs(this.vx) > LEAP ? this.footwork.foremost : -1, how: left > FALL_TIME ? 'fall' : 'step', first: this.footwork.stepping(this.x) };
     this.footwork.leaveGround();
   }
@@ -693,7 +749,7 @@ export class Body {
     if (!drop && !jump) return;
     this.hang = null; this.offEdge = drop ? .5 : c ? .45 : .3; this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0; this.rising = -1; this.lean.reset(.1); this.grounded = false;
     if (!drop) { if (c) this.flip(); this.vx = this.facing * (c ? 2.8 : 3.2 + Math.max(0, on.v.x * this.facing) * .3); this.height.v = c ? 2.6 : 3; }
-    this.lastVx = this.vx; const { x: h, v } = this.height, left = fallTime(v, h - this.ground(this.x + this.vx * .4) - STAND * .93, GRAVITY);
+    this.lastVx = this.vx; const { x: h, v } = this.height, left = fallTime(v, h - this.sea(this.x + this.vx * .4) - STAND * .93, GRAVITY);
     this.flight = { since: drop ? .05 : 0, left, lead: drop ? -1 : this.footwork.foremost, how: left > FALL_TIME ? 'fall' : undefined, first: this.footwork.foremost };
   }
   /** Flying at the edge of a platform: hold on to it if the hands get there, or slide down along it until they do. */
@@ -759,7 +815,7 @@ export class Body {
     if (jump) { h.v = KICK; this.vx *= 1.1; } else if (!beside && !on.slipped) h.v = Math.max(h.v, 1.6);
     this.lastVx = this.vx; this.footwork.carry(p.ankles, p.soles);
     this.ledge = ahead.d < 6 && ahead.top < h.x + .6 ? { edge: px, far: px + f * (ahead.d + .02), top: ahead.top } : null;
-    const left = fallTime(h.v, h.x - (this.ledge ? this.ledge.top : this.ground(px)) - STAND * .93, GRAVITY); this.flight = { since: .1, left, lead: this.footwork.foremost };
+    const left = fallTime(h.v, h.x - (this.ledge ? this.ledge.top : this.sea(px)) - STAND * .93, GRAVITY); this.flight = { since: .1, left, lead: this.footwork.foremost };
   }
 
   private swingOn(on: Swing, dt: number) {
@@ -813,7 +869,7 @@ export class Body {
     this.footwork.carry(ankles, soles); this.crouch.step(0, 3, 1, dt); this.floor.reset(this.ground(this.x));
     if (off) {
       this.rungs = null; this.offLadder = .6; this.flip(); this.vx = -way * 2.6; h.v = 2.4; this.grounded = false;
-      const left = fallTime(h.v, h.x - this.ground(this.x - way) - STAND * .93, GRAVITY); this.flight = { since: 0, left, lead: this.footwork.foremost, how: left > FALL_TIME ? 'fall' : undefined, first: this.footwork.foremost };
+      const left = fallTime(h.v, h.x - this.sea(this.x - way) - STAND * .93, GRAVITY); this.flight = { since: 0, left, lead: this.footwork.foremost, how: left > FALL_TIME ? 'fall' : undefined, first: this.footwork.foremost };
       this.lastVx = this.vx; return;
     }
     if (on.offAbove && dir >= 0 || on.offBelow && dir <= 0) { this.rungs = null; this.offLadder = .4; h.v = this.vx = 0; this.footwork.land(c, -1); }
@@ -953,7 +1009,7 @@ export class Body {
     if (!hit && !flip.done) return;
     this.turn_ = null; this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0;
     this.height.x = p.pelvis.y; this.height.v = v.y; this.vx = this.lastVx = f * v.x; this.grounded = false;
-    const left = fallTime(v.y, p.pelvis.y - this.ground(p.pelvis.x) - STAND * .93, GRAVITY);
+    const left = fallTime(v.y, p.pelvis.y - this.sea(p.pelvis.x) - STAND * .93, GRAVITY);
     this.flight = { since: .1, left, lead: -1, how: 'fall', first: flip.lead };
     if (hit) this.struck = { at: hit.at, v: this.vx };
     if (hit?.what === 'wall') this.crash = this.vx; else if (hit) this.spilled = Math.max(.1, Math.hypot(v.x * .5, v.y)); // some of the speed onwards goes into sliding
@@ -1070,8 +1126,14 @@ export class Body {
     this.height.v = Math.sqrt(2 * GRAVITY * Math.max(.05, top - this.height.x));
     if (c.speed > .5) this.vx = clamp(this.vx * (1 + THRUST * power), -9, 9);
     const lead = leap ? (push < 0 ? feet.foremost : 1 - push) : -1, f = this.facing, rise = this.height.v, time = (floor: number) => fallTime(rise, this.height.x - floor - STAND * .93, GRAVITY);
-    const floor = this.ground(this.x + this.vx * time(this.ground(this.x))), left = time(floor), far = Math.abs(this.vx) * left;
+    const floor = this.sea(this.x + this.vx * time(this.sea(this.x))), left = time(floor), far = Math.abs(this.vx) * left;
     // Something to hold on to or to come up against needs the arms in front.
+    const wet = this.waterAt(this.x + this.vx * left), into = !!wet && wet.pool.y - this.ground(this.x + this.vx * left) > AFLOAT && this.sea(this.x) === this.ground(this.x);
+    // Into deep water, and more than a tap: head first, no higher than what hangs over it allows.
+    const roof = into ? Math.min(...[0, .25, .5, .75, 1].map(u => this.decks.ceiling(this.x + this.vx * left * u, .5))) : Infinity, up = Math.min(rise, Math.sqrt(2 * GRAVITY * Math.max(0, roof - .8 - this.height.x)));
+    if (into && up > 1.5 && leap && power > FEET && this.arms && this.skilled && c.dir === f && !this.input.crouch) {
+      this.turn_ = new Plunge(this.pose, lead, Math.abs(this.vx), up, GRAVITY, x => { const w = this.waterAt(x), g = this.ground(x); return w && w.pool.y - g > AFLOAT ? w.pool.y - 1.7 : g; }); this.ledge = null; this.grounded = true; this.height.v = 0; this.absorb = 0; return true;
+    }
     const busy = !!this.ledge || !!this.decks.ahead(this.x, f, far + 1, -Infinity, Infinity) || wallAhead(this.decks.solid, this.x, f, far + 1).d <= far + 1 || this.ropes.some(({ spec: r }) => Math.abs((r.x - this.x) * f - far / 2) < far / 2 + r.length);
     if (leap && !busy && this.arms && this.skilled && c.dir === f && Math.hypot(rise, FORWARD * this.vx) > PLUNGE && power > HEADLONG && aim > HIGH && !this.input.crouch) {
       const plunge = new Plunge(this.pose, lead, Math.abs(this.vx), rise, GRAVITY, this.ground);
@@ -1322,9 +1384,9 @@ export class Body {
       h.v -= GRAVITY * dt;
       h.x += h.v * dt;
       const most = this.decks.ceiling(px, .12) - OVERHEAD; if (h.x > most) { h.x = Math.max(most, h.x - 3 * dt); h.v = Math.min(0, h.v); } // the head against the underside
-      const fl = this.flight, ahead = fallTime(h.v, h.x - this.ground(px) - STAND * .93, GRAVITY);
+      const fl = this.flight, ahead = fallTime(h.v, h.x - this.sea(px) - STAND * .93, GRAVITY);
       fl.since += dt; if (fl.over && fl.since > fl.over * 1.2) fl.over = undefined; // fell short
-      fl.left = fallTime(h.v, h.x - this.ground(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
+      fl.left = fallTime(h.v, h.x - this.sea(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
       // Past the top of a jump and still a long way up: it is no jump any more, it falls.
       if (h.v < 0 && fl.how !== 'fall' && !fl.over && fl.left > FALLING && !this.holding) this.flight = { since: fl.left * .5, left: fl.left, lead: fl.lead, how: 'fall', first: fl.lead < 0 ? feet.foremost : fl.lead };
       // A steep face stops it on the way up too, once the legs are folded as far as they go. What it hits is where the head and shoulders are.

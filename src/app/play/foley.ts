@@ -19,6 +19,7 @@ export class Foley {
   private about(x: number, by = .07) { this.seed = this.seed * 16807 % 2147483647; return x * (1 - by + 2 * by * this.seed / 2147483647); }
   private hit(name: string, gain: number, rate = 1, pan = 0) { this.out.play(name, clamp(this.about(gain, .12), 0, 1), this.about(rate), pan); }
 
+  private soaked = false; private strokes = 0;
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;
@@ -37,6 +38,11 @@ export class Foley {
     if (s) this.hit('wall', clamp(Math.abs(s.v) / 6, .25, 1), low);
     if (now.broken > was.broken) this.hit('snap', .9);
 
+    // Water: the trunk going in, and every stroke of the arms.
+    const pool = b.waters.find(w => w.over(q.pelvis.x)), soaked = !!pool && q.pelvis.y < pool.top(q.pelvis.x);
+    if (soaked && !this.soaked) vy < -1.2 ? this.hit('splash', clamp(-vy / 7, .25, 1), low * lerp(1.15, .9, clamp(-vy / 9, 0, 1))) : this.hit('paddle', .35, low); this.soaked = soaked;
+    if (up && b.strokes > this.strokes) this.hit('paddle', b.submerged ? .16 : .5, b.submerged ? .7 : 1); this.strokes = b.strokes;
+
     // Off the ground, and the big moves.
     if (up && was.grounded && !b.grounded && vy > 1.2) this.hit('jump', clamp(vy / 6, .3, .9), low);
     if (now.rolling && !was.rolling) this.hit('roll', .7, low);
@@ -48,10 +54,10 @@ export class Foley {
     if (now.flipping) { const from = this.turned; this.turned += turn; if (Math.floor(Math.abs(this.turned) - WHOOSH) > Math.floor(Math.abs(from) - WHOOSH) && Math.abs(this.turned) > WHOOSH) this.hit('spin', .75); } else this.turned = 0;
 
     // Feet that step.
-    const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !b.clinging && !now.flipping && !now.dashing && !now.rolling && !now.tumbling && !b.sliding;
+    const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !b.clinging && !b.swimming && !now.flipping && !now.dashing && !now.rolling && !now.tumbling && !b.sliding;
     b.feet.forEach((foot, i) => {
       const down = foot.mode === 'plant' || foot.mode === 'slide';
-      if (down && !this.down[i] && steps && (b.grounded || b.wallRunning) && !this.quiet && speed > .15) this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)) * (1 - .5 * b.ducked) /* crouched it treads softly */, low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
+      if (down && !this.down[i] && steps && (b.grounded || b.wallRunning) && !this.quiet && speed > .15) b.wading > .05 ? this.hit('paddle', lerp(.18, .5, clamp(speed / 3, 0, 1)), 1.15) : this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)) * (1 - .5 * b.ducked) /* crouched it treads softly */, low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
       this.down[i] = down;
     });
     // Hands and feet that find a hold: on a ladder, a wall, a ledge, a rope, or the ground in a handspring.
@@ -65,7 +71,7 @@ export class Foley {
 
     // What goes on: feet that slide, and the wind.
     this.out.level('slide', up && b.dragging ? clamp(speed / 6, .15, .9) : 0, lerp(.8, 1.25, clamp(speed / 7, 0, 1)));
-    this.out.level('wind', (b.grounded && up) || vy > 0 ? 0 : clamp((-vy - WIND[0]) / (WIND[1] - WIND[0]), 0, 1) ** 1.3, lerp(.8, 1.25, clamp(-vy / WIND[1], 0, 1)));
+    this.out.level('wind', (b.grounded && up) || soaked || vy > 0 ? 0 : clamp((-vy - WIND[0]) / (WIND[1] - WIND[0]), 0, 1) ** 1.3, lerp(.8, 1.25, clamp(-vy / WIND[1], 0, 1)));
     for (const g of puppet.blasts) if (g.age <= dt) { const d = g.at.x - q.pelvis.x; this.hit('boom', clamp(.95 * Math.sqrt(g.size) / (1 + Math.abs(d) / 12), 0, 1), g.size ** -.25, clamp(d / 8, -.7, .7)); }
     this.was = now;
   }

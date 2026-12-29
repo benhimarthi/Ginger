@@ -9,13 +9,26 @@ const LIKE = 9.5;
 export class Debris {
   readonly dust: Dust; readonly shards: Shards;
   constructor(private floor: (x: number, y: number) => number) { this.dust = new Dust(floor); this.shards = new Shards(floor); }
+  private ends: { y: number; under: boolean }[] = []; private of: Puppet | null = null;
+  /** Every part that goes through the surface of the water splashes: the trunk a lot, a hand or a foot a little. */
+  private wet(dt: number, puppet: Puppet) {
+    const b = puppet.brain, q = puppet.pose(), parts = [q.pelvis, q.head, ...q.hands, ...q.ankles], fresh = this.of !== puppet; this.of = puppet;
+    const w = b.waters.find(o => o.over(q.pelvis.x)); if (!w) { this.ends = []; return; }
+    parts.forEach((p, i) => {
+      const under = p.y < w.top(p.x), was = this.ends[i]; this.ends[i] = { y: p.y, under }; if (!was || fresh || i > 1 && puppet.gone(i - 2)) return;
+      if (under !== was.under) { const v = (p.y - was.y) / dt; w.splash(p.x, Math.min(9, Math.abs(v)) * (i ? i === 1 ? .35 : .22 : v < 0 ? 1.15 : .5), b.vx); }
+    });
+    const v = Math.abs(b.vx); if (b.swimming && !b.submerged && v > .4) w.push(q.head.x + b.facing * .15, 1.4 * v * dt, .22); // a wave before the head
+  }
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { dust, shards } = this, { brain: b, landed: l, struck: s } = puppet, up = puppet.state === 'up';
-    dust.step(dt, up ? b.feet : [], b.vx, b.heavy); dust.drag(up ? b.dragging : null, b.vx, b.heavy); shards.step(dt);
-    if (l.hit) dust.land(l.x, l.y, l.hit, l.vx, b.heavy);
+    this.wet(dt, puppet);
+    dust.step(dt, up && !b.swimming && b.wading < .03 ? b.feet : [], b.vx, b.heavy); dust.drag(up ? b.dragging : null, b.vx, b.heavy); shards.step(dt);
+    if (l.hit && !b.wading) dust.land(l.x, l.y, l.hit, l.vx, b.heavy);
     if (s) shards.strike(s.at, Math.abs(s.v), Math.sign(s.v), b.heavy);
     for (const q of puppet.blasts) if (q.age <= dt) { // just now
+      const w = b.waters.find(o => o.over(q.at.x) && q.at.y < o.pool.y); if (w) { for (const d of [-.25, 0, .25]) w.splash(q.at.x + d, 9 * Math.sqrt(q.size)); continue; }
       shards.burst(q.at, q.size); const high = q.at.y - this.floor(q.at.x, q.at.y + .1); dust.land(q.at.x, q.at.y + .1, LIKE * Math.sqrt(q.size) * Math.max(0, 1 - high / 3));
     }
   }

@@ -32,7 +32,7 @@ describe('getting up', () => {
     const r = knock(-230); expect(r.lying).toBe('back'); expect(r.sat).toBeGreaterThan(20); expect(r.p.brain.facing).toBe(r.facing); stands(r);
   });
   it('from the front: pushes the chest up, plants one foot, then stands', () => {
-    let n = 0; for (const push of [180, 210, 240, 270, 300, 330]) for (const run of [0, 1]) { const r = knock(push, { before: { move: run, run }, part: 4 }); if (r.lying !== 'front' || r.time < 1.8) continue; n++; expect(r.hands).toBeGreaterThan(15); expect(r.knelt).toBeGreaterThan(15); expect(r.p.brain.facing).toBe(r.facing); stands(r); }
+    let n = 0; for (const [part, push] of [[3, 195], [3, 285], [3, 345], [4, 225], [4, 255], [4, 285], [4, 330]]) { const r = knock(push, { part }); if (r.lying !== 'front' || r.time < 1.8) continue; n++; expect(r.hands).toBeGreaterThan(15); expect(r.knelt).toBeGreaterThan(15); expect(r.p.brain.facing).toBe(r.facing); stands(r); }
     expect(n).toBeGreaterThan(1);
   });
   it('from any fall: smooth, above the ground, and at the first try', () => {

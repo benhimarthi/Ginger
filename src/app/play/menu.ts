@@ -10,7 +10,8 @@ export class Menu {
   private was = new Set<number>(); private held = 0;
   constructor(private box: HTMLDialogElement, opener: HTMLElement, private changed: (open: boolean) => void) {
     opener.addEventListener('click', () => this.show());
-    box.addEventListener('close', () => this.changed(false));
+    // The dialog hands the focus back to the Menu button, and the next Space, a jump, would press it.
+    box.addEventListener('close', () => { (document.activeElement as HTMLElement | null)?.blur(); this.changed(false); });
     box.addEventListener('click', e => { if (e.target === box) this.hide(); }); // beside it
     addEventListener('keydown', e => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;

@@ -57,6 +57,13 @@ export class Shapes {
     d.applyToMesh(m);
     return this.paint(m, hex, z);
   }
+  /** See-through, between two lines of n points that change every frame. */
+  sheet(hex: string, z: number, alpha: number, n: number) {
+    const m = new Mesh('sheet', this.scene), d = new VertexData(), pts = new Float32Array(n * 6); d.positions = pts;
+    d.indices = Array.from({ length: n - 1 }, (_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k)).flat(); d.applyToMesh(m, true); m.alwaysSelectAsActiveMesh = true;
+    const mat = new StandardMaterial(hex + alpha, this.scene); mat.disableLighting = true; mat.backFaceCulling = false; mat.emissiveColor = Color3.FromHexString(hex); mat.alpha = alpha; m.material = mat; m.position.z = z;
+    return { set(x: readonly number[], top: readonly number[], bottom: readonly number[]) { for (let i = 0; i < n; i++) { pts[i * 6] = pts[i * 6 + 3] = x[i]; pts[i * 6 + 1] = top[i]; pts[i * 6 + 4] = bottom[i]; } m.updateVerticesData('position', pts); } };
+  }
   /** Tip at +x (length 1.5), back edge at -0.5. */
   triangle(hex: string, z: number) { return this.paint(CreateDisc('triangle', { radius: 1, tessellation: 3 }, this.scene), hex, z); }
 }
