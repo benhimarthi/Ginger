@@ -12,6 +12,9 @@ const F = SIZE.foot;
 /** How far the pelvis turning takes a hip along with its leg, m. */
 const HIP_TURN = .035;
 
+/** Crouched, the hips hang back and the feet step out ahead of them; and where the back foot goes when it kneels, m. */
+const AHEAD = .14, KNEELS = -.6;
+
 /** Ankle range, from toes pointed to toes pulled up, and how far the toes trail in a run. */
 const POINT = 60 * RAD, FLEX = 20 * RAD, TRAIL = 20 * RAD;
 /** Angle of the shin of a leg reaching from hip to ankle: 0 = upright, negative = foot kicked up behind. */
@@ -41,7 +44,7 @@ export class Feet {
   /** Where the last step before a leap has to land, in time to push off. */
   mark: number | null = null;
   private phase = 0;
-  private stepRest = 0;
+  private stepRest = 0; private knelt = false; private wasKneel = 0;
   /** A planted leg that cannot reach its foot even with the heel up. */
   private strained = [false, false];
 
@@ -172,7 +175,7 @@ export class Feet {
       if ((1 - q.t) * q.dur > time) q.t += c.dt * ((1 - q.t) / time - 1 / q.dur);
     }
     // Keep aiming at where the body will be, so the foot lands under it.
-    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * lerp(.08, lerp(.16, .11, c.sprint), r);
+    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * (lerp(.08, lerp(.16, .11, c.sprint), r) - AHEAD * c.duck);
     // Never onto a wall: stop short of it.
     const wall = wallAhead(this.ground, c.x, c.dir, 1.2).d; if (wall < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, wall - F.toe - .03);
     // Nor over a deep edge: the last step is on it, then the body goes over.
@@ -209,8 +212,10 @@ export class Feet {
   private keepBalance(c: Frame) {
     const [a, b] = this.list, f = c.facing;
     this.stepRest -= c.dt;
+    // Going down the foot slides back at once; coming up it stays until the hips are half way.
+    this.knelt = c.kneel > this.wasKneel + 1e-5 && c.kneel > .02 || this.knelt && c.kneel > .45; this.wasKneel = c.kneel;
     if (!c.grounded || c.stay || this.moving || this.stepRest >= 0 || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
-    const front = (a.x - b.x) * f >= 0 ? 0 : 1, home = (i: number) => c.x + f * (i === front ? .11 : -.1);
+    const front = (a.x - b.x) * f >= 0 ? 0 : 1, kneeling = this.knelt, home = (i: number) => c.x + f * (i === front ? .11 : kneeling ? KNEELS : -.1);
     const off = this.list.map((q, i) => Math.abs(home(i) - q.x)), worst = off[0] > off[1] ? 0 : 1;
     if (off[worst] <= .12) return;
     this.lift(worst, clamp(.36 - off[worst] * .3, .24, .36) * c.heavy, home(worst));
@@ -336,6 +341,7 @@ export class Feet {
       const past = (hips[i].x - q.x) * f, backwards = c.vx * f < -.1;
       let p = q.strike * (1 - smooth(q.since / .1));
       if (!backwards && this.moving) p -= clamp((past - .16) * 2.6, 0, .95) * (1 - .6 * c.style); // a sprinter straightens the leg first
+      if (c.kneel && !this.moving && i !== this.foremost) p = lerp(p, -64 * RAD, c.kneel * clamp((this.list[1 - i].x - q.x) * f / .4, 0, 1)); // up on the toes behind
       const far = (pitch: number) => { const a = this.roll(q.x, pitch, q.slope); return Math.hypot(a.x - hips[i].x, a.y - hips[i].y) > LEG * .99; };
       // Out of reach: let the heel come up (or the toes, when the foot is far in front).
       if (far(p)) { const s = past > -.2 ? -1 : 1; for (let k = 0; k < 30 && far(p); k++) p += s * 2 * RAD; }

@@ -11,7 +11,7 @@ const WHOOSH = .2;
 const WIND = [6, 17];
 
 export class Foley {
-  private was = { up: true, grounded: true, flipping: false, rolling: false, dashing: false, hanging: false, broken: 0, rising: false };
+  private was = { up: true, grounded: true, flipping: false, rolling: false, dashing: false, hanging: false, broken: 0, rising: false, breaking: false };
   private down = [true, true]; private ends: { at: Vec; swung: boolean }[] = []; private tilt = 0; private turned = 0; private hips = 0; private swing = 0; private quiet = 0; private seed = 7;
   private body: Puppet | null = null;
   constructor(private out: Speaker) {}
@@ -22,7 +22,7 @@ export class Foley {
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;
-    const now = { up, grounded: b.grounded, flipping: up && b.flipping, rolling: up && b.rolling, dashing: up && b.dashing, hanging: up && b.hanging, broken: puppet.broken.size, rising: state === 'rising' };
+    const now = { up, grounded: b.grounded, flipping: up && b.flipping, rolling: up && b.rolling, dashing: up && b.dashing, hanging: up && b.hanging, broken: puppet.broken.size, rising: state === 'rising', breaking: up && b.breaking };
     const vy = (q.pelvis.y - this.hips) / dt, ends = [...q.hands, ...q.ankles]; this.hips = q.pelvis.y;
     if (fresh) { this.body = puppet; this.ends = ends.map(at => ({ at: { ...at }, swung: false })); this.was = now; this.tilt = q.tilt; this.down = [true, true]; return; }
     this.quiet = Math.max(0, this.quiet - dt);
@@ -42,6 +42,7 @@ export class Foley {
     if (now.rolling && !was.rolling) this.hit('roll', .7, low);
     if (now.rising && !was.rising) this.hit('roll', .25, .85 * low);
     if (now.dashing && !was.dashing) this.hit('dash', .7);
+    if (now.breaking && !was.breaking) this.hit('dash', .4);
     const turn = Math.atan2(Math.sin(q.tilt - this.tilt), Math.cos(q.tilt - this.tilt)) / (2 * Math.PI); this.tilt = q.tilt;
     if (now.flipping) { const from = this.turned; this.turned += turn; if (Math.floor(Math.abs(this.turned) - WHOOSH) > Math.floor(Math.abs(from) - WHOOSH) && Math.abs(this.turned) > WHOOSH) this.hit('spin', .75); } else this.turned = 0;
 
@@ -49,7 +50,7 @@ export class Foley {
     const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !now.flipping && !now.dashing && !now.rolling && !b.sliding;
     b.feet.forEach((foot, i) => {
       const down = foot.mode === 'plant' || foot.mode === 'slide';
-      if (down && !this.down[i] && steps && b.grounded && !this.quiet && speed > .15) this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)), low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
+      if (down && !this.down[i] && steps && b.grounded && !this.quiet && speed > .15) this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)) * (1 - .5 * b.ducked) /* crouched it treads softly */, low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
       this.down[i] = down;
     });
     // Hands and feet that find a hold: on a ladder, a wall, a ledge, a rope, or the ground in a handspring.
