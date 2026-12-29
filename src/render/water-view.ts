@@ -14,7 +14,8 @@ export function waterView(S: Shapes, waters: readonly Water[], ground: Ground) {
   return {
     draw(now: readonly Water[]) {
       views.forEach((v, k) => {
-        const { h, pool } = now[k], top = v.xs.map((_, i) => Math.max(v.bed[i], pool.y + h[i]));
+        const { h, pool } = now[k], on = S.sees(v.xs[0], v.xs[v.xs.length - 1]); v.body.show(on); v.skin.show(on); if (!on) return;
+        const top = v.xs.map((_, i) => Math.max(v.bed[i], pool.y + h[i]));
         v.body.set(v.xs, top, v.bed); v.skin.set(v.xs, top, top.map((y, i) => Math.max(v.bed[i] - .001, y - .028)));
       });
       for (const [round, list] of [[drops, now.flatMap(w => w.drops)], [bubbles, now.flatMap(w => w.bubbles)]] as const) round.forEach((m, i) => { const d = list[i]; m.setEnabled(!!d); if (d) { put(m, d.at); m.scaling.set(d.r, d.r, 1); } });

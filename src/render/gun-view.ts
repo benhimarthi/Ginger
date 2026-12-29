@@ -1,11 +1,10 @@
 import { KNOB, PUMPS, type Firearm, type Gun } from '../domain/body/gun';
 import { PIECES, type Heavy, type Piece } from '../domain/body/heavy';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import type { Shots } from '../domain/shots';
 import { COLOR } from './palette';
-import { put, span, type Shapes } from './shapes';
+import { put, span, type Shapes, type Flat } from './shapes';
 
 type Part = { hex: string; z: number; a: Vec; b: Vec; w: number; /** Runs back with the shot. */ runs?: boolean; /** Slides with the pump. */ pumps?: boolean; /** Comes out while he loads. */ magazine?: boolean };
 const v = (x: number, y: number): Vec => ({ x, y });
@@ -118,7 +117,7 @@ export function heavyView(S: Shapes) {
       brass.set(rounds.map(r => r(-.055, .025, .026))); links.set(rounds.map(r => r(-.028, .002, .036))); tips.set(rounds.map(r => r(.025, .052, .014)));
       const down = { x: c.x, y: c.y - .1 }, k = g.lift, ends = [-.56, .1, .44].map((x, i) => { const X = c.x + x - (g.lift ? 0 : g.shakes[0].x), stands = { x: X, y: Math.max(c.y - 1.5, ground(X)) }, folded = q(-.5 + i * .05, -.14 - i * .02); return { x: stands.x + (folded.x - stands.x) * k, y: stands.y + (folded.y - stands.y) * k }; }), half = (e: Vec) => ({ x: (down.x + e.x) / 2, y: (down.y + e.y) / 2 });
       if (g.broken) { // each piece by itself; the belt lies where it fell
-        const [house, jacket, ...sticks] = g.wreck, lay = (m: Mesh, { ends: [A, B] }: Piece, from: number) => { const r = Math.atan2(B.y - A.y, B.x - A.x), x = Math.cos(r), y = Math.sin(r); put(m, { x: A.x - x * from, y: A.y - y * from }, r); m.scaling.x = 1; m.scaling.y = g.way; };
+        const [house, jacket, ...sticks] = g.wreck, lay = (m: Flat, { ends: [A, B] }: Piece, from: number) => { const r = Math.atan2(B.y - A.y, B.x - A.x), x = Math.cos(r), y = Math.sin(r); put(m, { x: A.x - x * from, y: A.y - y * from }, r); m.scaling.x = 1; m.scaling.y = g.way; };
         lay(box, house, PIECES.house[0]); for (const m of [tube, through]) lay(m, jacket, PIECES.jacket[0]); for (const m of [brake, bolt, hub, ...flash, ...dots, ...cases.map(o => o.m)]) m.setEnabled(false);
         legs.set(sticks.map(({ ends: [A, B] }) => ({ a: A, b: B, w: .034 }))); feet.set([]); smoke({ x: (house.ends[0].x + house.ends[1].x) / 2, y: (house.ends[0].y + house.ends[1].y) / 2 }, true, 1.8); return;
       }

@@ -1,9 +1,8 @@
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { SIZE } from '../domain/anatomy';
 import type { Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { COLOR } from './palette';
-import { put, span, type Shapes } from './shapes';
+import { put, span, type Shapes, type Flat } from './shapes';
 
 type Maker = Pick<Shapes, 'box' | 'circle' | 'triangle'>;
 const limb = (S: Maker, hex: string, z: number, w1: number, w2: number) => ({
@@ -24,10 +23,10 @@ export function characterView(shapes: Shapes, flat?: { hex: string; z: number } 
   const chest = S.circle(C.trunk, 2, .125);
   const neck = S.box(C.far, 2.1), skull = S.circle(C.skin, 1.9, SIZE.head), nose = S.triangle(C.skin, 1.9), eye = S.circle(COLOR.white, 1.8, .02);
 
-  const bodyMeshes: Mesh[] = [...[...legs, ...arms].flatMap(l => [l.a, l.b, l.root, l.mid, l.end]), ...palms, ...feet.flatMap(q => [q.sole, q.toe]), ...trunk, ...trunkJ, chest, neck, skull, nose, eye];
+  const bodyMeshes: Flat[] = [...[...legs, ...arms].flatMap(l => [l.a, l.b, l.root, l.mid, l.end]), ...palms, ...feet.flatMap(q => [q.sole, q.toe]), ...trunk, ...trunkJ, chest, neck, skull, nose, eye];
   /** Which shapes show which part, by its number, and in which colours from unhurt to nearly torn off. */
-  const showing: [Mesh[], string[]][] = [[[], []], [[trunk[0]], C.hurtTrunk], [[trunk[1], trunkJ[1]], C.hurtTrunk], [[trunk[2], trunkJ[2], trunkJ[3], chest], C.hurtTrunk], [[skull, nose], C.hurtSkin]];
-  for (const i of [0, 1]) for (const [m, c] of [[[legs[i].a, legs[i].root, legs[i].mid], C.hurt[i]], [[legs[i].b, legs[i].end], C.hurt[i]], [[feet[i].sole, feet[i].toe], C.hurtSkin], [[arms[i].a, arms[i].root, arms[i].mid], C.hurt[i]], [[arms[i].b, arms[i].end], C.hurt[i]]] as [Mesh[], string[]][]) showing.push([m, c]);
+  const showing: [Flat[], string[]][] = [[[], []], [[trunk[0]], C.hurtTrunk], [[trunk[1], trunkJ[1]], C.hurtTrunk], [[trunk[2], trunkJ[2], trunkJ[3], chest], C.hurtTrunk], [[skull, nose], C.hurtSkin]];
+  for (const i of [0, 1]) for (const [m, c] of [[[legs[i].a, legs[i].root, legs[i].mid], C.hurt[i]], [[legs[i].b, legs[i].end], C.hurt[i]], [[feet[i].sole, feet[i].toe], C.hurtSkin], [[arms[i].a, arms[i].root, arms[i].mid], C.hurt[i]], [[arms[i].b, arms[i].end], C.hurt[i]]] as [Flat[], string[]][]) showing.push([m, c]);
   const shade = showing.map(() => 0);
   // Where a part came off: a mark on the body and one on the piece.
   const DEPTH = [0, 1.8, 1.8, 1.8, 1.8, 1.35, 1.35, 1.25, .55, .55, 2.05, 2.55, 2.45, 2.05, 2.95], WIDE = [0, .085, .085, .08, .045, .052, .045, .035, .045, .04, .052, .045, .035, .045, .04];

@@ -41,6 +41,8 @@ export type State = 'up' | 'down' | 'rising';
 
 /** Force of a blast that can tear off two parts at once. */
 const HUGE = 1.1;
+/** A rope further away than this hangs still, m. */
+const FAR = 25;
 /** Nothing turns faster than this round its joint in a limp body, rad/s. */
 const WHIRL = 22;
 /** The joints' own limits are soft: they may give this much, rad, before the bones stop it. */
@@ -496,7 +498,8 @@ export class Puppet {
       this.regain(dt);
       this.drive(old, dt);
     } else { this.hauled(dt); this.slump(); this.buoy(dt); }
-    for (const r of this.ropes) r.step(dt); for (const w of b.waters) w.step(dt);
+    for (const r of this.ropes) if (r.held || Math.abs(r.points[0].x - b.x) < FAR) r.step(dt); // out of sight it waits
+    for (const w of b.waters) w.step(dt);
 
     if (this.tug) {
       const q = this.parts[this.tug.part], c = q.getWorldCenter(), v = q.getLinearVelocity(), k = 900, d = 90;
