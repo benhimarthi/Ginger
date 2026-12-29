@@ -19,6 +19,8 @@ import { shadowView } from '../../render/shadow-view';
 import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
 import { Debris } from './debris';
+import { Foley } from './foley';
+import { Player } from '../../sound/player';
 import { $, num } from '../shared/dom';
 import { ViewWindow } from '../shared/view-window';
 
@@ -31,11 +33,15 @@ const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blas
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
 
+const player = new Player(), foley = new Foley(player);
+for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => player.wake(), { passive: true });
+document.addEventListener('visibilitychange', () => (document.hidden ? player.sleep() : player.wake()));
+
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back') });
 const controls = new Controls([gamepad, new Keyboard(), screen]);
 
 // ---------- feel ----------
-const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'control', 'blast', 'weight'];
+const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'control', 'blast', 'weight', 'sound'];
 function tune() {
   brain.agility = num('agility'); brain.runSpeed = num('runspeed'); brain.heavy = num('weight');
   brain.sprintSpeed = num('sprintspeed'); brain.style = num('style') / 100;
@@ -47,6 +53,7 @@ function tune() {
   $('o-agility').textContent = brain.agility.toFixed(1) + '×';
   $('o-runspeed').textContent = brain.runSpeed.toFixed(1) + ' m/s';
   $('o-jumpheight').textContent = num('jumpheight') + ' cm';
+  player.volume = num('sound') / 100; $('o-sound').textContent = num('sound') ? num('sound') + '%' : 'off';
   $('o-weight').textContent = brain.heavy.toFixed(1) + '×';
 }
 SLIDERS.forEach(id => $(id).addEventListener('input', tune));
@@ -106,7 +113,7 @@ shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; // not used yet: a frame can pass without a tick
   Object.assign(brain.input, want);
-  for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); debris.step(STEP, puppet); }
+  for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); debris.step(STEP, puppet); foley.step(STEP, puppet); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : 0, up ? brain.hanging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hanging ? .7 : brain.raised ? .45 : 0);

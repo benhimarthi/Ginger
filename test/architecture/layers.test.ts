@@ -8,7 +8,8 @@ const ALLOWED: Record<string, { layers: string[]; packages: RegExp | null }> = {
   physics: { layers: ['domain', 'physics'], packages: /^planck$/ },
   render: { layers: ['domain', 'render'], packages: /^@babylonjs\// },
   input: { layers: ['domain', 'input'], packages: null },
-  app: { layers: ['domain', 'physics', 'render', 'input', 'app'], packages: null },
+  sound: { layers: ['domain', 'sound'], packages: null },
+  app: { layers: ['domain', 'physics', 'render', 'input', 'sound', 'app'], packages: null },
 };
 const files = readdirSync('src', { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => relative('src', join(f.parentPath, f.name)));
 

@@ -129,6 +129,8 @@ export class Puppet {
   }
   /** Has this part come off, by itself or with what it hangs on? */
   private off(i: number) { return this.loose[i] !== 0; }
+  /** Is this hand (0 near, 1 far) or foot (2, 3) gone? */
+  gone(end: number) { return this.off([9, 14, 7, 12][end]); }
   /** The way a part faces: a lost one keeps what it had. */
   private side(i: number): Facing { return this.loose[i] || this.facing; }
   /** Without health, without its head, or in two halves, it is dead. */

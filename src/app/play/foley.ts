@@ -1,0 +1,70 @@
+/** Listens to what the body does and says how it sounds: feet and hands that come down, whooshes, falls and blasts. Like the dust it only watches. */
+import { clamp, lerp, type Vec } from '../../domain/math';
+import type { Puppet } from '../../physics/puppet';
+import type { Speaker } from '../../sound/player';
+
+/** A hand or a foot that was faster than the first and is slower than the second has come to rest, m/s. */
+const SWINGS = 1.1, RESTS = .4;
+/** The whoosh comes this far into every turn of a flip. */
+const WHOOSH = .2;
+/** Falling faster than this the wind is heard, and from the other on as loud as it gets, m/s. */
+const WIND = [6, 17];
+
+export class Foley {
+  private was = { up: true, grounded: true, flipping: false, rolling: false, dashing: false, hanging: false, broken: 0, rising: false };
+  private down = [true, true]; private ends: { at: Vec; swung: boolean }[] = []; private tilt = 0; private turned = 0; private hips = 0; private swing = 0; private quiet = 0; private seed = 7;
+  private body: Puppet | null = null;
+  constructor(private out: Speaker) {}
+  /** Not two steps sound the same. */
+  private about(x: number, by = .07) { this.seed = this.seed * 16807 % 2147483647; return x * (1 - by + 2 * by * this.seed / 2147483647); }
+  private hit(name: string, gain: number, rate = 1, pan = 0) { this.out.play(name, clamp(this.about(gain, .12), 0, 1), this.about(rate), pan); }
+
+  /** After each step of the character. */
+  step(dt: number, puppet: Puppet) {
+    const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;
+    const now = { up, grounded: b.grounded, flipping: up && b.flipping, rolling: up && b.rolling, dashing: up && b.dashing, hanging: up && b.hanging, broken: puppet.broken.size, rising: state === 'rising' };
+    const vy = (q.pelvis.y - this.hips) / dt, ends = [...q.hands, ...q.ankles]; this.hips = q.pelvis.y;
+    if (fresh) { this.body = puppet; this.ends = ends.map(at => ({ at: { ...at }, swung: false })); this.was = now; this.tilt = q.tilt; this.down = [true, true]; return; }
+    this.quiet = Math.max(0, this.quiet - dt);
+
+    // Coming down: on the feet, or the whole body.
+    const { landed: l, struck: s } = puppet, done = was.flipping && !now.flipping && up && b.grounded;
+    if (l.hit > .8 || done) {
+      const hit = Math.max(l.hit, done ? 4.5 : 0), k = clamp(hit / 9, 0, 1);
+      if (!up || puppet.fell && hit > 9) this.hit('body', lerp(.25, 1, k), low * lerp(1.1, .9, k)); if (up) this.hit('land', lerp(.12, .95, k), low * lerp(1.12, .88, k));
+      this.quiet = .09;
+    } else if (was.up && state === 'down') { this.hit('body', .35, low); this.quiet = .09; }
+    if (s) this.hit('wall', clamp(Math.abs(s.v) / 6, .25, 1), low);
+    if (now.broken > was.broken) this.hit('snap', .9);
+
+    // Off the ground, and the big moves.
+    if (up && was.grounded && !b.grounded && vy > 1.2) this.hit('jump', clamp(vy / 6, .3, .9), low);
+    if (now.rolling && !was.rolling) this.hit('roll', .7, low);
+    if (now.rising && !was.rising) this.hit('roll', .25, .85 * low);
+    if (now.dashing && !was.dashing) this.hit('dash', .7);
+    const turn = Math.atan2(Math.sin(q.tilt - this.tilt), Math.cos(q.tilt - this.tilt)) / (2 * Math.PI); this.tilt = q.tilt;
+    if (now.flipping) { const from = this.turned; this.turned += turn; if (Math.floor(Math.abs(this.turned) - WHOOSH) > Math.floor(Math.abs(from) - WHOOSH) && Math.abs(this.turned) > WHOOSH) this.hit('spin', .75); } else this.turned = 0;
+
+    // Feet that step.
+    const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !now.flipping && !now.dashing && !now.rolling && !b.sliding;
+    b.feet.forEach((foot, i) => {
+      const down = foot.mode === 'plant' || foot.mode === 'slide';
+      if (down && !this.down[i] && steps && b.grounded && !this.quiet && speed > .15) this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)), low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
+      this.down[i] = down;
+    });
+    // Hands and feet that find a hold: on a ladder, a wall, a ledge, a rope, or the ground in a handspring.
+    const holds = up && (b.climbing || b.recovering);
+    this.ends.forEach((e, i) => {
+      const at = ends[i], v = Math.hypot(at.x - e.at.x, at.y - e.at.y) / dt; e.at = { ...at }; if (puppet.gone(i)) return;
+      if (v > SWINGS) e.swung = true; else if (v < RESTS && e.swung) { e.swung = false; if (holds) b.laddering ? this.hit('rung', i > 1 ? .5 : .22, i > 1 ? low : 1.15) : i > 1 ? this.hit('step', .4, low) : this.hit('hand', .45); }
+    });
+    // A rope creaks at the end of every swing.
+    if (now.hanging) { if (!was.hanging) this.hit('hand', .6); const way = Math.sign(Math.abs(b.vx) < .3 ? 0 : b.vx); if (way && this.swing && way !== this.swing) this.hit('rope', .55); this.swing = way || this.swing; } else this.swing = 0;
+
+    // What goes on: feet that slide, and the wind.
+    this.out.level('slide', up && b.dragging ? clamp(speed / 6, .15, .9) : 0, lerp(.8, 1.25, clamp(speed / 7, 0, 1)));
+    this.out.level('wind', (b.grounded && up) || vy > 0 ? 0 : clamp((-vy - WIND[0]) / (WIND[1] - WIND[0]), 0, 1) ** 1.3, lerp(.8, 1.25, clamp(-vy / WIND[1], 0, 1)));
+    for (const g of puppet.blasts) if (g.age <= dt) { const d = g.at.x - q.pelvis.x; this.hit('boom', clamp(.95 * Math.sqrt(g.size) / (1 + Math.abs(d) / 12), 0, 1), g.size ** -.25, clamp(d / 8, -.7, .7)); }
+    this.was = now;
+  }
+}
