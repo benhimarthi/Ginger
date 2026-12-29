@@ -1,4 +1,4 @@
-/** The grappling hook: it flies out trailing its line and catches. To an edge or a bare surface it pulls him, on a ring it is the rope he swings on until he lets go. Then it is wound in again. */
+/** The grappling hook: it flies out trailing its line and catches. To an edge or a bare surface it pulls him, over the ground it drags him, on a ring it is the rope he swings on until he lets go. Then it is wound in again. */
 import { ARM, SIZE } from '../anatomy';
 import { clamp, lerp, smooth, type Vec } from '../math';
 import type { Pose } from '../pose';
@@ -33,9 +33,9 @@ export class Grapple {
   /** Everything he could catch from here, while he is choosing; and where he points. */
   marks: readonly Anchor[] = []; sight: Vec | null = null;
   /** `choosing`: the button is held; `dir`: which way he points, or null for the nearest one ahead, going `way`. */
-  look(decks: Decks, from: Vec, way: number, swinging: boolean, choosing: boolean, dir: Vec | null) {
+  look(decks: Decks, from: Vec, way: number, swinging: boolean, choosing: boolean, dir: Vec | null, stands: boolean) {
     const list = targets(decks, this.rings, from), not = this.state === 'held' ? this.caught : null;
-    if (dir) { const { aim, end } = pointed(decks, list, from, dir, not); this.aim = aim; this.sight = end; } else { this.aim = nearest(list, from, way, swinging, not); this.sight = choosing ? this.aim : null; }
+    if (dir) { const { aim, end } = pointed(decks, list, from, dir, not, stands); this.aim = aim; this.sight = end; } else { this.aim = nearest(list, from, way, swinging, not); this.sight = choosing ? this.aim : null; }
     this.marks = choosing ? list : []; this.pointing = choosing && this.sight ? this.sight : null;
   }
   blind() { this.aim = this.sight = this.pointing = null; this.marks = []; }
@@ -73,7 +73,7 @@ export class Grapple {
     this.bite(); return { rope, s };
   }
   /** It holds, and pulls him there. */
-  bite() { const { x, y } = this.caught!; if (this.caught!.corner || this.caught!.surface) this.rope = null; this.state = 'held'; this.last = null; this.t = this.k = 0; this.head = { x, y }; }
+  bite() { const { x, y } = this.caught!; if (this.caught!.corner || this.caught!.surface || this.caught!.floor) this.rope = null; this.state = 'held'; this.last = null; this.t = this.k = 0; this.head = { x, y }; }
   back() { if (this.state === 'in') return; this.state = 'back'; this.t = 0; this.rope = null; }
   /** Put away at once. */
   stow() { this.state = 'in'; this.blind(); this.rope = this.last = null; this.k = 0; }

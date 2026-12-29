@@ -27,7 +27,7 @@ describe('aiming the hook', () => {
     const near = play(286, 1, 3, aimed(null)), far = play(286, 1, 3, aimed({ x: RINGS[1].x - 286, y: RINGS[1].y - 6 })); expect(near.b.hook.rope!.spec.x).toBe(RINGS[2].x); expect(far.b.hook.rope?.spec.x).not.toBe(RINGS[2].x);
   });
   it('a tap does not care where he points', () => { const r = play(255, 1, 3, (_, t) => ({ aiming: t > .95 && t < 1, aim: { x: -1, y: .2 }, hook: at(t, 1) })); expect(r.b.hook.rope?.spec.x).toBe(RINGS[0].x); });
-  it('pointing at nothing, it comes back and he stays where he is', () => { for (const aim of [{ x: 1, y: 1 }, { x: 1, y: -.3 }, { x: 0, y: -1 }]) { const r = play(245, 1, 4, aimed(aim)); expect(r.b.hook.state).toBe('in'); expect(Math.abs(r.b.x - 245)).toBeLessThan(.1); } });
+  it('pointing at nothing, it comes back and he stays where he is', () => { for (const aim of [{ x: 1, y: 1 }, { x: .1, y: -1 }, { x: 0, y: -1 }]) { const r = play(245, 1, 4, aimed(aim)); expect(r.b.hook.state).toBe('in'); expect(Math.abs(r.b.x - 245)).toBeLessThan(.1); } });
   it('knocked down while he aims, nothing stays lit', () => { const r = play(255, 1, 1.5, (b, t, p) => { if (at(t, .9)) p.blast({ x: b.x + .5, y: b.pose.pelvis.y }, 1); return { aiming: t > .5, aim: { x: 1, y: 1 } }; }); expect(r.states.has('down')).toBe(true); expect(r.b.hook.marks).toHaveLength(0); expect(r.b.hook.sight).toBeNull(); });
 });
 describe('pulled by the hook', () => {

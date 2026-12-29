@@ -1,19 +1,27 @@
 /** What the grappling hook can catch: rings, the edges of walls and platforms, the undersides of platforms and steep walls. And which of them he means. */
-import type { Vec } from '../math';
+import { clamp, type Vec } from '../math';
 import type { Decks, Ring } from '../terrain';
 import { OFF, type Surface } from './cling';
 import type { Corner } from './hang';
 
 /** Something to catch. He swings on a ring; to a corner or a bare surface he is pulled. `way` leads into the wall. */
-export interface Anchor extends Vec { corner?: Corner; surface?: Surface; way?: 1 | -1 }
+export interface Anchor extends Vec { corner?: Corner; surface?: Surface; /** A spot on the ground: he is dragged there. */ floor?: true; way?: 1 | -1 }
 /** Where the shoulders are pulled to. */
 export const pulledTo = ({ x, y, corner: c, surface, way }: Anchor): Vec => (c ? { x: c.edge - c.way * .25, y: c.top - .5 } : surface === 'wall' ? { x: x - way! * OFF.wall, y: y - .2 } : { x, y: y - .5 });
 /** How far it reaches from the shoulders, and how far to the side at most compared with up when he swings on it. */
 export const REACH = 9; const ASIDE = 2.6;
 /** He means a target this close to where he points: as an angle, and in metres. */
 const NEAR = .2, BESIDE = .55;
+/** Dragged over the ground: how far at least, and how far it stops from whatever is in the way. */
+const LEAST = 1.5, SHORT = .55;
 
 export const sees = (decks: Decks, a: Vec, b: Vec) => { const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / .15); for (let i = 1; i < n; i++) if (decks.inside({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n })) return false; return true; };
+/** How far he can be dragged over the ground from here towards there: up to walls, steps, edges and low gaps, and that short of them. */
+export function drags(decks: Decks, x: number, to: number) {
+  const way = Math.sign(to - x), far = Math.abs(to - x); let y = decks.solid(x), u = 0;
+  while (u < far + SHORT) { u += .1; const next = decks.solid(x + way * u); if (Math.abs(next - y) > .085) { u -= .1; break; } y = next; }
+  return clamp(u - SHORT, 0, far);
+}
 /** Can he be pulled in a straight line from here to hang at this corner, head and hips and all? */
 export function pullsTo(decks: Decks, from: Vec, c: Corner) {
   const to = pulledTo({ x: c.edge, y: c.top, corner: c });
@@ -35,8 +43,8 @@ export function nearest(list: readonly Anchor[], from: Vec, way: number, swingin
   }
   return best;
 }
-/** What he points at: the target closest to that line, or whatever solid thing the line meets. `end` is how far the line goes. */
-export function pointed(decks: Decks, list: readonly Anchor[], from: Vec, dir: Vec, not: Anchor | null): { aim: Anchor | null; end: Vec } {
+/** What he points at: the target closest to that line, or whatever solid thing the line meets, the ground too if he `stands` on it. `end` is how far the line goes. */
+export function pointed(decks: Decks, list: readonly Anchor[], from: Vec, dir: Vec, not: Anchor | null, stands = false): { aim: Anchor | null; end: Vec } {
   const long = Math.hypot(dir.x, dir.y) || 1, u = { x: dir.x / long, y: dir.y / long }; let best: Anchor | null = null, least = Infinity;
   for (const r of list) {
     const x = r.x - from.x, y = r.y - from.y, along = x * u.x + y * u.y, off = Math.abs(x * u.y - y * u.x), angle = Math.atan2(off, along);
@@ -44,11 +52,13 @@ export function pointed(decks: Decks, list: readonly Anchor[], from: Vec, dir: V
   }
   if (best) return { aim: best, end: best };
   const at = (d: number): Vec => ({ x: from.x + u.x * d, y: from.y + u.y * d }); let d = 0; while (d < REACH && !decks.inside(at(d))) d += .06;
-  if (d >= REACH) return { aim: null, end: at(REACH) };
+  // With something in the way, as far as he gets.
+  const spot = (to: number) => { const far = drags(decks, from.x, to), x = from.x + Math.sign(to - from.x) * far; return stands && far >= LEAST ? { x, y: decks.ground(x), floor: true as const } : null; };
+  if (d >= REACH) { const end = at(REACH), aim = u.y < .06 && end.y - decks.ground(end.x) < 2 ? spot(end.x) : null; return { aim, end: aim ?? end }; } // about level: as far along the ground as it reaches
   let lo = Math.max(0, d - .06), hi = d; for (let k = 0; k < 10; k++) { const m = (lo + hi) / 2; if (decks.inside(at(m))) hi = m; else lo = m; }
   const end = at(lo), side = Math.sign(u.x) || 1, above = decks.inside({ x: end.x, y: end.y + .05 }), solid = (y: number) => decks.inside({ x: end.x + side * .08, y: end.y + y }) && !decks.inside({ x: end.x - side * .2, y: end.y + y });
   // A ceiling, or a wall upright and tall enough for hands and feet: on a hillside there is nothing to hold.
-  const surface: Surface | null = above && !solid(-.3) ? 'roof' : solid(.3) && solid(-.5) && solid(-1.1) ? 'wall' : null; if (!surface) return { aim: null, end };
+  const surface: Surface | null = above && !solid(-.3) ? 'roof' : solid(.3) && solid(-.5) && solid(-1.1) ? 'wall' : null; if (!surface) { const aim = u.y < 0 ? spot(end.x) : null; return { aim, end: aim ?? end }; }
   const aim: Anchor = { ...end, surface, way: surface === 'wall' ? side as 1 | -1 : undefined }, goal = pulledTo(aim), high = goal.y - decks.under(goal);
   return { aim: goal.y - from.y > (surface === 'roof' ? .1 : -.4) && high > 1.45 && [.2, 0, -.5].every(h => sees(decks, { x: from.x, y: from.y + h }, { x: goal.x, y: goal.y + h })) ? aim : null, end };
 }

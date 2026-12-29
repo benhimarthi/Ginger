@@ -131,7 +131,7 @@ shapes.engine.runRenderLoop(() => {
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - course(limp.x)) : 0; // limp in the water he floats up
-  const ring = brain.hook.aim && !brain.hook.aim.corner && !brain.hook.aim.surface ? brain.hook.aim : null;
+  const ring = brain.hook.aim && !brain.hook.aim.corner && !brain.hook.aim.surface && !brain.hook.aim.floor ? brain.hook.aim : null;
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? brain.hook.sight ? clamp((brain.hook.sight.x - brain.x) * .5, -4, 4) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hook.state === 'held' ? 1.15 : ring || brain.hook.marks.length || brain.hook.sight ? 1.45 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
   power.draw(up ? brain.strength ?? brain.charge : 0, puppet.pose().head);
   const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : shown.head; // above all of him, head down too
@@ -140,7 +140,7 @@ shapes.engine.runRenderLoop(() => {
   blasts.draw(puppet.grenadeList(), puppet.blasts);
   const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null, up ? hook.marks : [], up && hook.sight ? [shown.shoulders[one], hook.sight] : null);
   ropes.draw(puppet.ropes); waters.draw(brain.waters); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
-  shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);
+  shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed);
   character.draw(puppet.pose(), puppet.wounds.of);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }); $('pads').classList.toggle('left', brain.facing < 0);
   report();

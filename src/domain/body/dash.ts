@@ -13,11 +13,11 @@ import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 /** Forwards: sinking with the weight back, then leaning into the slide with one foot ahead of the other, then braking: the hips stop, the chest and arms carry on. */
 const GATHER: Shape = { tilt: 14, rel: [9, 12, 10], head: -30, thigh: [88, 34], knee: [98, 84], foot: [0, 0], arm: [-52, -64], elbow: [34, 34] };
 const SLIDE: Shape = { tilt: 22, rel: [8, 8, 6], head: -28, thigh: [82, 0], knee: [64, 34], foot: [0, 0], arm: [-38, 48], elbow: [34, 74] };
-const BRAKE: Shape = { tilt: -4, rel: [9, 13, 12], head: -14, thigh: [52, 6], knee: [40, 64], foot: [0, 0], arm: [46, 62], elbow: [30, 40] };
+export const BRAKE: Shape = { tilt: -4, rel: [9, 13, 12], head: -14, thigh: [52, 6], knee: [40, 64], foot: [0, 0], arm: [46, 62], elbow: [30, 40] };
 /** Backwards: chest over the hips, front leg left behind, guard up. */
 const RETREAT: Shape = { tilt: 8, rel: [6, 8, 8], head: -14, thigh: [58, 14], knee: [22, 72], foot: [6, -26], arm: [58, 36], elbow: [84, 96] };
 /** Setting down, one foot in front of the other. */
-const STANCE: Shape = { tilt: 16, rel: [5, 5, 4], head: -16, thigh: [54, 6], knee: [52, 40], foot: [0, 0], arm: [22, 8], elbow: [50, 46] };
+export const STANCE: Shape = { tilt: 16, rel: [5, 5, 4], head: -16, thigh: [54, 6], knee: [52, 40], foot: [0, 0], arm: [22, 8], elbow: [50, 46] };
 /** Seconds to change from one of these to the next, and height above the ground. */
 const CHANGE = .08, SKIM = .045;
 /** Share of the top speed it starts with, and below which it is braking. */
