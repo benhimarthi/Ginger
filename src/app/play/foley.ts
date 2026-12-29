@@ -21,12 +21,12 @@ export class Foley {
   private hit(name: string, gain: number, rate = 1, pan = 0) { this.out.play(name, clamp(this.about(gain, .12), 0, 1), this.about(rate), pan); }
 
   private wing = false; private loop = false; private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
-  private loads = 0; private low = new Set<Puppet>();
+  private loads = 0; private gun: unknown = null; private low = new Set<Puppet>();
   /** Shots, what they hit, the magazine, and those who fall. */
   guns(fight: Fight) {
     const [me, ...others] = fight.all, x = me.centre(0).x, { gun } = me.brain, pan = (at: number) => clamp((at - x) / 10, -.7, .7), far = (at: number) => 1 / (1 + Math.abs(at - x) / 14);
-    for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') this.hit('shot', .75 * far(q.centre(0).x), 1 / Math.sqrt(q.brain.gun.kind.power), pan(q.centre(0).x));
-    if (gun.clicked) this.hit('mag', .4, 1.5);
+    for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') this.hit('shot', .75 * Math.sqrt(q.brain.gun.kind.power) * far(q.centre(0).x), 1 / Math.sqrt(q.brain.gun.kind.power), pan(q.centre(0).x));
+    if (gun.clicked) this.hit('mag', .4, 1.5); if (gun !== this.gun) { if (this.gun) this.hit('rack', .4, 1.2); this.gun = gun; }
     const l = gun.loading ?? 0; if (this.loads < .5 && l >= .5) this.hit('mag', .8); if (this.loads < .84 && l >= .84) this.hit('rack', .6); this.loads = l;
     for (const m of fight.shots.marks) if (!m.age) m.flesh ? this.hit('body', .5 * far(m.at.x), 1.5, pan(m.at.x)) : this.hit('wall', .3 * far(m.at.x), 1.6, pan(m.at.x));
     for (const q of others) { const down = q.state === 'down'; if (down && !this.low.has(q)) this.hit('body', .7 * far(q.centre(0).x), .9, pan(q.centre(0).x)); down ? this.low.add(q) : this.low.delete(q); }

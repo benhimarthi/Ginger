@@ -47,7 +47,7 @@ import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { Creep, LIES } from './creep';
 import { Grapple } from './grapple';
 import { Zip } from './zip';
-import { Gun, BARREL } from './gun';
+import { Gun, BARREL, CARBINE, PISTOL } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
 import { Water, type Pool } from '../water';
@@ -456,7 +456,7 @@ export class Body {
     this.act(dt); this.hookOn(dt); this.gunOn(dt); if (!this.taut) input.move = move;
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
-  readonly guns = [new Gun()]; gun = this.guns[0];
+  readonly guns = [new Gun(PISTOL), new Gun(CARBINE)]; gun = this.guns[0]; private next: Gun | null = null;
   /** Bodies he could shoot at. */
   foes: readonly Vec[] = [];
   /** Where to point it, from the shoulders. */
@@ -473,12 +473,16 @@ export class Body {
       const near = this.foes.map(q => ({ x: q.x - s.x, y: q.y - s.y - BARREL })).filter(q => Math.hypot(q.x, q.y) < 25).sort((a, b) => Math.hypot(a.x, a.y) + (a.x * this.facing < 0 ? 9 : 0) - Math.hypot(b.x, b.y) - (b.x * this.facing < 0 ? 9 : 0))[0];
       this.mark = input.aim ?? near ?? { x: Math.sign(this.wants) || this.facing, y: 0 };
     } else this.shootAsk = Math.max(0, this.shootAsk - dt);
+    if (input.swap) { input.swap = false; const { guns } = this; this.next = guns[(guns.indexOf(this.next ?? gun) + 1) % guns.length]; }
+    if (this.next === gun) { this.next = null; gun.ready(); }
+    if (this.next && !gun.drawn) { this.gun = this.next; this.next = null; if (able) this.gun.ready(); gun.fired = null; this.gunOn(dt); return; }
+    const away = !!this.next; if (away && input.shoot) { this.later = true; input.shoot = false; } // as soon as he has the other one
     const wrong = this.behind; if (wrong && Math.abs(this.vx) < 1.1) this.turnBack(); else if (wrong && input.shoot) this.later = true;
-    const fire = input.shoot && !wrong || this.later && !wrong; if (!wrong || !this.shootAsk) this.later = false; input.shoot = false;
-    if (!gun.drawn && !(able && (input.pointing || fire))) { gun.fired = null; gun.clicked = false; gun.step(dt, p, { able: false, point: null, holds: false, fire: false, arms: [false, false], skill: 1, moves: 0, heavy: 1, any: () => .5 }); return; }
+    const fire = !away && !wrong && (input.shoot || this.later); if (!away && !wrong || !this.shootAsk) this.later = false; input.shoot = false;
+    if (!gun.drawn && !(able && (input.pointing || fire || gun.raised))) { gun.fired = null; gun.clicked = false; gun.step(dt, p, { able: false, point: null, holds: false, fire: false, arms: [false, false], skill: 1, moves: 0, heavy: 1, any: () => .5 }); return; }
     // Hips and legs go on with what they do; only what is above them leans into the shot, and back with the kick.
     const k = smooth(gun.out), q = this.pose = leaned(this.pose, k * (LEANS - gun.points * .14 - 3.2 * gun.pushed), k * .22);
-    gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: input.pointing || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any() });
+    gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: input.pointing || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any(), away });
   }
   /** Asked for while he still turns round. */
   private later = false;
