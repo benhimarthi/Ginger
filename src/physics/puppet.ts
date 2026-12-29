@@ -279,7 +279,7 @@ export class Puppet {
     else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
   }
   private fall(dv: number) {
-    this.haul = null; this.state = 'down'; this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope(); this.brain.hook.stow();
+    this.haul = null; this.state = 'down'; this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope(); this.brain.hook.stow();
     this.last.result = 'knocked down';
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); });
   }
@@ -410,6 +410,7 @@ export class Puppet {
 
   // ---------- every tick ----------
   step(dt: number) {
+    for (const m of this.brain.mounts) m.rest(dt); // also while he lies on the ground
     const b = this.brain;
     this.timer += dt; b.recharge(dt);
     this.burn(dt); this.struck = this.ripped = null;

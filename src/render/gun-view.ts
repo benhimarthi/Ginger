@@ -1,4 +1,5 @@
 import { KNOB, PUMPS, type Firearm, type Gun } from '../domain/body/gun';
+import type { Heavy } from '../domain/body/heavy';
 import type { Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import type { Shots } from '../domain/shots';
@@ -51,6 +52,33 @@ export function gunView(S: Shapes, kind: Firearm) {
       if (out < last && on) { flown = 0; from = q(.03, .08); fall = { x: -f * 1.6, y: 2.6 }; spin = 0; } last = out;
       if (from) { fall.y -= 10 * dt; from = { x: from.x + fall.x * dt, y: from.y + fall.y * dt }; spin += dt * 25; put(shell, from, spin); shell.scaling.set(.035 * big, .016, 1); if (flown > .55) from = null; } shell.setEnabled(!!from);
       const m = q(MUZZLE.out, MUZZLE.up); dots.forEach((d, i) => { const u = .5 + i * .55, show = on && held && to !== null && gun.out >= 1 && u < to; d.setEnabled(show); if (show) put(d, { x: m.x + c * f * u, y: m.y + s * u }); });
+    },
+  };
+}
+/** The heavy machine gun on its tripod: along the barrel from the point it turns on. */
+export function heavyView(S: Shapes) {
+  const box = S.piece([
+    { hex: COLOR.gun, z: 1.9, a: v(-.34, .01), b: v(.2, .01), w: .15 }, { hex: COLOR.ink, z: 1.88, a: v(-.3, .07), b: v(.12, .07), w: .03 }, { hex: COLOR.ink, z: 1.92, a: v(-.42, .075), b: v(-.42, -.075), w: .035 }, { hex: COLOR.ink, z: 1.91, a: v(-.42, .05), b: v(-.33, .035), w: .02 }, { hex: COLOR.ink, z: 1.91, a: v(-.42, -.05), b: v(-.33, -.025), w: .02 }, // the housing and the two handles
+    { hex: COLOR.ink, z: 1.88, a: v(-.24, .085), b: v(-.24, .14), w: .016 }, { hex: COLOR.ink, z: 1.88, a: v(1.03, .02), b: v(1.03, .07), w: .014 }, // sights
+    { hex: COLOR.gun, z: 1.89, a: v(.2, 0), b: v(.44, 0), w: .085 }, ...[.24, .3, .36, .42].map(x => ({ hex: COLOR.ink, z: 1.87, a: v(x - .012, 0), b: v(x + .012, 0), w: .03 })), // the jacket and its holes
+    { hex: COLOR.olive, z: 1.8, a: v(-.15, -.16), b: v(.09, -.16), w: .19 }, { hex: COLOR.ink, z: 1.79, a: v(-.15, -.085), b: v(.09, -.085), w: .02 }, { hex: COLOR.ink, z: 1.95, a: v(0, -.02), b: v(0, -.12), w: .1 }, // the box of rounds
+  ]);
+  const barrel = S.box(COLOR.ink, 1.93), brake = S.box(COLOR.ink, 1.92), bolt = S.box(COLOR.ink, 1.86), belt = Array.from({ length: 4 }, () => S.box(COLOR.info, 1.78)), legs = Array.from({ length: 3 }, (_, i) => S.box(i === 1 ? COLOR.ink : COLOR.gun, 2 + i * .02)), feet = legs.map(() => S.box(COLOR.ink, 1.99)), hub = S.circle(COLOR.ink, 1.97, .055), flash = [S.triangle(COLOR.info, 1.7), S.triangle(COLOR.white, 1.68)], steam = Array.from({ length: 5 }, () => S.circle(COLOR.mark, 1.6, 1)), dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), cases = Array.from({ length: 6 }, () => ({ m: S.box(COLOR.info, 1.66), at: v(0, 0), go: v(0, 0), t: 9, a: 0 }));
+  let glow = -1, time = 0, next = 0, last = 9;
+  return {
+    /** `to`: he is taking aim at this distance; `ground` for its feet. */
+    draw(g: Heavy, ground: (x: number) => number, to: number | null, dt: number) {
+      time += dt; const c = g.pivot, t = g.turn, wide = Math.abs(t) < .15 ? .15 * (Math.sign(t) || g.way) : t, a = g.tilt, C = Math.cos(a), N = Math.sin(a), q = (x: number, y: number): Vec => ({ x: c.x + (x * C - y * N) * wide, y: c.y + x * N + y * C }), back = .06 * Math.max(0, 1 - g.since / .08);
+      put(box, c, a * Math.sign(wide)); box.scaling.x = wide; span(barrel, q(.4 - back * .4, 0), q(1.02 - back * .4, 0), .042); span(brake, q(1 - back * .4, 0), q(1.1 - back * .4, 0), .062); span(bolt, q(-.14 - back, .035), q(-.06 - back, .035), .03);
+      const hot = Math.round(g.heat * 8); if (hot !== glow) { glow = hot; const k = Math.max(0, hot / 8 - .25) / .75, hex = '#' + [[0x15, 0xe0], [0x17, 0x40], [0x1c, 0x1f]].map(([p, r]) => Math.round(p + (r - p) * k).toString(16).padStart(2, '0')).join(''); S.tint(barrel, hex); S.tint(brake, hex); }
+      belt.forEach((m, i) => { const on = g.rounds > i * 2; m.setEnabled(on); if (on) { const y = -.075 + i * .03; span(m, q(-.05, y), q(.05, y), .014); } });
+      const down = { x: c.x, y: c.y - .12 }, k = g.lift; hub.position.set(c.x, c.y - .1, 1.97);
+      [-.52, .06, .42].forEach((x, i) => { const X = c.x + x, stands = { x: X, y: Math.max(c.y - 1.5, ground(X)) }, folded = q(-.5 + i * .05, -.2 - i * .02), foot = { x: stands.x + (folded.x - stands.x) * k, y: stands.y + (folded.y - stands.y) * k }; span(legs[i], down, foot, .04); const flat = k < .5; feet[i].setEnabled(flat); if (flat) span(feet[i], { x: foot.x - .06, y: foot.y + .015 }, { x: foot.x + .06, y: foot.y + .015 }, .03); });
+      const shot = g.since < .04; flash.forEach((m, i) => { m.setEnabled(shot); if (shot) { const l = i ? .17 : .33; put(m, q(1.1 + l / 2.2, 0), wide > 0 ? a : Math.PI - a); m.scaling.set(l, i ? .08 : .15, 1); } });
+      if (g.since < last) { const s = cases[next++ % cases.length]; s.at = q(-.05, .09); s.go = v(-Math.sign(wide) * (1 + Math.random()), 2 + Math.random()); s.t = 0; } last = g.since;
+      for (const s of cases) { s.t += dt; const on = s.t < .55; s.m.setEnabled(on); if (on) { s.go.y -= 10 * dt; s.at.x += s.go.x * dt; s.at.y += s.go.y * dt; s.a += dt * 25; put(s.m, s.at, s.a); s.m.scaling.set(.075, .02, 1); } }
+      steam.forEach((m, i) => { const u = (time * .7 + i / 5) % 1, on = g.overheated || g.heat > .8; m.setEnabled(on); if (on) { const h = q(.5 + i * .11, .03); put(m, { x: h.x + Math.sin(time * 3 + i) * .03, y: h.y + u * .5 }); const r = .02 + .05 * Math.sin(Math.PI * u); m.scaling.set(r, r, 1); } });
+      const m = g.muzzle(); dots.forEach((d, i) => { const u = .5 + i * .55, on = to !== null && g.out >= 1 && g.round && u < to; d.setEnabled(on); if (on) put(d, { x: m.x + C * g.way * u, y: m.y + N * u }); });
     },
   };
 }

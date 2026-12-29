@@ -135,7 +135,7 @@ export const ROOFS = [{ from: -78, to: -92, y: 2.9 }, { from: -94.6, to: -106, y
 /** Beyond the platforms: a tower high enough to die from the fall. */
 export const TOWER = { from: 150, to: 155, y: 22.5, foot: 6.5 };
 /** The shooting range: where he starts, and who stands there to be shot at. */
-export const RANGE = { from: -178, foes: [-184.5, -190, -198] };
+export const RANGE = { from: -178, heavy: -175.4, foes: [-184.5, -190, -198] };
 /** At the far left, for the wingsuit: a tower to leap from, and further on a ramp to be flung off by the hook. Both to the right. */
 export const CLIFF = { from: -327, to: -318, y: 42 };
 export const RAMP = { from: -292, to: -284, up: 3.6 };

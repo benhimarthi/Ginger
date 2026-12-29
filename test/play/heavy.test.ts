@@ -1,0 +1,43 @@
+import { expect, it } from 'vitest';
+import { Heavy, HEAVY } from '../../src/domain/body/heavy';
+import { IDLE, type Commands } from '../../src/domain/pose';
+import { course, Decks, GAPS, RANGE, SLABS } from '../../src/domain/terrain';
+import { Fight } from '../../src/physics/fight';
+import { Puppet } from '../../src/physics/puppet';
+
+const DT = 1 / 120, once = (t: number, ...at: number[]) => at.some(w => Math.abs(t - w) < DT / 2), AT = RANGE.heavy;
+function scene(control = .5, from = AT + 1.2, foes: number[] = [...RANGE.foes]) {
+  const p = new Puppet(course, from, [], SLABS), b = p.brain, m = new Heavy(AT, -1, course(AT)), d = new Decks(course, SLABS, GAPS); b.control = control; b.place(from, -1, .95); b.mounts = [m];
+  const all = foes.map(x => { const q = new Puppet(course, x, [], SLABS); q.brain.place(x, 1, .95); return q; }), fight = new Fight(q => d.inside(q), [p, ...all]), shots: { t: number; dir: { x: number; y: number }; from: { x: number; y: number } }[] = []; let t = 0;
+  return { p, b, m, all, shots, run(s: number, does: (t: number) => Partial<Commands>, each: () => void = () => {}) { for (const end = t + s; t < end - DT / 2; t += DT) { Object.assign(b.input, IDLE, does(t)); fight.look(); p.step(DT); if (b.gun.fired) shots.push({ t, dir: b.gun.fired.dir, from: b.gun.fired.from }); fight.step(DT); each(); } } };
+}
+it('next to it he takes hold of it: both hands on the handles, his own gun put away', () => {
+  const r = scene(); r.b.gun.ready(); r.run(1, () => ({})); expect(r.b.gun.drawn).toBe(true); expect(r.b.mountNear).toBe(r.m); r.run(1.2, t => ({ stow: once(t, 1) }));
+  expect(r.b.post).toBe(r.m); expect(r.b.gun).toBe(r.m); expect(r.b.guns.every(g => !g.drawn)).toBe(true); for (const h of r.b.pose.hands) expect(Math.hypot(h.x - r.m.handles.x, h.y - r.m.handles.y)).toBeLessThan(.06);
+});
+it('too far away there is nothing to take hold of', () => { const r = scene(.5, AT + 3); r.run(1, t => ({ stow: once(t, .5) })); expect(r.b.post).toBeNull(); expect(r.b.gun.raised, 'he draws his own').toBe(true); });
+it('it goes on firing while the trigger is held, and hits hard', () => {
+  const r = scene(); r.run(3.2, t => ({ stow: once(t, .2), pointing: t > 1.2 && t < 3 })); expect(r.shots.length).toBeGreaterThan(12); expect(r.shots.length).toBeLessThan(18); expect(r.all.every(q => q.dead)).toBe(true); for (const s of r.shots) expect(s.dir.x).toBeLessThan(0); const n = r.shots.length; r.run(1, () => ({})); expect(r.shots).toHaveLength(n);
+});
+it('told to shoot the other way he walks round it first, and never fires the wrong way', () => {
+  const r = scene(1); r.run(1.2, t => ({ stow: once(t, .2) })); r.run(4, () => ({ pointing: true, aim: { x: 9, y: 1 } })); expect(r.b.facing).toBe(1); expect(r.b.x).toBeLessThan(AT); expect(r.shots.length).toBeGreaterThan(5); for (const s of r.shots) { expect(s.dir.x).toBeGreaterThan(0); expect(s.from.x).toBeGreaterThan(AT); }
+});
+it('it points only so high and so low', () => { const r = scene(1); r.run(1.2, t => ({ stow: once(t, .2) })); for (const [y, most] of [[9, 48], [-9, -24]]) { r.run(1.5, () => ({ pointing: true, aim: { x: -1.5, y } })); expect(Math.abs(r.m.tilt * 180 / Math.PI - most)).toBeLessThan(4); } });
+it('after too long a burst it has to cool down, and the belt runs out after a hundred', () => {
+  const r = scene(1, AT + 1.2, []); let hot = 0; r.run(1, t => ({ stow: once(t, .2) })); r.run(8, () => ({ pointing: true, aim: { x: -9, y: 0 } }), () => { hot += +r.m.overheated; }); expect(hot * DT).toBeGreaterThan(1.5); expect(r.shots.length).toBeGreaterThan(45); expect(r.shots.length).toBeLessThan(65);
+  r.m.rounds = 3; r.m.heat = 0; r.m.overheated = false; const n = r.shots.length; r.run(1.5, () => ({ pointing: true, aim: { x: -9, y: 0 } })); expect(r.shots.length - n).toBe(3); expect(r.m.loading).not.toBeNull(); r.run(2.5, () => ({})); expect(r.m.rounds).toBe(HEAVY.rounds);
+});
+it.each([0, 1])('he picks it up, carries it slowly and sets it down somewhere else (mastery %s)', c => {
+  const r = scene(c); r.run(1.2, t => ({ stow: once(t, .2) })); r.run(1.6, t => ({ swap: once(t, 1.4) })); expect(r.m.lift).toBe(1); let fast = 0; r.run(3, () => ({ move: -1, run: 1, sprint: 1 }), () => { fast = Math.max(fast, -r.b.vx); }); expect(fast).toBeGreaterThan(.5); expect(fast).toBeLessThan(1.2); expect(r.p.state).toBe('up');
+  for (const [i, h] of r.b.pose.hands.entries()) expect(Math.hypot(h.x - r.m.pivot.x, h.y - r.m.pivot.y), `hand ${i} on it`).toBeLessThan(.32);
+  r.run(1.6, t => ({ swap: once(t, 5.9) })); expect(r.m.lift).toBe(0); expect(r.m.at.x).toBeLessThan(AT - 1); expect(r.m.at.y).toBeCloseTo(course(r.m.at.x), 2); expect(r.b.post, 'and he is behind it').toBe(r.m); r.run(1.5, () => ({ pointing: true })); expect(r.shots.length).toBeGreaterThan(5);
+});
+it.each([['walks away', { move: 1 }], ['jumps', { jump: true }], ['flips', { flip: true }]] as const)('he lets go when he %s, and has his own gun again', (_, does) => {
+  const r = scene(.8); r.run(1.2, t => ({ stow: once(t, .2) })); expect(r.b.post).toBe(r.m); r.run(.5, () => does); r.run(1.5, () => ({})); expect(r.b.post).toBeNull(); expect(r.b.gun).toBe(r.b.guns[0]); expect(r.m.manned).toBe(false); expect(r.p.state).toBe('up');
+});
+it('dropped or knocked down with it, it comes to stand on the ground, and he can take it again', () => {
+  for (const knocked of [false, true]) {
+    const r = scene(.8); r.run(1.2, t => ({ stow: once(t, .2) })); r.run(2, t => ({ swap: once(t, 1.4) })); expect(r.m.lift).toBe(1); if (knocked) r.p.blast({ x: r.b.x + .7, y: r.b.pose.pelvis.y }, 1); r.run(1, t => ({ jump: !knocked && once(t, 3.3) })); expect(r.b.post).toBeNull();
+    r.run(1, () => ({})); expect(r.m.lift).toBe(0); expect(r.m.pivot.y - course(r.m.at.x)).toBeCloseTo(1.14, 1); expect(r.shots).toHaveLength(0);
+  }
+});

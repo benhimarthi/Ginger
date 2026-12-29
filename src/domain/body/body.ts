@@ -47,6 +47,7 @@ import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { Creep, LIES } from './creep';
 import { Grapple } from './grapple';
 import { Zip } from './zip';
+import { Heavy, STANDS as BEHIND } from './heavy';
 import { Gun, AK47, BARREL, CARBINE, PISTOL, SHOTGUN } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
@@ -456,12 +457,12 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; this.wants = move; if (this.taut || this.behind) input.move = 0;
-    this.backs = input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
+    const { input } = this, { move } = input; this.wants = move; this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0;
+    this.backs = this.post ? this.steps : input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
     this.act(dt); this.hookOn(dt); this.gunOn(dt); if (!this.taut) input.move = move;
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
-  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN), new Gun(AK47)]; gun = this.guns[0]; private next: Gun | null = null;
+  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN), new Gun(AK47)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
   /** Bodies he could shoot at. */
   foes: readonly Vec[] = [];
   /** Where to point it, from the shoulders. */
@@ -471,6 +472,7 @@ export class Body {
   /** He wants to shoot at something behind him: he stops and turns round first. */
   private get behind() { return this.shootAsk > 0 && !!this.mark && this.mark.x * this.facing < -.2 && this.grounded && this.mayShoot; }
   private gunOn(dt: number) {
+    if (this.input.stow) { const m = this.mountNear; if (m) { this.input.stow = false; this.grab(m); } } if (this.post) { this.manOn(this.post, dt); return; }
     const { input, gun, pose: p } = this, s = mix(p.shoulders[0], p.shoulders[1], .5), dash = this.turn_ instanceof Dash && gun.raised /* it stays in his hand, but he shoots only afterwards */, able = this.mayShoot || dash;
     if (!able && gun.raised) this.again = true; if (this.handsFull) this.again = false;
     if (dash && input.shoot) { this.later = true; input.shoot = false; }
@@ -494,16 +496,56 @@ export class Body {
     const k = smooth(gun.out) * (1 - smooth(gun.carried)), q = this.pose = leaned(this.pose, k * (LEANS - gun.points * .14 - 3.2 * gun.pushed), k * .22);
     gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: points || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any(), away, pulls: points && !wrong && !away, ground: this.ground, speed: Math.abs(this.vx) });
   }
+  // ---------- the heavy machine gun ----------
+  /** Those that stand about, and the one he has his hands on. */
+  mounts: readonly Heavy[] = []; post: Heavy | null = null;
+  /** Backwards or forwards to his place behind it; seconds he has been trying to get there, and to get away. */
+  private steps = false; private tries = 0; private leaves = 0; private down = false;
+  /** One within reach, if his hands are free for it. */
+  get mountNear() { return !this.post && this.arms > 1 && this.grounded && this.jumpT < 0 && this.mayShoot && !this.sliding ? this.mounts.find(m => !m.manned && !m.lift && Math.abs(m.at.x - this.x) < 1.25 && Math.abs(m.at.y - this.ground(this.x)) < .4) ?? null : null; }
+  /** Takes hold of it, from the side he is on. */
+  private grab(m: Heavy) { this.gun.holster(); this.again = this.later = false; this.next = null; this.post = m; m.manned = true; m.way = this.x <= m.at.x ? 1 : -1; this.tries = this.leaves = 0; this.down = false; this.owned = this.gun; }
+  private owned: Gun | null = null;
+  /** Lets go of it, whatever he does with it. */
+  letGoOfGun() { const { post } = this; if (!post) return; post.leave(this.ground); this.post = null; if (this.owned) this.gun = this.owned; this.owned = null; this.steps = false; this.shootAsk = 0; this.gun.fired = null; }
+  /** Before he moves: what he does with his feet while he has it. */
+  private tend(dt: number) {
+    const { input, post } = this; this.steps = false; if (!post) return;
+    if (!this.mayShoot || this.arms < 2 || !this.grounded || this.jumpT >= 0 || this.sliding || input.jump || input.flip || input.forth || input.back) { this.letGoOfGun(); return; }
+    input.crouch = false; input.sprint = 0;
+    if (post.hauled) { input.run = 0; if (post.lift < 1 || this.down) input.move = 0; return; }
+    this.leaves = input.move ? this.leaves + dt : 0; const d = post.stand - this.x, far = Math.abs(d); this.tries = far > .3 ? this.tries + dt : 0;
+    if (this.leaves > .25 || this.tries > 4) { this.letGoOfGun(); return; }
+    input.run = 0; input.move = far > .06 ? Math.sign(d) * clamp(far * 1.6, .3, 1) : 0; this.steps = d * this.facing < 0 && far < 1.1;
+    if (far < .4 && this.facing !== post.way && Math.abs(this.vx) < 1.2) { this.turnBack(); this.steps = d * this.facing < 0; }
+  }
+  /** Behind it, or with it in his arms. */
+  private manOn(m: Heavy, dt: number) {
+    const { input } = this, s = mix(this.pose.shoulders[0], this.pose.shoulders[1], .5), skill = this.control;
+    if (this.gun !== m) { if (this.gun.drawn) { this.gun.step(dt, this.pose, { able: false, point: null, holds: false, fire: false, arms: [false, false], skill: 1, moves: 0, heavy: 1, any: () => .5 }); this.gun.fired = null; return; } this.gun = m; }
+    if (input.stow) { input.stow = false; if (m.hauled) this.down = true; else { this.letGoOfGun(); return; } }
+    if (input.swap) { input.swap = false; if (m.hauled) this.down = true; else if (m.out >= 1) { m.hauled = true; this.down = false; } }
+    const shoots = input.pointing || input.shoot;
+    if (m.hauled) {
+      if (shoots && m.lift >= 1) this.down = true; input.shoot = false;
+      if (this.down && m.lift >= 1) { const x = this.x + this.facing * BEHIND; if (Math.abs(this.ground(x) - this.ground(this.x)) > .35 || this.decks.within(x, .4)) this.down = false; } // nowhere to put it
+      const p = this.pose = leaned(this.pose, Math.sin(Math.PI * m.lift) * .4 - .1 * m.lift); if (m.haul(dt, p, this.down, skill, this.ground)) { m.hauled = this.down = false; } m.hold(p); return;
+    }
+    if (shoots) this.shootAsk = .3; else this.shootAsk = Math.max(0, this.shootAsk - dt); input.shoot = false;
+    const { aim } = input, c = m.pivot, near = this.foes.filter(q => Math.abs(q.x - c.x) < 45).sort((a, b) => Math.abs(a.x - c.x) + ((a.x - c.x) * m.way < 0 ? 60 : 0) - Math.abs(b.x - c.x) - ((b.x - c.x) * m.way < 0 ? 60 : 0))[0];
+    const to = !this.shootAsk ? null : aim ? Math.hypot(aim.x, aim.y) < 1.2 ? { x: c.x + aim.x * 9, y: c.y + aim.y * 9 } : { x: s.x + aim.x, y: s.y + aim.y + BARREL } : near ?? { x: c.x + m.way * 9, y: c.y };
+    const p = this.pose = leaned(this.pose, smooth(m.out) * (.12 + m.points * .1 - 1.6 * m.pushedBack)); m.man(dt, p, { ready: Math.abs(m.stand - this.x) < .22 && this.facing === m.way, to, pulls: shoots, skill, any: () => this.any() }); m.hold(p);
+  }
   /** Asked for while he still turns round. */
   private later = false;
   /** He had it in his hand when a short move, such as a roll or a flip, took his hands: then he draws it again. */
   private again = false;
   /** He has a gun in his hand, or will have it back in a moment. */
-  get armed() { return this.gun.raised || this.again; }
+  get armed() { return !this.post && this.gun.raised || this.again; }
   /** What keeps his hands for longer; after that it stays away. */
   private get handsFull() { return !this.hook.free || this.input.aiming || this.line.wanted || !!(this.taut || this.swing || this.cling || this.along || this.glide || this.zip || this.rungs || this.creep || this.hang || this.swim) || !this.arms; }
   private act(dt: number) {
-    this.footwork.wide = this.gun.raised && this.gun.drawn && this.gun.carried < .5 && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
+    this.footwork.wide = !!this.post && !this.post.hauled && !this.input.move && Math.abs(this.vx) < .5 || this.gun.raised && this.gun.drawn && this.gun.carried < .5 && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
     this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = this.slammed = 0; this.torn = this.slipped = null; this.skids = false;
     this.time += dt; this.decks.settle(this.height.x); this.squeeze();
     this.followTargets(dt);
@@ -926,7 +968,7 @@ export class Body {
   place(x: number, facing: Facing, height: number, lying: Pose | null = null) {
     if (lying) this.decks.settle(lying.pelvis.y, true); else this.decks.clear(); if (lying) this.decks.squeeze(TALL, x, bones(lying));
     const g = this.ground(x);
-    this.letGoOfRope(); this.hook.stow(); this.hookAsk = this.shootAsk = 0; this.left = null; this.rungs = null; this.offEdge = 0; this.lowering = false; this.pushing = 0; this.limp = null;
+    this.letGoOfGun(); this.letGoOfRope(); this.hook.stow(); this.hookAsk = this.shootAsk = 0; this.left = null; this.rungs = null; this.offEdge = 0; this.lowering = false; this.pushing = 0; this.limp = null;
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
     this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = this.creep = null; this.climbAsk = this.underAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.onward = false; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
@@ -972,7 +1014,7 @@ export class Body {
     const way = Math.sign(input.move), stroll = Math.abs(input.move) * this.walkSpeed;
     const aimed = clamp(this.steadies.step(this.takesAim ? 1 : 0, 3, 1, dt), 0, 1), sure = clamp((this.control - RUNS_AIMING) / (1 - RUNS_AIMING), 0, 1), fastest = lerp(AIMS[0], AIMS[1], sure);
     const wish = this.backs ? (input.crouch ? CREEP : 1) * lerp(BACKS[0], lerp(BACKS[1], BACKS_RUN, sure), Math.max(input.run, input.sprint)) * Math.abs(input.move) : input.crouch ? stroll * CREEP + (this.runSpeed * CREEP_RUN - this.walkSpeed * CREEP) * Math.max(input.run, input.sprint) : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
-    const pace = this.takesAim && !this.backs ? Math.min(wish, fastest) : wish;
+    const pace = this.post?.lift ? Math.min(wish, lerp(.65, 1.05, this.control) / Math.sqrt(this.heavy)) : this.takesAim && !this.backs ? Math.min(wish, fastest) : wish;
     // Slope under the body and a little ahead, along the way it faces. Faster means looking further.
     const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = slopeOf(this.ground, eye, .45) * this.facing;
     const climb = this.climb.step(this.grounded ? clamp(rise, -.8, .8) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);

@@ -10,8 +10,9 @@ import { ScreenPad } from '../../input/screen-pad';
 import { MAX_GRENADES, Puppet } from '../../physics/puppet';
 import { PARTS } from '../../physics/parts';
 import { BARREL } from '../../domain/body/gun';
+import { Heavy } from '../../domain/body/heavy';
 import { Fight } from '../../physics/fight';
-import { gunView, shotsView } from '../../render/gun-view';
+import { gunView, heavyView, shotsView } from '../../render/gun-view';
 import { characterView } from '../../render/character-view';
 import { barView } from '../../render/bar-view';
 import { coilView } from '../../render/coil-view';
@@ -40,7 +41,9 @@ const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
 const COILS = COIL_AT.map(x => ({ x, y: surface(course, SLABS, x, 99) }));
 const luck = () => 1 + Math.floor(Math.random() * 2e9);
-let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck();
+/** The machine gun that stands about: it stays wherever he leaves it. */
+const mounts = [new Heavy(RANGE.heavy, -1, surface(course, SLABS, RANGE.heavy, 99))];
+let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck(); brain.mounts = mounts;
 /** Somebody to practise on: they stand on the range, get up again, and are whole again after a while. */
 const foes = RANGE.foes.map((x, i) => { const q = new Puppet(course, x, [], SLABS); q.wounds.seed = luck(); q.brain.luck = luck(); q.brain.control = [.75, .5, .2][i]; q.brain.place(x, 1, .9); return q; });
 const inside = new Decks(course, SLABS, GAPS), fight = new Fight(p => inside.inside(p), [puppet, ...foes], RANGE.foes.map(x => ({ x, way: 1 as const })));
@@ -49,7 +52,7 @@ const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), brea
 const waters = waterView(shapes, brain.waters, course);
 const coils = coilView(shapes, COILS.length), wings = wingView(shapes), sky = skyView(shapes);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
-const dummies = foes.map((_, i) => characterView(shapes, null, COLOR.dummy, 3.3 + i * .4)), firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes);
+const dummies = foes.map((_, i) => characterView(shapes, null, COLOR.dummy, 3.3 + i * .4)), heavies = mounts.map(() => heavyView(shapes)), firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
 
 const player = new Player(), foley = new Foley(player);
@@ -94,8 +97,9 @@ const PLACES = {
 type Place = keyof typeof PLACES;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
   const to = PLACES[id];
+  brain.letGoOfGun(); if (id === 'range') { const [m] = mounts; if (Math.abs(m.at.x - RANGE.heavy) > 30) m.at = { x: RANGE.heavy, y: surface(course, SLABS, RANGE.heavy, 99) }; } // carried off, it is back on the range
   const uses = brain.guns.indexOf(brain.gun);
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT); brain = puppet.brain; brain.gun = brain.guns[uses]; fight.all[0] = puppet; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
+  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT); brain = puppet.brain; brain.gun = brain.guns[uses]; brain.mounts = mounts; fight.all[0] = puppet; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
   for (const k of Object.keys(PLACES) as Place[]) if (k === id) $(k).setAttribute('aria-current', 'location'); else $(k).removeAttribute('aria-current');
   menu.hide();
@@ -117,7 +121,7 @@ function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected. Start opens and closes this menu.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons. Start opens this menu.');
-  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); { const { gun } = brain; put('k-gun', gun.loading !== null ? 'loading' : `${on ? n.gun : 'J'} · ${gun.rounds}`); put('ammo', `${gun.kind.name} · ${gun.loading !== null && !gun.kind.works ? 'loading' : `${gun.loading !== null ? 'loading, ' : ''}${gun.rounds} of ${gun.kind.rounds} rounds`}`); put('k-swap', on ? n.swap : 'K'); put('k-stow', on ? n.stow : 'L'); put('stows', brain.armed ? 'Holster' : 'Draw'); } dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
+  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); { const { gun } = brain; put('k-gun', gun.loading !== null ? 'loading' : `${on ? n.gun : 'J'} · ${gun.rounds}`); put('ammo', `${gun.kind.name} · ${gun.loading !== null && !gun.kind.works ? 'loading' : `${gun.loading !== null ? 'loading, ' : ''}${gun.rounds} of ${gun.kind.rounds} rounds`}`); put('k-swap', on ? n.swap : 'K'); put('k-stow', on ? n.stow : 'L'); const { post } = brain; put('stows', post ? post.hauled ? 'Set down' : 'Let go' : brain.mountNear ? 'Grab' : brain.armed ? 'Holster' : 'Draw'); put('swaps', post ? post.hauled ? 'Set down' : 'Pick up' : 'Switch'); if (post && brain.gun === post && (post.overheated || post.heat > .45)) put('ammo', `${gun.kind.name} · ${gun.rounds} rounds · ${post.overheated ? 'too hot, let it cool' : 'getting hot'}`); } dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   put('hurt', news());
   put('speed', Math.abs(brain.vx).toFixed(1)); put('high', brain.gliding ? ` · ${Math.max(0, brain.lift).toFixed(0)} m up` : '');
   const { line } = brain, left = line.broken ? 0 : Math.max(1, Math.round(line.left * 100)); put('rope', `Rope ${line.broken ? 'snapped' : left + '%'} · ${line.spares || 'no'} spare${line.spares === 1 ? '' : 's'}`);
@@ -137,7 +141,7 @@ function news() {
   if (puppet.scraped) return `Tripped on the line and was dragged ${puppet.scraped.far.toFixed(1)} m: ${Math.round(puppet.scraped.damage)} damage.${end}`;
   if (fell) return `Landed ${fell.badly ? 'badly ' : ''}at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
   const hit = fight.last; if (!b && hit && hit.age < 4) return `Hit the ${PARTS[hit.part].name.replace(/^(near|far) /, '')}: ${hit.damage} damage.${hit.dead ? ' Down for good. Back on the range in a moment.' : hit.down ? ' Knocked down.' : ''}`;
-  if (!b) return '';
+  if (!b) return brain.mountNear ? `A machine gun: press Grab (${gamepad.status === 'connected' ? buttonNames(gamepad.id).stow : 'L'}).` : '';
   if (puppet.health <= 0) return `The blast did ${b.damage} damage.${lost}${end}`;
   return `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : lost ? `.${lost}` : b.result === 'thrown' ? ', thrown.' : '.');
 }
@@ -155,7 +159,7 @@ shapes.engine.runRenderLoop(() => {
   const up = puppet.state === 'up';
   const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - course(limp.x)) : 0; // limp in the water he floats up
   const target = brain.hook.sight ?? (brain.tension === null ? null : brain.hook.head);
-  const aims = up && brain.gun.drawn && (controls.held.gun || brain.gun.raised && brain.gun.carried < .5) ? brain.gun.dir(brain.facing) : null;
+  const aims = up && brain.gun.drawn && (controls.held.gun || brain.gun.raised && brain.gun.carried < .5) ? brain.gun.dir(brain.post?.way ?? brain.facing) : null;
   const ring = brain.hook.aim && !brain.hook.aim.corner && !brain.hook.aim.surface && !brain.hook.aim.floor ? brain.hook.aim : null;
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? target ? clamp((target.x - brain.x) * .5, -4, 4) : aims ? aims.x * 2.9 : brain.gliding ? clamp(brain.vx * .36, -9, 9) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.gliding ? 1.9 : brain.hook.state === 'held' && brain.tension === null ? 1.15 : ring || brain.hook.marks.length || target ? 1.45 : aims ? .9 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
   power.draw(up ? brain.tension ?? brain.strength ?? brain.charge : 0, puppet.pose().head, undefined, up ? brain.loosening : 0);
@@ -169,7 +173,7 @@ shapes.engine.runRenderLoop(() => {
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed || brain.gliding);
   character.draw(shown, puppet.wounds.of);
   foes.forEach((q, i) => { const near = fight.awake(q); dummies[i].show(near); if (near) dummies[i].draw(q.pose(), q.wounds.of); });
-  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up && controls.held.gun && aims ? fight.reach(gun.muzzle(brain.facing), aims) : null, g !== gun || brain.arms > 0, real)); } bullets.draw(fight.shots);
+  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up && controls.held.gun && aims ? fight.reach(gun.muzzle(brain.facing), aims) : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => heavies[i].draw(m, x => surface(course, SLABS, x, m.at.y + .4), m === brain.gun && up && controls.held.gun && aims && !m.hauled ? fight.reach(m.muzzle(), aims) : null, real)); bullets.draw(fight.shots);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }); $('pads').classList.toggle('left', brain.facing < 0);
   report();
   shapes.scene.render();
