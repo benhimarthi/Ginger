@@ -19,11 +19,13 @@ export interface Held {
   forth: boolean;
   back: boolean;
   /** The grappling hook: held to choose a target, let go to throw. `aim` = which way it points, y upwards, or null. */
-  hook: boolean; aim: { x: number; y: number } | null;
+  hook: boolean;
+  /** The firearm: held to take aim, let go to fire. */
+  gun: boolean; aim: { x: number; y: number } | null;
 }
 export interface Source { read(): Held }
 
-export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, aim: null };
+export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, gun: false, aim: null };
 
 const DEAD = .18, WALK = .65;
 /** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */

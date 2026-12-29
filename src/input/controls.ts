@@ -5,7 +5,7 @@ import { NOTHING, type Held, type Source } from './source';
 export class Controls {
   /** What was held at the last read, for showing on screen. */
   held: Held = NOTHING;
-  /** Where it pointed last while the button of the hook is held. */
+  /** Where it pointed last while the button of the hook or the gun is held. */
   private aim: Held['aim'] = null;
   constructor(private sources: Source[]) {}
 
@@ -13,9 +13,9 @@ export class Controls {
     const was = this.held;
     this.held = this.sources.map(s => s.read()).reduce((a, b) => ({
       move: Math.abs(b.move) > Math.abs(a.move) ? b.move : a.move,
-      run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, duck: a.duck || b.duck, jump: a.jump || b.jump, up: a.up || b.up, hop: a.hop || b.hop, flip: a.flip || b.flip, forth: a.forth || b.forth, back: a.back || b.back, hook: a.hook || b.hook, aim: a.aim ?? b.aim,
+      run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, duck: a.duck || b.duck, jump: a.jump || b.jump, up: a.up || b.up, hop: a.hop || b.hop, flip: a.flip || b.flip, forth: a.forth || b.forth, back: a.back || b.back, hook: a.hook || b.hook, gun: a.gun || b.gun, aim: a.aim ?? b.aim,
     }), NOTHING);
-    const { move, run, sprint, crouch, jump, up, hop, flip, forth, back, hook } = this.held, aim = hook ? this.held.aim ?? this.aim : was.hook ? this.aim : null; this.aim = hook ? aim : null; // a stick springs back before the button is let go
-    return { move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim };
+    const { move, run, sprint, crouch, jump, up, hop, flip, forth, back, hook, gun } = this.held, now = hook || gun, aim = now ? this.held.aim ?? this.aim : was.hook || was.gun ? this.aim : null; this.aim = now ? aim : null; // a stick springs back before the button is let go
+    return { move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim, shoot: was.gun && !gun, pointing: gun };
   }
 }

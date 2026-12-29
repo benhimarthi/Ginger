@@ -1,6 +1,6 @@
 import { crouches, NOTHING, reachesUp, pace, type Held, type Source } from './source';
 
-type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back' | 'hook';
+type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back' | 'hook' | 'gun';
 
 /** A controller drawn on the page: works with fingers or the mouse, and shows what any other device is doing. */
 export class ScreenPad implements Source {
@@ -21,11 +21,11 @@ export class ScreenPad implements Source {
       b.addEventListener('keydown', e => { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) set(true); });
       b.addEventListener('contextmenu', e => e.preventDefault());
     }
-    // Dragged away from its button, the finger shows where the hook should go.
-    let from: { x: number; y: number } | null = null; const h = buttons.hook;
+    // Dragged away from its button, the finger shows where the hook or the shot should go.
+    for (const h of [buttons.hook, buttons.gun]) { let from: { x: number; y: number } | null = null;
     h.addEventListener('pointerdown', e => { from = { x: e.clientX, y: e.clientY }; this.aim = null; });
     h.addEventListener('pointermove', e => { if (!from) return; const x = e.clientX - from.x, y = from.y - e.clientY; if (Math.hypot(x, y) > 14) this.aim = { x, y }; });
-    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) h.addEventListener(end, () => { from = null; });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) h.addEventListener(end, () => { from = null; }); }
     addEventListener('blur', () => { this.down.clear(); this.x = this.y = 0; this.finger = -1; });
   }
   private tilt(e: PointerEvent) {
@@ -34,9 +34,9 @@ export class ScreenPad implements Source {
     this.x = x / d; this.y = y / d;
   }
   read(): Held {
-    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), hook = hit('hook'), s = this.finger < 0 ? NOTHING : pace(this.x);
+    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), hook = hit('hook'), gun = hit('gun'), s = this.finger < 0 ? NOTHING : pace(this.x);
     this.tapped.clear();
-    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: duck || crouches(this.x, this.y), duck, jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back, hook, aim: hook ? this.aim : null };
+    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: duck || crouches(this.x, this.y), duck, jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back, hook, gun, aim: hook || gun ? this.aim : null };
   }
   /** Mirror the final input, whichever device it came from. */
   show(h: Held) {

@@ -1,6 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
-import { clamp } from '../../domain/math';
-import { BEAMS, CHASMS, CLIFF, RAMP, COIL_AT, course, SOFT, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
+import { clamp, mix } from '../../domain/math';
+import { BEAMS, CHASMS, CLIFF, RAMP, RANGE, Decks, COIL_AT, course, SOFT, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
 import { LADDERS } from '../../domain/ladder';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
@@ -8,6 +8,10 @@ import { Keyboard } from '../../input/keyboard';
 import { Pointer } from '../../input/pointer';
 import { ScreenPad } from '../../input/screen-pad';
 import { MAX_GRENADES, Puppet } from '../../physics/puppet';
+import { PARTS } from '../../physics/parts';
+import { BARREL } from '../../domain/body/gun';
+import { Fight } from '../../physics/fight';
+import { gunView, shotsView } from '../../render/gun-view';
 import { characterView } from '../../render/character-view';
 import { barView } from '../../render/bar-view';
 import { coilView } from '../../render/coil-view';
@@ -37,20 +41,24 @@ const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
 const COILS = COIL_AT.map(x => ({ x, y: surface(course, SLABS, x, 99) }));
 const luck = () => 1 + Math.floor(Math.random() * 2e9);
 let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck();
+/** Somebody to practise on: they stand on the range, get up again, and are whole again after a while. */
+const foes = RANGE.foes.map((x, i) => { const q = new Puppet(course, x, [], SLABS); q.wounds.seed = luck(); q.brain.luck = luck(); q.brain.control = [.75, .5, .2][i]; q.brain.place(x, 1, .9); return q; });
+const inside = new Decks(course, SLABS, GAPS), fight = new Fight(p => inside.inside(p), [puppet, ...foes], RANGE.foes.map(x => ({ x, way: 1 as const })));
 drawTerrain(shapes, course, SLABS, GAPS, PANELS, SILLS); drawSoft(shapes, SOFT); drawLadders(shapes, LADDERS);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course), grapple = grappleView(shapes, RINGS, BEAMS, course);
 const waters = waterView(shapes, brain.waters, course);
 const coils = coilView(shapes, COILS.length), wings = wingView(shapes), sky = skyView(shapes);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
+const dummies = foes.map((_, i) => characterView(shapes, null, COLOR.dummy, 3.3 + i * .4)), pistol = gunView(shapes), bullets = shotsView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
 
 const player = new Player(), foley = new Foley(player);
 for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => menu.open || player.wake(), { passive: true });
 document.addEventListener('visibilitychange', () => (document.hidden || menu.open ? player.sleep() : player.wake()));
 
-const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back'), hook: $('hook') });
+const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back'), hook: $('hook'), gun: $('gun') });
 const menu = new Menu($<HTMLDialogElement>('menu'), $('open'), open => (open ? player.sleep() : player.wake())); $('resume').addEventListener('click', () => menu.hide());
-const pointer = new Pointer(canvas, () => controls.held.hook, (x, y) => { const p = view.toWorld(x, y), s = brain.pose.shoulders[0]; return { x: p.x - s.x, y: p.y - s.y }; });
+const pointer = new Pointer(canvas, () => controls.held.hook || controls.held.gun, (x, y) => { const p = view.toWorld(x, y), s = mix(brain.pose.shoulders[0], brain.pose.shoulders[1], .5); return { x: p.x - s.x, y: p.y - s.y - (controls.held.gun ? BARREL : 0) }; });
 const controls: Controls = new Controls([gamepad, new Keyboard(), screen, pointer]), stay = new StayLow();
 
 // ---------- feel ----------
@@ -80,13 +88,13 @@ addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.
 // ---------- places ----------
 /** Where the menu can take him. */
 const PLACES = {
-  crawl: { x: TUNNEL[0][1] + 3, way: -1 }, begin: { x: 0, way: 1 }, place: { x: ROOFS[0].from - 2, way: -1 }, slab: { x: SLABS[0].from - 3, way: 1 }, gaps: { x: GAPS[0].from - 5, way: 1 }, ropes: { x: ROPES[0].x - 4, way: 1 },
+  range: { x: RANGE.from, way: -1 }, crawl: { x: TUNNEL[0][1] + 3, way: -1 }, begin: { x: 0, way: 1 }, place: { x: ROOFS[0].from - 2, way: -1 }, slab: { x: SLABS[0].from - 3, way: 1 }, gaps: { x: GAPS[0].from - 5, way: 1 }, ropes: { x: ROPES[0].x - 4, way: 1 },
   ladder: { x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { x: LADDERS[1].wall - 3, way: LADDERS[1].way }, along: { x: CHASMS[0].from - 5, way: 1 }, sill: { x: SILLS[0].from - 2, way: 1 }, water: { x: POOLS[0].from - 4, way: 1 }, rings: { x: HOOK_PITS[0].from - 5, way: 1 }, wings: { x: CLIFF.to - 3, way: 1 }, ramp: { x: RAMP.from - 4, way: 1 }, soft: { x: SOFT[0].to + 3.5, way: -1 },
 } as const;
 type Place = keyof typeof PLACES;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
   const to = PLACES[id];
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT); brain = puppet.brain; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
+  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT); brain = puppet.brain; fight.all[0] = puppet; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
   for (const k of Object.keys(PLACES) as Place[]) if (k === id) $(k).setAttribute('aria-current', 'location'); else $(k).removeAttribute('aria-current');
   menu.hide();
@@ -99,7 +107,7 @@ $('mend').addEventListener('click', () => { puppet.mend(); menu.hide(); });
 const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: course(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
 $('grenade').addEventListener('click', drop);
 addEventListener('keydown', e => { if (e.code === 'KeyG' && !menu.open && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) drop(); });
-canvas.addEventListener('pointerdown', e => controls.held.hook || puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
+canvas.addEventListener('pointerdown', e => controls.held.hook || controls.held.gun || puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
 
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
 /** A dash button counts down the seconds until it works again. */
@@ -108,7 +116,7 @@ function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected. Start opens and closes this menu.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons. Start opens this menu.');
-  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
+  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); { const { gun } = brain; put('k-gun', gun.loading !== null ? 'loading' : `${on ? n.gun : 'J'} · ${gun.rounds}`); put('ammo', gun.drawn || brain.gun.rounds < gun.kind.rounds ? `${gun.kind.name} · ${gun.loading !== null ? 'loading' : `${gun.rounds} of ${gun.kind.rounds} rounds`}` : ''); } dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   put('hurt', news());
   put('speed', Math.abs(brain.vx).toFixed(1)); put('high', brain.gliding ? ` · ${Math.max(0, brain.lift).toFixed(0)} m up` : '');
   const { line } = brain, left = line.broken ? 0 : Math.max(1, Math.round(line.left * 100)); put('rope', `Rope ${line.broken ? 'snapped' : left + '%'} · ${line.spares || 'no'} spare${line.spares === 1 ? '' : 's'}`);
@@ -127,6 +135,7 @@ function news() {
   if (puppet.scraped?.why === 'crumbled') return `The ground was too weak: the hook tore out and he skidded ${puppet.scraped.far.toFixed(1)} m: ${Math.round(puppet.scraped.damage)} damage.${end}`;
   if (puppet.scraped) return `Tripped on the line and was dragged ${puppet.scraped.far.toFixed(1)} m: ${Math.round(puppet.scraped.damage)} damage.${end}`;
   if (fell) return `Landed ${fell.badly ? 'badly ' : ''}at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
+  const hit = fight.last; if (!b && hit && hit.age < 4) return `Hit the ${PARTS[hit.part].name.replace(/^(near|far) /, '')}: ${hit.damage} damage.${hit.dead ? ' Down for good. Back on the range in a moment.' : hit.down ? ' Knocked down.' : ''}`;
   if (!b) return '';
   if (puppet.health <= 0) return `The blast did ${b.damage} damage.${lost}${end}`;
   return `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : lost ? `.${lost}` : b.result === 'thrown' ? ', thrown.' : '.');
@@ -137,16 +146,17 @@ let bank = 0;
 shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read(); menu.read(gamepad.pad, real);
   if (menu.open) { report(); shapes.scene.render(); return; }
-  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
+  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } if (brain.input.shoot && !want.shoot) { want.shoot = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up', real);
   Object.assign(brain.input, want);
-  for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); debris.step(STEP, puppet); foley.step(STEP, puppet); }
+  for (bank += real; bank >= STEP; bank -= STEP) { fight.look(); puppet.step(STEP); fight.step(STEP); debris.step(STEP, puppet); debris.hits(fight.shots); foley.step(STEP, puppet); foley.guns(fight); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - course(limp.x)) : 0; // limp in the water he floats up
   const target = brain.hook.sight ?? (brain.tension === null ? null : brain.hook.head);
+  const aims = up && brain.gun.drawn && (controls.held.gun || brain.gun.raised) ? brain.gun.dir(brain.facing) : null;
   const ring = brain.hook.aim && !brain.hook.aim.corner && !brain.hook.aim.surface && !brain.hook.aim.floor ? brain.hook.aim : null;
-  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? target ? clamp((target.x - brain.x) * .5, -4, 4) : brain.gliding ? clamp(brain.vx * .36, -9, 9) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.gliding ? 1.9 : brain.hook.state === 'held' && brain.tension === null ? 1.15 : ring || brain.hook.marks.length || target ? 1.45 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
+  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? target ? clamp((target.x - brain.x) * .5, -4, 4) : aims ? aims.x * 2.9 : brain.gliding ? clamp(brain.vx * .36, -9, 9) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.gliding ? 1.9 : brain.hook.state === 'held' && brain.tension === null ? 1.15 : ring || brain.hook.marks.length || target ? 1.45 : aims ? .9 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
   power.draw(up ? brain.tension ?? brain.strength ?? brain.charge : 0, puppet.pose().head, undefined, up ? brain.loosening : 0);
   const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : shown.head; // above all of him, head down too
   breath.draw(puppet.breath, over, puppet.breath < 1 && !puppet.dead);
@@ -156,7 +166,9 @@ shapes.engine.runRenderLoop(() => {
   ropes.draw(puppet.ropes); waters.draw(brain.waters); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   wings.draw(shown, up ? brain.wings : 0, Math.hypot(brain.vx, 0), real); sky.draw(shown.pelvis, brain.gliding || brain.x < -152, course);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed || brain.gliding);
-  character.draw(puppet.pose(), puppet.wounds.of);
+  character.draw(shown, puppet.wounds.of);
+  foes.forEach((q, i) => { const near = fight.awake(q); dummies[i].show(near); if (near) dummies[i].draw(q.pose(), q.wounds.of); });
+  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; pistol.draw(shown, gun, one, !up, up && controls.held.gun && aims ? fight.reach(gun.muzzle(brain.facing), aims) : null, brain.arms > 0, real); } bullets.draw(fight.shots);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }); $('pads').classList.toggle('left', brain.facing < 0);
   report();
   shapes.scene.render();

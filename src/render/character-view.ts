@@ -11,23 +11,23 @@ const limb = (S: Maker, hex: string, z: number, w1: number, w2: number) => ({
 });
 
 /** The character, built only from boxes, circles and triangles; or only its outline filled with one colour. */
-export function characterView(shapes: Shapes, flat?: { hex: string; z: number }) {
-  const S = !flat ? shapes : {
+export function characterView(shapes: Shapes, flat?: { hex: string; z: number } | null, C: Pick<typeof COLOR, 'near' | 'far' | 'trunk' | 'skin' | 'hurt' | 'hurtTrunk' | 'hurtSkin'> = COLOR, deep = 0) {
+  const S: Maker = !flat ? deep ? { box: (h, z) => shapes.box(h, deep + z * .1), circle: (h, z, r) => shapes.circle(h, deep + z * .1, r), triangle: (h, z) => shapes.triangle(h, deep + z * .1) } : shapes : {
     box: (_: string, z: number) => shapes.box(flat.hex, flat.z + z * .01), circle: (_: string, z: number, r: number) => shapes.circle(flat.hex, flat.z + z * .01, r), triangle: (_: string, z: number) => shapes.triangle(flat.hex, flat.z + z * .01),
   };
-  const legs = [limb(S, COLOR.near, 1.4, .135, .095), limb(S, COLOR.far, 2.6, .135, .095)];
-  const arms = [limb(S, COLOR.near, .6, .095, .075), limb(S, COLOR.far, 3, .095, .075)];
-  const palms = [S.circle(COLOR.skin, .5, .05), S.circle(COLOR.skin, 2.95, .05)];
-  const feet = [0, 1].map(i => ({ sole: S.box(COLOR.skin, i ? 2.5 : 1.3), toe: S.triangle(COLOR.skin, i ? 2.5 : 1.3) }));
-  const trunk = [S.box(COLOR.trunk, 2), S.box(COLOR.trunk, 2), S.box(COLOR.trunk, 2)], trunkW = [.2, .19, .17];
-  const trunkJ = [.105, .095, .105, .06].map(r => S.circle(COLOR.trunk, 2, r));
-  const chest = S.circle(COLOR.trunk, 2, .125);
-  const neck = S.box(COLOR.far, 2.1), skull = S.circle(COLOR.skin, 1.9, SIZE.head), nose = S.triangle(COLOR.skin, 1.9), eye = S.circle(COLOR.white, 1.8, .02);
+  const legs = [limb(S, C.near, 1.4, .135, .095), limb(S, C.far, 2.6, .135, .095)];
+  const arms = [limb(S, C.near, .6, .095, .075), limb(S, C.far, 3, .095, .075)];
+  const palms = [S.circle(C.skin, .5, .05), S.circle(C.skin, 2.95, .05)];
+  const feet = [0, 1].map(i => ({ sole: S.box(C.skin, i ? 2.5 : 1.3), toe: S.triangle(C.skin, i ? 2.5 : 1.3) }));
+  const trunk = [S.box(C.trunk, 2), S.box(C.trunk, 2), S.box(C.trunk, 2)], trunkW = [.2, .19, .17];
+  const trunkJ = [.105, .095, .105, .06].map(r => S.circle(C.trunk, 2, r));
+  const chest = S.circle(C.trunk, 2, .125);
+  const neck = S.box(C.far, 2.1), skull = S.circle(C.skin, 1.9, SIZE.head), nose = S.triangle(C.skin, 1.9), eye = S.circle(COLOR.white, 1.8, .02);
 
   const bodyMeshes: Mesh[] = [...[...legs, ...arms].flatMap(l => [l.a, l.b, l.root, l.mid, l.end]), ...palms, ...feet.flatMap(q => [q.sole, q.toe]), ...trunk, ...trunkJ, chest, neck, skull, nose, eye];
   /** Which shapes show which part, by its number, and in which colours from unhurt to nearly torn off. */
-  const showing: [Mesh[], string[]][] = [[[], []], [[trunk[0]], COLOR.hurtTrunk], [[trunk[1], trunkJ[1]], COLOR.hurtTrunk], [[trunk[2], trunkJ[2], trunkJ[3], chest], COLOR.hurtTrunk], [[skull, nose], COLOR.hurtSkin]];
-  for (const i of [0, 1]) for (const [m, c] of [[[legs[i].a, legs[i].root, legs[i].mid], COLOR.hurt[i]], [[legs[i].b, legs[i].end], COLOR.hurt[i]], [[feet[i].sole, feet[i].toe], COLOR.hurtSkin], [[arms[i].a, arms[i].root, arms[i].mid], COLOR.hurt[i]], [[arms[i].b, arms[i].end], COLOR.hurt[i]]] as [Mesh[], string[]][]) showing.push([m, c]);
+  const showing: [Mesh[], string[]][] = [[[], []], [[trunk[0]], C.hurtTrunk], [[trunk[1], trunkJ[1]], C.hurtTrunk], [[trunk[2], trunkJ[2], trunkJ[3], chest], C.hurtTrunk], [[skull, nose], C.hurtSkin]];
+  for (const i of [0, 1]) for (const [m, c] of [[[legs[i].a, legs[i].root, legs[i].mid], C.hurt[i]], [[legs[i].b, legs[i].end], C.hurt[i]], [[feet[i].sole, feet[i].toe], C.hurtSkin], [[arms[i].a, arms[i].root, arms[i].mid], C.hurt[i]], [[arms[i].b, arms[i].end], C.hurt[i]]] as [Mesh[], string[]][]) showing.push([m, c]);
   const shade = showing.map(() => 0);
   // Where a part came off: a mark on the body and one on the piece.
   const DEPTH = [0, 1.8, 1.8, 1.8, 1.8, 1.35, 1.35, 1.25, .55, .55, 2.05, 2.55, 2.45, 2.05, 2.95], WIDE = [0, .085, .085, .08, .045, .052, .045, .035, .045, .04, .052, .045, .035, .045, .04];

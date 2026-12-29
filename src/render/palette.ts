@@ -2,11 +2,13 @@
 export const COLOR = {
   ink: '#15171c', earth: '#e3e6ea', mark: '#b9bfc9', panel: '#f0f2f5', joint: '#d9dde4', white: '#ffffff',
   near: '#5276ff', far: '#182f9c', trunk: '#1f3fd6', skin: '#15171c',
-  accent: '#e0401f', info: '#f2b705', wing: '#f2b705', wingFar: '#c98a00', rope: '#9a6b2f', dust: '#dccfb6', dustDark: '#b5a283', soil: '#c9a582', soilDark: '#8f6b4a', sand: '#f3e3b0', sandDark: '#cfb468', water: '#2f8fd0', waterEdge: '#1f78bd',
+  accent: '#e0401f', gun: '#5b6270', info: '#f2b705', wing: '#f2b705', wingFar: '#c98a00', rope: '#9a6b2f', dust: '#dccfb6', dustDark: '#b5a283', soil: '#c9a582', soilDark: '#8f6b4a', sand: '#f3e3b0', sandDark: '#cfb468', water: '#2f8fd0', waterEdge: '#1f78bd',
   /** A limb from unhurt to nearly torn off: near and far side. */
   hurt: [['#5276ff', '#8a63d8', '#b4539a', '#d14862', '#e0401f'], ['#182f9c', '#47298a', '#6d2570', '#8c2350', '#a52a16']],
   /** The same for the trunk, and for the head and the feet. */
   hurtTrunk: ['#1f3fd6', '#5a35b8', '#8a2f8a', '#b0304f', '#cc3018'], hurtSkin: ['#15171c', '#3d1f2e', '#6a2434', '#982a2c', '#cc3018'],
+  /** Somebody to practise on. */
+  dummy: { near: '#98a1b3', far: '#5f6878', trunk: '#7a8395', skin: '#3a404c', hurt: [['#98a1b3', '#a98f9c', '#bd7a7c', '#cf5f51', '#e0401f'], ['#5f6878', '#6f5a66', '#814b4f', '#933b36', '#a52a16']], hurtTrunk: ['#7a8395', '#8d7480', '#a35f65', '#b84a42', '#cc3018'], hurtSkin: ['#3a404c', '#5a3a40', '#7c3236', '#a02c2a', '#cc3018'] },
   /** Left behind by a fast move, fresh to nearly gone. */
   shadows: ['#8e9ac4', '#a3add0', '#b8c0db', '#ccd2e6', '#dfe3ef', '#eff1f7'],
 };

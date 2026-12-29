@@ -34,6 +34,8 @@ const SLAMS = 2.4;
 const TORN = 4;
 /** Seconds a beginner and a master can hold their breath, how much sooner it is gone in a hurry, seconds to get it back, and what drowning costs, health per second. */
 const HOLDS = [14, 24], PUFFED = 1.5, CATCHES = 2.5, DROWNS = 12;
+/** Health a pistol bullet costs: hips, belly, waist, chest, head, then thigh, shin, foot, upper arm, forearm. How hard it knocks, N·s: far more than a real one, so that it shows. And how hurt a leg must be to give way. */
+const SHOT = [28, 30, 30, 34, 100, 16, 13, 9, 12, 9], PUSHES = 46, BUCKLES = 40;
 export type State = 'up' | 'down' | 'rising';
 
 /** Force of a blast that can tear off two parts at once. */
@@ -217,6 +219,25 @@ export class Puppet {
     }
   }
 
+  /** The first part between two points, and how far along, 0 to 1. */
+  between(a: Vec, b: Vec): { part: number; t: number } | null {
+    let best: { part: number; t: number } | null = null; const out = { normal: { x: 0, y: 0 }, fraction: 0 } as any, way = { p1: a, p2: b, maxFraction: 1 };
+    this.parts.forEach((q, part) => { for (let x = q.getFixtureList(); x; x = x.getNext()) if (x.rayCast(out, way, 0) && (!best || out.fraction < best.t)) best = { part, t: out.fraction }; });
+    if (!this.off(HEAD)) { // the neck has no shape of its own
+      const n = this.parts[HEAD].getPosition(), h = this.centre(HEAD), u = { x: h.x - n.x, y: h.y - n.y }, w = { x: b.x - a.x, y: b.y - a.y }, c = w.x * u.y - w.y * u.x, t = ((n.x - a.x) * u.y - (n.y - a.y) * u.x) / c, k = ((n.x - a.x) * w.y - (n.y - a.y) * w.x) / c;
+      if (Math.abs(c) > 1e-9 && t >= 0 && t <= 1 && k >= 0 && k <= 1 && (!best || t < (best as { t: number }).t)) best = { part: HEAD, t };
+    }
+    return best;
+  }
+  /** A bullet went in there: the part is knocked back, the shock runs through the body, a leg gives way. Returns the damage. */
+  shot(part: number, at: Vec, dir: Vec, power = 1): number {
+    const push = PUSHES * Math.sqrt(power), j = { x: dir.x * push, y: dir.y * push }, loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(SHOT[part < 5 ? part : 5 + (part - 5) % 5] * power / this.brain.heavy ** .5);
+    this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) { this.wounds.pierce(part, damage * 1.6); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; }
+    if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
+    const gives = this.dead || isLeg(part) && this.wounds.of[part] > BUCKLES; if (gives && this.state !== 'down') this.fall(j.x / MASS);
+    this.punch(part, j, at); if (this.dead) this.last.result = 'shot dead'; return damage;
+  }
+
   /** Punch: an impulse (N·s) on one part at a point. */
   punch(part: number, j: Vec, at: Vec) {
     // A light part cannot soak up a big punch by itself: past a point the rest goes into what it is attached to.
@@ -393,7 +414,7 @@ export class Puppet {
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null });
+        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false });
         if (!b.gettingUp) this.state = 'up';
       }
       if (this.clutch) {

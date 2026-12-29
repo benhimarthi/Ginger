@@ -35,12 +35,14 @@ export interface Commands {
   hook: boolean;
   /** Its button is held: he is choosing where to throw it. `aim` = which way he points, y upwards; null leaves the choice to him. */
   aiming: boolean; aim: Vec | null;
+  /** True for one tick: fire. `pointing`: its button is held and he takes aim, the way `aim` says. */
+  shoot: boolean; pointing: boolean;
   /** Up a rope, while held. */
   up: boolean;
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {

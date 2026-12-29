@@ -2,6 +2,7 @@
 import { Dust } from '../../domain/dust';
 import { Shards } from '../../domain/shards';
 import type { Puppet } from '../../physics/puppet';
+import type { Shots } from '../../domain/shots';
 
 /** Speed of a landing that raises as much dust as an ordinary grenade on the ground, m/s. */
 const LIKE = 9.5;
@@ -28,6 +29,8 @@ export class Debris {
     if ((this.puff -= dt) > 0) return; const h = puppet.pose().head, choking = puppet.breath <= 0; this.puff = choking ? .16 : 1.7;
     puppet.brain.waters.find(w => w.over(h.x))?.bubble({ x: h.x + puppet.brain.facing * .13, y: h.y }, choking ? 2 : 4);
   }
+  /** Bullets that have just gone into a wall or the ground. */
+  hits(shots: Shots) { for (const m of shots.marks) if (!m.age && !m.flesh) { this.shards.strike(m.at, 3.4, m.way, .5); this.dust.land(m.at.x, m.at.y, 2.4); } }
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { dust, shards } = this, { brain: b, landed: l, struck: s } = puppet, up = puppet.state === 'up';

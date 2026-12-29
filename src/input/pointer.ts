@@ -1,6 +1,6 @@
 import { NOTHING, type Held, type Source } from './source';
 
-/** While the button of the hook is held, a mouse or a finger on the scene picks the target. */
+/** While the button of the hook or the gun is held, a mouse or a finger on the scene picks the target. */
 export class Pointer implements Source {
   private at: { x: number; y: number } | null = null;
   /** Where the mouse was last, and when: it may already be on the target when the button goes down. */

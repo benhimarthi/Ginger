@@ -37,5 +37,7 @@ export class Wounds {
   static cost(speed: number, how: Parameters<typeof Wounds.harmless>[0]) { return Math.round(COSTS * Math.max(0, speed - Wounds.harmless(how))); }
   static harmless({ limp = false, badly = false, mastery = 0, rolling = false, heavy = 1 }) { return (badly ? BADLY : limp ? LIMP : lerp(LANDS[0], LANDS[1], mastery) + (rolling ? ROLLS : 0)) / heavy ** .25; }
   knock(part: number, impulse: number) { if (this.of[part] < MOST) this.of[part] = clamp(this.of[part] + impulse * KNOCK * Math.sign(FEELS[part]), 0, MOST); }
+  /** A bullet went in: it hurts the part a lot, but does not tear it off. */
+  pierce(part: number, hurt: number) { this.of[part] = Math.max(this.of[part], Math.min(TEARS - 1, this.of[part] + hurt)); }
   heal() { this.of.fill(0); }
 }
