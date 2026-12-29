@@ -194,3 +194,10 @@ it.each([['a flip', { move: 0, run: 0 }, { flip: true }], ['a roll', { move: 1, 
     r.run(4, t => ({ ...goes, ...(once(t, 1.6) ? does : {}), stow: told && once(t, 1.9) }), () => { least = Math.min(least, r.b.gun.out); }); expect(least, 'his hands were free for it').toBe(0); expect(r.b.gun.out).toBe(told ? 0 : 1); expect(r.b.armed).toBe(!told); expect(r.b.gun.kind).toBe(AK47);
   }
 });
+
+it('what he does not hold lies on his back, against his trunk, however he moves', () => {
+  const r = range(.7, 1, []); let off = 0, sunk = 9; r.run(6, t => ({ move: t < 4 ? 1 : 0, run: t > 1 ? 1 : 0, jump: once(t, 2), crouch: t > 4.4 }), () => {
+    const p = r.b.pose, f = p.facing, [a, , , b] = p.spine, l = Math.hypot(b.x - a.x, b.y - a.y), x = (b.x - a.x) / l, y = (b.y - a.y) / l;
+    for (const g of r.b.guns.slice(1)) { const s = g.stowed(p), c = Math.cos(s.tilt), n = Math.sin(s.tilt); for (const along of [-.2, 0, .25]) { const q = { x: s.at.x + (c * along - n * g.kind.muzzle.up) * f - a.x, y: s.at.y + n * along + c * g.kind.muzzle.up - a.y }, behind = -(q.x * y - q.y * x) * f; off = Math.max(off, behind); sunk = Math.min(sunk, behind); } }
+  }); expect(off, 'no gap: the back is .1 from the middle').toBeLessThan(.2); expect(sunk, 'but behind him').toBeGreaterThan(.05);
+});

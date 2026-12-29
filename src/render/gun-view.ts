@@ -34,7 +34,7 @@ const LOOKS: Record<string, Part[]> = {
   ],
   RPG: [
     { hex: COLOR.steel, z: .45, a: v(-.5, .075), b: v(.36, .075), w: .05 }, { hex: COLOR.woodLight, z: .44, a: v(-.3, .075), b: v(.06, .075), w: .074 }, { hex: COLOR.wood, z: .43, a: v(-.3, .05), b: v(.06, .05), w: .018 }, // the tube, and the wood round it
-    { hex: COLOR.ink, z: .44, a: v(.335, .075), b: v(.36, .075), w: .062 }, { hex: COLOR.ink, z: .44, a: v(.08, .108), b: v(.1, .108), w: .05 }, { hex: COLOR.ink, z: .44, a: v(-.02, .13), b: v(.09, .135), w: .034 }, { hex: COLOR.ink, z: .44, a: v(.28, .1), b: v(.28, .15), w: .012 }, // its mouth, the sight
+    { hex: COLOR.ink, z: .44, a: v(.335, .075), b: v(.36, .075), w: .062 }, { hex: COLOR.ink, z: .44, a: v(.08, .108), b: v(.1, .108), w: .05 }, { hex: COLOR.ink, z: .44, a: v(-.02, .13), b: v(.105, .135), w: .034 }, { hex: COLOR.ink, z: .44, a: v(0, .09), b: v(0, .13), w: .02 }, { hex: COLOR.ink, z: .44, a: v(.28, .1), b: v(.28, .15), w: .012 }, // its mouth, the sight
     { hex: COLOR.woodLight, z: .42, a: v(-.004, .04), b: v(-.028, -.055), w: .034 }, { hex: COLOR.ink, z: .43, a: v(-.03, .035), b: v(.07, .035), w: .02 }, { hex: COLOR.ink, z: .42, a: v(.155, .045), b: v(.145, -.03), w: .03 }, // both grips
     ...([[.045, .03, .035, -.01], [.035, -.01, .0, -.012]] as const).map(([a, b, c, d]) => ({ hex: COLOR.ink, z: .41, a: v(a, b), b: v(c, d), w: .008 })),
   ],
@@ -69,6 +69,11 @@ export function gunView(S: Shapes, kind: Firearm) {
       const m = q(MUZZLE.out, MUZZLE.up); dots.forEach((d, i) => { const u = .5 + i * .55, show = on && held && to !== null && gun.out >= 1 && u < to; d.setEnabled(show); if (show) put(d, { x: m.x + c * f * u, y: m.y + s * u }); });
     },
   };
+}
+/** The strap across his trunk that holds what he wears on his back. */
+export function strapView(S: Shapes) {
+  const strap = S.box(COLOR.ink, 1.985), buckle = S.box(COLOR.gun, 1.98);
+  return { draw(p: Pose, on: boolean) { strap.setEnabled(on); buckle.setEnabled(on); if (!on) return; const f = p.facing, [a, , , b] = p.spine, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = v((b.x - a.x) / l, (b.y - a.y) / l), q = (up: number, out: number) => v(a.x + u.x * up + u.y * out * f, a.y + u.y * up - u.x * out * f); span(strap, q(.13, -.095), q(.43, .1), .032); span(buckle, q(.235, -.027), q(.275, -.001), .044); } };
 }
 /** Rockets on their way, the smoke behind them, and what leaves the launcher at the back. */
 export function rocketView(S: Shapes) {
