@@ -27,13 +27,15 @@ export function buttonNames(id: string) {
 export class GamepadSource implements Source {
   status: 'waiting' | 'connected' | 'blocked' = 'waiting';
   id = '';
+  /** The controller as it was at the last read. */
+  pad: Pad | null = null;
   private current = -1;
 
   read(): Held {
     const pads = this.pads(), busy = pads.find(p => p.buttons.some(b => b.pressed));
     const p = busy ?? pads.find(q => q.index === this.current) ?? pads[0];
     if (this.status !== 'blocked') this.status = p ? 'connected' : 'waiting';
-    this.id = p?.id ?? ''; this.current = p?.index ?? -1;
+    this.pad = p ?? null; this.id = p?.id ?? ''; this.current = p?.index ?? -1;
     return p ? readPad(p) : NOTHING;
   }
   private pads(): Gamepad[] {

@@ -20,6 +20,7 @@ import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
 import { StayLow } from './stay-low';
 import { Debris } from './debris';
+import { Menu } from './menu';
 import { Foley } from './foley';
 import { Player } from '../../sound/player';
 import { $, num } from '../shared/dom';
@@ -32,13 +33,14 @@ let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS), 
 drawTerrain(shapes, course, SLABS, GAPS, PANELS, SILLS); drawLadders(shapes, LADDERS);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
-const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x);
+const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
 
 const player = new Player(), foley = new Foley(player);
-for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => player.wake(), { passive: true });
-document.addEventListener('visibilitychange', () => (document.hidden ? player.sleep() : player.wake()));
+for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => menu.open || player.wake(), { passive: true });
+document.addEventListener('visibilitychange', () => (document.hidden || menu.open ? player.sleep() : player.wake()));
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back') });
+const menu = new Menu($<HTMLDialogElement>('menu'), $('open'), open => (open ? player.sleep() : player.wake())); $('resume').addEventListener('click', () => menu.hide());
 const controls = new Controls([gamepad, new Keyboard(), screen]), stay = new StayLow();
 
 // ---------- feel ----------
@@ -66,24 +68,27 @@ addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.
 
 
 // ---------- places ----------
-/** From the start to the first rooftop, the platforms or the ropes, and back. */
-const PLACES = { place: { name: 'Go to the rooftops', x: ROOFS[0].from - 2, way: -1 }, slab: { name: 'Go to the platforms', x: SLABS[0].from - 3, way: 1 }, gaps: { name: 'Go to the low gaps', x: GAPS[0].from - 5, way: 1 }, ropes: { name: 'Go to the ropes', x: ROPES[0].x - 4, way: 1 }, ladder: { name: 'Go to the ladder', x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { name: 'Go to the tower', x: LADDERS[1].wall - 3, way: LADDERS[1].way }, along: { name: 'Go to the wall run', x: CHASMS[0].from - 5, way: 1 }, sill: { name: 'Go to the ledges', x: SILLS[0].from - 2, way: 1 } } as const;
+/** Where the menu can take him. */
+const PLACES = {
+  begin: { x: 0, way: 1 }, place: { x: ROOFS[0].from - 2, way: -1 }, slab: { x: SLABS[0].from - 3, way: 1 }, gaps: { x: GAPS[0].from - 5, way: 1 }, ropes: { x: ROPES[0].x - 4, way: 1 },
+  ladder: { x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { x: LADDERS[1].wall - 3, way: LADDERS[1].way }, along: { x: CHASMS[0].from - 5, way: 1 }, sill: { x: SILLS[0].from - 2, way: 1 },
+} as const;
 type Place = keyof typeof PLACES;
-let at: Place | null = null;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
-  at = at === id ? null : id; const to = at ? PLACES[at] : { x: 0, way: 1 as const };
+  const to = PLACES[id];
   puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS); brain = puppet.brain; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
-  for (const k of Object.keys(PLACES) as Place[]) $(k).textContent = k === at ? 'Back to the start' : PLACES[k].name;
+  for (const k of Object.keys(PLACES) as Place[]) if (k === id) $(k).setAttribute('aria-current', 'location'); else $(k).removeAttribute('aria-current');
+  menu.hide();
 });
 
-$('mend').addEventListener('click', () => puppet.mend());
+$('mend').addEventListener('click', () => { puppet.mend(); menu.hide(); });
 
 // ---------- grenades ----------
 /** One drops in front of the character, or wherever the scene is tapped. */
 const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: course(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
 $('grenade').addEventListener('click', drop);
-addEventListener('keydown', e => { if (e.code === 'KeyG' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) drop(); });
+addEventListener('keydown', e => { if (e.code === 'KeyG' && !menu.open && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) drop(); });
 canvas.addEventListener('pointerdown', e => puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
 
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
@@ -91,8 +96,8 @@ const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id
 const dash = (k: 'forth' | 'back', name: string) => { const wait = brain.waits[k]; put('k-' + k, wait ? Math.ceil(wait) + ' s' : name); $(k).classList.toggle('wait', wait > 0); };
 function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
-  put('device', on ? 'Controller connected.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
-    : 'Got a controller? Connect it and press any of its buttons.');
+  put('device', on ? 'Controller connected. Start opens and closes this menu.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
+    : 'Got a controller? Connect it and press any of its buttons. Start opens this menu.');
   put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   put('hurt', news());
   put('speed', Math.abs(brain.vx).toFixed(1));
@@ -101,7 +106,7 @@ function report() {
 const LOST: Record<string, string> = { belly: 'He was torn off at the hips.', waist: 'He was cut in two at the belly.', chest: 'He was cut in two below the chest.', head: 'He lost his head.', thigh: 'He lost a leg.', shin: 'He lost a leg from the knee down.', foot: 'He lost a foot.', 'upper arm': 'He lost an arm.', forearm: 'He lost a forearm.' };
 /** What the last blast or fall did. */
 function news() {
-  const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. Press “Mend the character”.' : '';
+  const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. The menu can mend him.' : '';
   if (fell) return `Landed ${fell.badly ? 'badly ' : ''}at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
   if (!b) return '';
   if (puppet.health <= 0) return `The blast did ${b.damage} damage.${lost}${end}`;
@@ -111,7 +116,8 @@ function news() {
 // ---------- loop ----------
 let bank = 0;
 shapes.engine.runRenderLoop(() => {
-  const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
+  const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read(); menu.read(gamepad.pad, real);
+  if (menu.open) { report(); shapes.scene.render(); return; }
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; // not used yet: a frame can pass without a tick
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up');
   Object.assign(brain.input, want);

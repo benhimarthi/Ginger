@@ -21,6 +21,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Dash forward: closes the distance at once. Twice: further. The fastest moves (this, the quick handspring and the recovery after a blast) leave shadows behind | RB / R1 | R |
 | Dash back, still facing the same way. Twice: a quick back handspring (40% movement mastery; below that a longer dash). Each dash takes 10 seconds to come back, the second press is part of the same use, and a press that does nothing costs nothing | LB / L1 | Q |
 | Edge: letting go of the stick on the way up he stays hanging. Towards the wall or up climbs, away leans out and jump then leaps off, a tap on crouch drops. Walking over a high edge crouched he climbs down and hangs. A ledge along a wall: left and right go hand over hand, jump leaps on | Left stick, A / Cross, B / Circle | A and D, W, Space, S |
+| Pause menu: places to go, sliders, help | Start | Esc or P |
 | Rope: jump at it to hang on. Left and right swing it, from a standstill too. Up climbs it, holding crouch slides down. Jump lets go, with a backflip from 40% movement mastery, a tap on crouch drops | A / Cross, left stick or D-pad | Space, A and D, W or up arrow, S |
 | Ladder: walk against it or press up at its foot to climb, crouch climbs down. From above, crouch at the edge steps onto it. Jump lets go backwards, and jumping at it catches it. Run climbs faster | Left stick or D-pad, A / Cross | A and D, W or up arrow, S, Space |
 | Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip. It goes from anywhere, at its own risk: off an edge it turns as often as fits, then falls. Below 40% movement mastery it is a gamble: he mostly comes down on his back or head, and obstacles are vaulted | Y / Triangle | F |
@@ -98,4 +99,4 @@ The simulation runs at a fixed 120 steps per second and never touches the screen
 
 ## Planned for the final game
 
-- Movement mastery grows with practice: the more often the character does a movement, the better that movement is mastered. Until then it is one slider in the movement bench (`Body.control`, 0 to 1).
+- Movement mastery grows with practice: the more often the character does a movement, the better that movement is mastered. Until then it is one slider in the menu of the movement bench (`Body.control`, 0 to 1).
