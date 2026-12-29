@@ -11,7 +11,7 @@ function flip(input: object, { ground = FLAT as (x: number) => number, x = 0, fa
   for (let t = 0; t < seconds; t += DT) {
     p.step(DT); const q = p.pose(); states.add(p.state); if (b.flipping && !was) flips++; if (was && !b.flipping) end = b.x; was = b.flipping;
     turned += Math.atan2(Math.sin(q.tilt - tilt), Math.cos(q.tilt - tilt)); tilt = q.tilt; top = Math.max(top, q.pelvis.y - ground(q.pelvis.x));
-    gap = Math.max(gap, Math.hypot(q.pelvis.x - b.pose.pelvis.x, q.pelvis.y - b.pose.pelvis.y));
+    if (p.state === 'up') gap = Math.max(gap, Math.hypot(q.pelvis.x - b.pose.pelvis.x, q.pelvis.y - b.pose.pelvis.y));
     if (b.flipping) { for (const v of [q.head, ...q.hands, ...q.knees, ...q.ankles]) cut = Math.max(cut, ground(v.x) - v.y); if (Math.abs(q.pelvis.y - q.spine[3].y) < .2 && Math.hypot(q.ankles[0].x - q.hands[0].x, q.ankles[0].y - q.hands[0].y) > 1.5) arch++; }
   }
   return { b, p, turned, way: (end - x0) * b.facing, states: [...states], cut, gap, top, arch, flips };
@@ -42,13 +42,39 @@ describe('the flip button on open ground', () => {
       expect([...states]).toEqual(['up']); expect(n).toBe(flips); expect(hands).toBe(!flips); expect(b.x).toBeGreaterThan(9);
     }
   });
-  it('with a wall behind it turns more on the spot, or not at all', () => {
+  it('with a wall behind it turns more on the spot; too close it hits the wall and goes down', () => {
     const near = flip({}, { ground: x => (x < -1.9 ? 3 : 0) }); expect(near.flips).toBe(1); expect(near.states).toEqual(['up']); expect(near.way).toBeGreaterThan(-1);
-    const none = flip({}, { ground: x => (x < -1 ? 3 : 0) }); expect(none.flips).toBe(0); expect(none.states).toEqual(['up']);
+    const none = flip({}, { ground: x => (x < -1 ? 3 : 0) }); expect(none.flips).toBe(1); expect(none.states).toContain('down');
   });
-  it('not at an edge behind, in the air or crouched', () => {
-    expect(flip({}, { ground: x => (x < -1 ? -3 : 0) }).flips).toBe(0); expect(flip({ crouch: true }).flips).toBe(0);
+  it('not in the air or crouched', () => {
+    expect(flip({ crouch: true }).flips).toBe(0);
     const p = new Puppet(FLAT, 0), b = p.brain; b.control = .5; for (let t = 0; t < 1; t += DT) p.step(DT); b.input.jump = true; for (let t = 0; t < .4; t += DT) p.step(DT); expect(b.grounded).toBe(false); b.input.flip = true; p.step(DT); expect(b.flipping).toBe(false);
+  });
+  describe('from anywhere, at its own risk', () => {
+    /** Flips with an edge close behind it, this high. */
+    const edge = (h: number, control = .5) => flip({}, { ground: x => (x < -.3 ? -h : 0), control, seconds: 6 });
+    it('off an edge behind it: once from low down, more often from higher up, and it falls the rest of the way', () => {
+      for (const [h, n] of [[1, 1], [3, 1], [7, 2], [16, 3]]) { const r = edge(h); expect(r.flips).toBe(1); expect(r.b.x).toBeLessThan(-1); if (h < 5) expect(Math.round(-r.turned / 2 / Math.PI)).toBe(n); }
+      for (const [h, n] of [[7, 2], [16, 3]]) {
+        const p = new Puppet(x => (x < -.3 ? -h : 0), 0), b = p.brain; b.agility = 1.6; b.control = .5; for (let t = 0; t < 1; t += DT) p.step(DT); b.input.flip = true;
+        let turned = 0, tilt = p.pose().tilt, fell = 0; for (let t = 0; t < 6 && p.state === 'up' && (b.flipping || !fell || !b.grounded); t += DT) { p.step(DT); const q = p.pose(); turned += Math.atan2(Math.sin(q.tilt - tilt), Math.cos(q.tilt - tilt)); tilt = q.tilt; if (!b.grounded) fell += DT; }
+        expect(Math.round(-turned / 2 / Math.PI)).toBe(n); expect(fell).toBeGreaterThan(.2);
+      }
+    });
+    it('the fall hurts like any other: not from low down, more from higher up, and it can kill', () => {
+      expect(edge(2).p.fell).toBeNull(); const mid = edge(7).p; expect(mid.fell!.damage).toBeGreaterThan(20); expect(mid.dead).toBe(false); expect(edge(16).p.dead).toBe(true);
+    });
+    it('running and sprinting off an edge too', () => {
+      for (const input of [{ move: 1, run: 1 }, { move: 1, sprint: 1 }]) { const at = 'run' in input ? 9.5 : 14, r = flip(input, { ground: x => (x > at ? -5 : 0), warm: 2.3, seconds: 1.4 }); expect(r.flips).toBe(1); expect(r.b.x).toBeGreaterThan(at); expect(Math.abs(r.turned)).toBeGreaterThan(5); }
+    });
+    it('under a low roof it hits its head or feet, and comes down badly', () => {
+      const p = new Puppet(FLAT, 0, [], [{ from: -4, to: 4, y: 2.4, thick: .3 }]), b = p.brain; b.control = .5; for (let t = 0; t < 1; t += DT) p.step(DT); b.input.flip = true;
+      const seen = new Set<string>(); for (let t = 0; t < 7; t += DT) { p.step(DT); seen.add(p.state); } expect(seen).toContain('down'); expect(p.state).toBe('up');
+    });
+    it('on steps, slopes, narrow tops and between walls it always goes, and always ends on its feet or on the ground', () => {
+      const places: ((x: number) => number)[] = [x => x, x => -x, x => .3 * Math.floor(x / .5), x => -.3 * Math.floor(x / .5), x => (Math.abs(x) > .6 ? -4 : 0), x => (Math.abs(x) > .7 ? 4 : 0), x => (x < -.6 && x > -2.6 ? -3 : 0), x => (x < -.6 ? 1 : 0), x => (x < -.9 ? .6 : 0)];
+      places.forEach((ground, i) => { const r = flip({}, { ground, seconds: 9, warm: 1 }); if (i > 1) expect(r.flips, `place ${i}`).toBe(1); expect(r.p.state, `place ${i}`).toBe('up'); expect(r.gap, `place ${i}`).toBeLessThan(.6); for (const v of [r.p.pose().head, r.p.pose().pelvis]) expect(v.y).toBeGreaterThan(ground(v.x)); });
+    });
   });
   it('running at a low block it goes over it like jump does', () => {
     const r = flip({ move: 1, run: 1 }, { ground: x => (x > 7.5 && x < 8.5 ? 1.1 : 0), warm: 1.6 }); expect(r.states).toEqual(['up']); expect(r.b.x).toBeGreaterThan(8.5);

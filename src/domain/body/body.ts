@@ -27,7 +27,7 @@ import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
 import { Dash, type Burst } from './dash';
-import { Dismount, Flip, flipLanding, openFlip } from './flip';
+import { Dismount, Flip, flipLanding, openFlip, Tumble } from './flip';
 import { GetUp } from './getup';
 import { Handspring, SPRING_ROOM } from './handspring';
 import { clamber, CRAWL_ROOM, freehang, haulUp, runUp, RUN_ROOM, swingUp } from './climbs';
@@ -164,6 +164,8 @@ export class Body {
   readonly missing = [false, false, false, false];
   /** The one leg it has left could not hold the landing: it falls. */
   buckled = false;
+  /** Speed at which it just came down in the middle of a flip, on whatever was lowest. */
+  spilled = 0;
   private limp: Hop | Crawl | null = null;
   /** Speed at which it just came down on the ground, m/s. 0 = it did not. */
   landed = 0;
@@ -316,7 +318,7 @@ export class Body {
   }
 
   step(dt: number) {
-    this.crash = this.landed = 0; this.struck = null; this.buckled = false;
+    this.crash = this.landed = 0; this.struck = null; this.buckled = false; this.spilled = 0;
     this.time += dt; this.decks.settle(this.height.x);
     this.followTargets(dt);
     this.rollAsk = this.input.crouch && !this.ducking ? .15 : Math.max(0, this.rollAsk - dt);
@@ -750,16 +752,30 @@ export class Body {
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.input.crouch || this.stun > .2 || Object.keys(this.reach).length) return;
     if (!this.skilled) { this.flipAsk = 0; this.input.jump = true; return; }
     if (running) {
-      const o = openFlip(this.ground, this.x, way, speed);
+      const o = openFlip(this.ground, this.x, way, speed), turn = speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1;
       if (obstacleAhead(this.ground, this.x, way, Math.min(5, speed * FLIP_TIME + ROOM))) this.input.jump = true;
-      else if (this.open(way, (o.edge - this.x) * way + flipLanding(o, speed) + .8)) this.turn_ = new Flip(this.pose, { over: o, run: speed }, lead, GRAVITY, speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1, this.ground);
-      else return;
+      else if (this.open(way, (o.edge - this.x) * way + flipLanding(o, speed) + .8)) this.turn_ = new Flip(this.pose, { over: o, run: speed }, lead, GRAVITY, turn, this.ground);
+      else { const level = this.ground(this.x), ahead = openFlip(() => level, this.x, way, speed); this.turn_ = new Tumble(this.pose, { over: ahead, run: speed }, lead, GRAVITY, turn, this.solid, this.control); }
     } else {
-      const back = [1.7, 1.1, .6].find(far => this.open(-way, far + 1)); // with less room it turns more on the spot
-      if (back === undefined) return;
-      this.turn_ = new Flip(this.pose, { back, run: this.vx * way }, lead, GRAVITY, -1, this.ground);
+      // Between walls it turns more on the spot. An edge, a slope or a roof is its own risk: it goes all the same.
+      const back = [1.7, 1.1, .6].find(far => this.open(-way, far + 1)), walled = wallAhead(this.ground, this.x, -way, 2.7).d < 2.7;
+      this.turn_ = back === 1.7 || back && walled ? new Flip(this.pose, { back: back!, run: this.vx * way }, lead, GRAVITY, -1, this.ground)
+        : new Tumble(this.pose, { back: walled ? .6 : 1.7, run: this.vx * way }, lead, GRAVITY, -1, this.solid, this.control);
     }
     this.flipAsk = this.absorb = 0; this.climbAsk = false;
+  }
+  /** The ground with the walls at both ends of the course. */
+  private solid: Ground = x => (Math.abs(x) > EDGE - .5 ? 99 : this.ground(x));
+  /** A flip that had no room for it: it hits something, or it has turned enough and falls on. */
+  private tumbleOn(flip: Tumble, p: Pose) {
+    const f = this.facing, hit = flip.strikes(p, x => this.decks.ceiling(x)), { v } = flip;
+    if (!hit && !flip.done) return;
+    this.turn_ = null; this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0;
+    this.height.x = p.pelvis.y; this.height.v = v.y; this.vx = this.lastVx = f * v.x; this.grounded = false;
+    const left = fallTime(v.y, p.pelvis.y - this.ground(p.pelvis.x) - STAND * .93, GRAVITY);
+    this.flight = { since: .1, left, lead: -1, how: 'fall', first: flip.lead };
+    if (hit) this.struck = { at: hit.at, v: this.vx };
+    if (hit?.what === 'wall') this.crash = this.vx; else if (hit) this.spilled = Math.max(.1, Math.hypot(v.x, v.y));
   }
   /** Nothing in the way and no hole or steep slope for this far. */
   private open(way: number, far: number) {
@@ -979,6 +995,7 @@ export class Body {
     this.height.reset(p.pelvis.y); this.floor.reset(this.ground(this.x));
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
     this.footwork.carry(p.ankles, p.soles);
+    if (flip instanceof Tumble) { this.tumbleOn(flip, p); return; }
     if (flip instanceof Dash && flip.way < 0 && this.tap.twice && flip.left < .25 && this.springAway()) return; // straight out of the step
     if (!flip.done) return;
     this.turn_ = null;
@@ -1129,6 +1146,7 @@ export class Body {
       // A steep face stops it on the way up too, once the legs are folded as far as they go. What it hits is where the head and shoulders are.
       const face = slopeOf(this.ground, px + Math.sign(this.vx) * .6), into = face * this.vx > 0 && Math.abs(face) > HOLD && face * this.vx > h.v && h.x - this.ground(px) < FOLDED;
       if (feet.fly(c, { x: px, y: h.x }, h.v, fl) || into) this.touchDown(c, px, fl.lead, into ? face : undefined, into ? .75 : 1); // folded legs take less
+      else if (h.x - this.ground(px) < .3 && h.v < 0) this.spilled = -h.v; // the feet missed it: sat down hard on the very edge
       return;
     }
     if (this.sliding) {

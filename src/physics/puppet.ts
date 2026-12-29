@@ -79,7 +79,7 @@ export class Puppet {
   struck: Body['struck'] = null;
   private falling = 0;
   /** The last landing that hurt: how fast, and what it cost and broke. */
-  fell: { speed: number; damage: number; lost?: string } | null = null;
+  fell: { speed: number; damage: number; badly?: boolean; lost?: string } | null = null;
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
@@ -334,6 +334,7 @@ export class Puppet {
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash);
       if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
+      if (b.spilled && this.state === 'up') { this.fall(0); this.last.result = 'came down in the middle of a flip'; this.crunch(b.spilled, true, true); }
       const old = this.goals;
       this.aim(b.pose);
       if (b.facing !== this.facing) this.turnTo(b.facing);
@@ -381,14 +382,14 @@ export class Puppet {
     if (down < this.falling * .5) { if (this.falling > 1) { Object.assign(l, { hit: this.falling, x: at.x, y: at.y, vx: v.x }); if (this.timer > .25) this.crunch(this.falling, true); /* not once more for the landing that knocked it down */ } this.falling = 0; }
   }
   /** A landing from high up hurts what it lands on: the legs, or lying limp whatever is lowest. Too much, and it goes down, or something breaks. */
-  private crunch(speed: number, limp: boolean) {
-    const b = this.brain, how = { limp, mastery: b.control, rolling: b.rolling || b.flipping, heavy: b.heavy };
+  private crunch(speed: number, limp: boolean, badly = false) {
+    const b = this.brain, how = { limp, badly, mastery: b.control, rolling: b.rolling || b.flipping, heavy: b.heavy };
     if (this.dead || speed <= Wounds.harmless(how)) return;
     const share = PARTS.map((_, i) => {
       if (!i || this.off(i)) return 0; if (!limp) return isLeg(i) ? 1 : 0;
       const c = this.centre(i); return clamp(1.2 - (c.y - this.top(c)) * 2.5, 0, 1);
     });
-    const lost = this.wounds.land(speed, share, how), damage = Wounds.cost(speed, how); this.fell = { speed, damage, lost: lost.length ? PARTS[lost[0]].name : undefined }; this.blasted = null;
+    const lost = this.wounds.land(speed, share, how), damage = Wounds.cost(speed, how); this.fell = { speed, damage, badly, lost: lost.length ? PARTS[lost[0]].name : undefined }; this.blasted = null;
     this.unhurt = 0; this.health = Math.max(0, this.health - damage);
     if (!limp && (this.dead || lost.length || speed > Wounds.harmless(how) + 1.5)) { this.fall(0); this.last.result = 'landed too hard'; }
     lost.forEach(i => this.sever(i));

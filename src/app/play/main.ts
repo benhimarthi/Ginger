@@ -94,7 +94,7 @@ const LOST: Record<string, string> = { belly: 'He was torn off at the hips.', wa
 /** What the last blast or fall did. */
 function news() {
   const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. Press “Mend the character”.' : '';
-  if (fell) return `Landed at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
+  if (fell) return `Landed ${fell.badly ? 'badly ' : ''}at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
   if (!b) return '';
   if (puppet.health <= 0) return `The blast did ${b.damage} damage.${lost}${end}`;
   return `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : lost ? `.${lost}` : b.result === 'thrown' ? ', thrown.' : '.');

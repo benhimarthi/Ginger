@@ -68,22 +68,30 @@ const glide = (a: number, va: number, b: number, vb: number, T: number, t: numbe
   return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * T * va + (3 * u2 - 2 * u3) * b + (u3 - u2) * T * vb;
 };
 
+/** Both hands on the shins, `grip` of the way there. */
+function grab(r: Pose, grip: number, f: Facing) {
+  if (grip) for (const i of [0, 1]) {
+    const shin = { x: lerp(r.knees[i].x, r.ankles[i].x, .4), y: lerp(r.knees[i].y, r.ankles[i].y, .4) }, to = { x: lerp(r.hands[i].x, shin.x, grip), y: lerp(r.hands[i].y, shin.y, grip) };
+    [r.elbows[i], r.hands[i]] = bend(r.shoulders[i], to, SIZE.upper, SIZE.fore, -1, f);
+  }
+}
+
 export class Flip {
   /** Seconds since the start. */
-  private s = 0;
-  private from: Shape; private style: Style;
+  protected s = 0;
+  private from: Shape; protected style: Style;
   /** Centre of mass at the start, at the lowest point, at take-off and at landing. */
-  private start: Vec; private low: number; private a: Vec; private b: Vec;
+  private start: Vec; private low: number; protected a: Vec; protected b: Vec;
   /** Time on the ground and in the air. */
-  private pre: number; private air: number;
-  private fly: number; private up: number;
+  protected pre: number; protected air: number;
+  protected fly: number; protected up: number;
   private feet: { a: Vec; sole: number }[]; private stand: Vec[];
-  private x: number;
+  protected x: number;
   /** Speed over the ground, + = the way it faces. */
   speed: number;
   /** Speed to go on with. */
   private leave: number; private hop: number; private run: number;
-  constructor(pose: Pose, way: Way, readonly lead: number, private g: number, /** 1 = forwards, -1 = backwards. */ private turn: 1 | -1, private ground: Ground) {
+  constructor(pose: Pose, way: Way, readonly lead: number, protected g: number, /** 1 = forwards, -1 = backwards. */ protected turn: 1 | -1, protected ground: Ground) {
     const f = pose.facing, foot = SIZE.foot.height; this.from = shapeOf(pose, lead); this.style = turn > 0 ? FRONT : BACK;
     const { run } = way, o = 'over' in way ? way.over : null; this.run = run;
     this.start = { ...pose.com }; this.x = pose.com.x; this.speed = run;
@@ -110,7 +118,7 @@ export class Flip {
     return p;
   }
   /** Both feet to one place, down over them with the arms back, and up. */
-  private push(s: number, f: Facing): Pose {
+  protected push(s: number, f: Facing): Pose {
     const { pre, hop: gather, lead, style, a, start, low } = this, down = pre * .55, k = smooth(clamp(s / down, 0, 1)), u = clamp((s - down) / (pre - down), 0, 1);
     const p = build(u > 0 ? blend(style.crouch, style.air[0][1], u * u * (3 - 2 * u)) : blend(this.from, style.crouch, k), lead, 0, f);
     const x = glide(start.x, f * this.run, a.x, f * this.fly, pre, s), y = s < down ? glide(start.y, 0, low, 0, down, s) : glide(low, 0, a.y, this.up, pre - down, s - down);
@@ -128,15 +136,72 @@ export class Flip {
     const t = s / this.air, { air, hold } = this.style, q = clamp((t - .05) / .87, 0, 1);
     const p = build(at(air, t), this.lead, this.turn * 2 * Math.PI * (.6 * smooth(q) + .4 * q), f);
     const r = moved(p, lerp(this.a.x, this.b.x, t) - p.com.x, this.a.y + this.up * s - this.g * s * s / 2 - p.com.y);
-    const grip = hold ? smooth(clamp((t - hold[0] + .08) / .08, 0, 1)) * smooth(clamp((hold[1] + .1 - t) / .1, 0, 1)) : 0;
-    if (grip) for (const i of [0, 1]) {
-      const shin = { x: lerp(r.knees[i].x, r.ankles[i].x, .4), y: lerp(r.knees[i].y, r.ankles[i].y, .4) }, to = { x: lerp(r.hands[i].x, shin.x, grip), y: lerp(r.hands[i].y, shin.y, grip) };
-      [r.elbows[i], r.hands[i]] = bend(r.shoulders[i], to, SIZE.upper, SIZE.fore, -1, f);
-    }
+    grab(r, hold ? smooth(clamp((t - hold[0] + .08) / .08, 0, 1)) * smooth(clamp((hold[1] + .1 - t) / .1, 0, 1)) : 0, f);
     // Both feet settle where they touch down.
     const land = smooth(clamp((t - .93) / .07, 0, 1));
     if (land) r.soles = r.soles.map(v => lerp(Math.atan2(Math.sin(v), Math.cos(v)), 0, land));
     return r;
+  }
+}
+
+/** Time for the first turn, at least and at most, for each one after it without and with full mastery, and what is kept for falling. */
+const FIRST = [.62, .8], NEXT = [.62, .45], KEEP = .35;
+/** What a body in the middle of a turn can run into, how thick it is there, and whether it is a foot. */
+const bumps = (p: Pose): [Vec, number, boolean][] => [[p.head, .1, false], [p.spine[3], .06, false], [p.pelvis, .08, false], ...p.knees.map((v): [Vec, number, boolean] => [v, 0, false]), ...p.ankles.map((v): [Vec, number, boolean] => [v, 0, true])];
+/**
+ * A flip with no promise that it ends well: at an edge, on a slope, under a roof, with a wall behind. It pushes off as on level
+ * ground and then really flies. From high up it turns as many times as fit, tucked, and falls the rest of the way.
+ */
+export class Tumble extends Flip {
+  /** Turns it is going for, and the seconds they take. */
+  turns = 0; private spin = 1; private keys: Keys = []; private tuck: [number, number] | null = null;
+  constructor(pose: Pose, way: Way, lead: number, g: number, turn: 1 | -1, private real: Ground, private mastery: number) {
+    const level = real(pose.com.x), footing: Ground = x => { const y = real(x); return Math.abs(y - level) < .4 ? y : level; }; // the toes stay on the edge
+    super(pose, way, lead, g, turn, footing);
+    this.up = g * this.air / 2;
+  }
+  private get aloft() { return this.s - this.pre; }
+  get done() { return this.aloft >= this.spin && this.turns > 0; }
+  /** Metres per second, sideways and up. */
+  get v(): Vec { return { x: this.speed, y: this.up - this.g * Math.max(0, this.aloft) }; }
+
+  step(dt: number, f: Facing): Pose {
+    this.s += dt;
+    if (this.aloft < 0) { const p = this.push(this.s, f); this.speed = dt ? (p.com.x - this.x) * f / dt : 0; this.x = p.com.x; return p; }
+    if (!this.turns) this.plan(f);
+    const t = Math.min(this.aloft, this.spin), q = t / this.spin, p = build(at(this.keys, q), this.lead, this.turn * 2 * Math.PI * this.turns * lerp(q, smooth(q), .6 / this.turns), f);
+    const r = moved(p, this.a.x + f * this.fly * t - p.com.x, this.a.y + this.up * t - this.g * t * t / 2 - p.com.y), { tuck } = this;
+    if (tuck) grab(r, smooth(clamp((t - tuck[0]) / .1, 0, 1)) * smooth(clamp((tuck[1] - t) / .1, 0, 1)), f);
+    this.speed = this.fly; this.x = r.com.x;
+    return r;
+  }
+  /** Leaving the ground it sees how long there is, and how often it can turn in that time. */
+  private plan(f: Facing) {
+    const low = this.b.y - this.ground(this.b.x), { air } = this.style; let T = .3;
+    while (T < 4 && this.a.y + this.up * T - this.g * T * T / 2 - low > this.real(this.a.x + f * this.fly * T)) T += .01;
+    const first = clamp(T - .1, FIRST[0], FIRST[1]), next = lerp(NEXT[0], NEXT[1], this.mastery), more = Math.max(0, Math.floor((T - KEEP - first) / next));
+    this.turns = 1 + more; this.spin = first + more * next; this.keys = air;
+    if (this.style.hold) this.tuck = [this.style.hold[0] * first, this.spin - .24 * first];
+    if (!more) return;
+    const ball = FRONT.air[1][1], on = (t: number) => t / this.spin;
+    this.keys = [[0, air[0][1]], [on(.16), air[1][1]], [on(.4), ball], [on(this.spin - .26), ball], [on(this.spin - .13), air[air.length - 2][1]], [1, air[air.length - 1][1]]];
+    this.tuck = [.32, this.spin - .2];
+  }
+  /** What it runs into: a wall, the ground or a roof, before it has come round. With the feet nearly under it again it simply lands. */
+  strikes(p: Pose, ceiling: (x: number) => number): { at: Vec; what: 'wall' | 'floor' | 'roof' } | null {
+    if (this.aloft < 0) return null;
+    const round = this.aloft / this.spin, floor = this.real(p.pelvis.x), room = p.pelvis.y - floor > .55;
+    if (round >= 1 && !room) return { at: { x: p.pelvis.x, y: floor }, what: 'floor' };
+    for (const [v, r, foot] of bumps(p)) {
+      const y = this.real(v.x), roof = ceiling(v.x);
+      if (v.y + r > roof && p.com.y < roof) return { at: { x: v.x, y: roof }, what: 'roof' };
+      if (v.y - r > y - .03) continue;
+      if (y > p.com.y - .2) return { at: { ...v }, what: 'wall' };
+      if (this.aloft < .15) continue;
+      if (foot && round > .8 && room && y - floor < .35) { this.s = this.pre + this.spin; continue; }
+      return { at: { x: v.x, y }, what: 'floor' };
+    }
+    return null;
   }
 }
 
