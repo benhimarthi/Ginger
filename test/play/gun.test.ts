@@ -47,7 +47,7 @@ it.each([[0, 1, 0], [0, 1, 1], [30, -1, 0], [-20, 1, 1], [-60, -1, 0]])('on stai
     }
     return { shots, slips, off, x: b.x };
   });
-  expect(armed.shots).toBeGreaterThan(6); expect(armed.slips, 'planted feet stay').toBeLessThan(1e-9); expect(armed.off, 'the legs reach them').toBeLessThan(bare.off + .02); expect(Math.abs(armed.x - bare.x)).toBeLessThan(.2);
+  expect(armed.shots).toBeGreaterThan(6); expect(armed.slips, 'planted feet stay').toBeLessThan(1e-9); expect(armed.off, 'the legs reach them').toBeLessThan(bare.off + .02); if (!run) expect(Math.abs(armed.x - bare.x)).toBeLessThan(.2);
 });
 it.each([[0, 1.05], [1, 1.9]])('takes aim one way and walks the other way backwards (run %s)', (run, speed) => {
   const r = range(.5), steps = [0, 0]; let turned = 0, level = 0, was = r.b.feet.map(q => q.mode); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); const from = r.b.x;
@@ -81,8 +81,8 @@ it('beginners scatter their shots, masters do not', () => {
 it('to shoot behind him he stops and turns round, even with the stick held', () => {
   const r = range(.5, 1); r.run(1.6, t => ({ move: 1, shoot: once(t, .8) })); expect(r.shots).toHaveLength(1); expect(r.q.health).toBeLessThan(100);
 });
-it('shoots on the run, in a crouch and in the air, but not on a rope or in a flip', () => {
-  let r = range(.7); r.run(1.4, t => ({ move: -1, run: 1, shoot: once(t, .5) })); expect(r.shots).toHaveLength(1); expect(r.b.vx).toBeLessThan(-2);
+it('shoots on the move, in a crouch and in the air, but not on a rope or in a flip', () => {
+  let r = range(.7); r.run(1.4, t => ({ move: -1, run: 1, shoot: once(t, .5) })); expect(r.shots).toHaveLength(1); expect(r.b.vx).toBeLessThan(-1.9);
   r = range(.7); r.run(1.6, t => ({ crouch: t > .1, shoot: once(t, .8) })); expect(r.shots).toHaveLength(1);
   r = range(.7); let air = false; r.run(1.6, t => ({ move: -1, run: 1, jump: once(t, .6), shoot: once(t, .85) }), () => { if (r.b.gun.fired) air = !r.b.grounded; }); expect(air).toBe(true);
   r = range(.7); let flips = false; r.run(1, t => ({ flip: once(t, .3), shoot: once(t, .5) }), () => { if (r.b.gun.fired && r.b.flipping) flips = true; }); expect(flips).toBe(false);
@@ -95,6 +95,10 @@ it('walls stop bullets, and nobody is hit through his own gun', () => {
   const r = range(); r.fight.shots.add({ from: { x: RANGE.from, y: course(RANGE.from) + .5 }, dir: { x: 0, y: -1 }, power: 1, speed: 75, range: 60, behind: .4 }, 0); r.run(.1, () => ({})); expect(r.fight.shots.list).toHaveLength(0); expect(r.p.health).toBe(100);
 });
 
+it.each([[0, 2], [.5, 2], [.8, 2], [1, 2.8]])('while he aims he walks fast but does not run, a master runs a little (mastery %s)', (c, most) => {
+  const r = range(c, 1); let air = 0; r.run(1.5, () => ({ move: 1, run: 1, sprint: 1, pointing: true, aim: { x: 1, y: 0 } })); r.run(2, () => ({ move: 1, run: 1, sprint: 1, pointing: true, aim: { x: 1, y: 0 } }), () => { air += +!r.b.feet.some(q => q.mode === 'plant'); }); expect(r.b.vx).toBeCloseTo(most, 1); if (most === 2) expect(air, 'one foot always on the ground').toBe(0); else expect(air).toBeGreaterThan(0);
+  r.run(2, () => ({ move: 1, run: 1 })); expect(r.b.vx, 'gun away, off he runs').toBeGreaterThan(3.4); r.run(1, () => ({ move: 1, run: 1, pointing: true, aim: { x: 1, y: 0 } })); expect(r.b.vx, 'and slows down to aim').toBeCloseTo(most, 1);
+});
 it('changes from the pistol to the carbine and back: one away, the other out', () => {
   const r = range(.5), { b } = r, [pistol, carbine] = b.guns; r.run(.5, () => ({ pointing: true })); expect(pistol.out).toBe(1);
   let both = 0; r.run(1, t => ({ swap: once(t, .6) }), () => { both += +(pistol.drawn && carbine.drawn); }); expect(b.gun).toBe(carbine); expect(carbine.out).toBe(1); expect(pistol.drawn).toBe(false); expect(both).toBe(0);

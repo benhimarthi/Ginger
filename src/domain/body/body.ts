@@ -105,6 +105,8 @@ const LEANS = 5 * RAD;
 const SQUATS = .22;
 /** Walking backwards behind it, and as fast as he can, m/s. */
 const BACKS = [1.05, 1.9];
+/** The fastest he goes forward while he aims, m/s: a fast walk, and for a master a slow run; and the mastery from which on he begins to run. */
+const AIMS = [2, 2.8], RUNS_AIMING = .8;
 const BRACED: Shape = { tilt: -24, rel: [6, 7, 8], head: 6, thigh: [46, 34], knee: [30, 88], foot: [0, 0], arm: [84, 78], elbow: [12, 24] };
 /** Speed of the slide at which the roll takes over, and which it starts with, m/s. */
 const OUT = 5.2;
@@ -450,6 +452,9 @@ export class Body {
   /** Pointing a gun one way he walks the other way backwards. */
   get backing() { return this.backs; }
   private backs = false; private wants = 0;
+  /** He points his gun, or has only just shot. */
+  get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
+  private steadies = new Spring();
   step(dt: number) {
     const { input } = this, { move } = input; this.wants = move; if (this.taut || this.behind) input.move = 0;
     this.backs = input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
@@ -954,7 +959,9 @@ export class Body {
     const { input } = this, hz = 1 / this.heavy, manual = input.move !== 0;
     if (manual) for (const k of ['foot0', 'foot1'] as const) { delete this.reach[k]; delete this.targets[k]; }
     const way = Math.sign(input.move), stroll = Math.abs(input.move) * this.walkSpeed;
-    const pace = this.backs ? (input.crouch ? CREEP : 1) * lerp(BACKS[0], BACKS[1], Math.max(input.run, input.sprint)) * Math.abs(input.move) : input.crouch ? stroll * CREEP + (this.runSpeed * CREEP_RUN - this.walkSpeed * CREEP) * Math.max(input.run, input.sprint) : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
+    const aimed = clamp(this.steadies.step(this.takesAim ? 1 : 0, 3, 1, dt), 0, 1), fastest = lerp(AIMS[0], AIMS[1], clamp((this.control - RUNS_AIMING) / (1 - RUNS_AIMING), 0, 1));
+    const wish = this.backs ? (input.crouch ? CREEP : 1) * lerp(BACKS[0], BACKS[1], Math.max(input.run, input.sprint)) * Math.abs(input.move) : input.crouch ? stroll * CREEP + (this.runSpeed * CREEP_RUN - this.walkSpeed * CREEP) * Math.max(input.run, input.sprint) : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
+    const pace = this.takesAim && !this.backs ? Math.min(wish, fastest) : wish;
     // Slope under the body and a little ahead, along the way it faces. Faster means looking further.
     const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = slopeOf(this.ground, eye, .45) * this.facing;
     const climb = this.climb.step(this.grounded ? clamp(rise, -.8, .8) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);
@@ -985,7 +992,8 @@ export class Body {
     const duck = clamp(this.duck.step(input.crouch && this.grounded && this.jumpT < 0 && !this.sliding ? 1 - scramble : 0, 2.6 * hz, 1, dt), 0, 1);
     const kneel = clamp(this.kneel.step(duck > .3 && input.crouch && !manual && !this.pull && speed < .3 && this.roomToKneel() ? 1 : 0, 2 * hz, 1, dt), 0, 1);
     const rush = smooth((drive - this.walkSpeed * .75) / (this.runSpeed * CREEP_RUN - this.walkSpeed * .75));
-    const run = clamp((drive - this.walkSpeed * 1.1) / Math.max(.5, this.runSpeed - this.walkSpeed * 1.1), 0, 1) * hold * (1 - duck) * ahead;
+    const jogsFrom = lerp(this.walkSpeed * 1.1, AIMS[0] * 1.03, aimed); // aiming he still walks where he would otherwise begin to run
+    const run = clamp((drive - jogsFrom) / Math.max(.5, this.runSpeed - jogsFrom), 0, 1) * hold * (1 - duck) * ahead;
     const sprint = clamp((drive - this.runSpeed * 1.03) / Math.max(.5, this.sprintSpeed - this.runSpeed * 1.03), 0, 1) * hold * (1 - duck) * ahead;
     const accel = (this.vx - this.lastVx) / dt, steep = Math.abs(this.ground(this.x + .4) - this.ground(this.x - .4)) / .8;
     // Stairs need the feet in certain places; a smooth slope is walked like level ground, only tilted.
@@ -1005,6 +1013,7 @@ export class Body {
       cycle: lerp(lerp(1.2, lerp(.98, WALK.cycle, this.style), clamp(speed / 1.45, 0, 1)) * (1 - 1.2 * grade), lerp(RUN.cycle, SPRINT.cycle, sprint) * (1 - .6 * grade), jog), duty: lerp(.61, lerp(lerp(.34, RUN.duty, this.style), SPRINT_DUTY, sprint) - .3 * grade + .28 * scramble, jog),
       climb, slide: skid, scramble, grounded: this.grounded, stay: this.settling,
     };
+    if (aimed && speed > 1.45) frame.cycle *= lerp(1, 1.45 / speed, aimed * (1 - jog)); // quicker steps, not longer ones
     if (low > 0) { frame.cycle = lerp(frame.cycle, lerp(SNEAK.cycle, SCURRY.cycle, rush) * (1 - .8 * grade), low); frame.duty = lerp(frame.duty, lerp(SNEAK.duty, SCURRY.duty, rush), low); }
     if (!ahead) { frame.cycle = lerp(1.05, .74, clamp(speed / BACKS[1], 0, 1)) * (1 - .5 * grade); frame.duty = .62; } // short steps
     if (frame.burst) { frame.cycle = lerp(frame.cycle, .6, frame.burst); frame.duty = lerp(frame.duty, .52, frame.burst); } // the first pushes are long
