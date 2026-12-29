@@ -49,6 +49,18 @@ it.each([[0, 1, 0], [0, 1, 1], [30, -1, 0], [-20, 1, 1], [-60, -1, 0]])('on stai
   });
   expect(armed.shots).toBeGreaterThan(6); expect(armed.slips, 'planted feet stay').toBeLessThan(1e-9); expect(armed.off, 'the legs reach them').toBeLessThan(bare.off + .02); expect(Math.abs(armed.x - bare.x)).toBeLessThan(.2);
 });
+it.each([[0, 1.05], [1, 1.9]])('takes aim one way and walks the other way backwards (run %s)', (run, speed) => {
+  const r = range(.5), steps = [0, 0]; let turned = 0, level = 0, was = r.b.feet.map(q => q.mode); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); const from = r.b.x;
+  r.run(3, () => ({ move: 1, run, pointing: true, aim: { x: -1, y: 0 } }), () => { turned += +(r.b.facing > 0); level = Math.max(level, Math.abs(r.b.gun.tilt)); r.b.feet.forEach((q, i) => { if (q.mode === 'plant' && was[i] === 'swing') steps[i]++; }); was = r.b.feet.map(q => q.mode); });
+  expect(turned).toBe(0); expect(r.b.vx).toBeCloseTo(speed, 1); expect(r.b.x - from).toBeGreaterThan(speed * 2.6); expect(Math.min(...steps)).toBeGreaterThan(1); expect(Math.abs(steps[0] - steps[1])).toBeLessThan(2); expect(level).toBeLessThan(.12);
+  r.run(.5, () => ({ move: 1, run, shoot: true, aim: { x: -1, y: 0 } })); expect(r.q.health, 'and hits').toBeLessThan(100);
+  r.run(2, () => ({ move: 1, run })); expect(r.b.facing, 'then he turns round and goes on').toBe(1);
+});
+it.each([[14, -1], [30, 1], [34, -1], [-24, 1], [-80, 1], [-90, 1], [-88, -1], [86, -1], [57, 1]])('backs over stairs, slopes and edges and up to walls on his feet (from %s m, aiming %s)', (x, way) => {
+  const p = new Puppet(course, x, [], SLABS), b = p.brain; b.agility = 1.6; b.control = .7; b.place(x, way as 1 | -1, .95); let apart = 0, down = 0, sunk = 0;
+  for (let k = 0; k < 7 / DT; k++) { Object.assign(b.input, IDLE, { move: k * DT > .4 ? -way : 0, run: k * DT > 4 ? 1 : 0, pointing: true, aim: { x: way, y: .1 } }); p.step(DT); down += +(p.state === 'down'); if (p.state !== 'up') continue; apart = Math.max(apart, Math.hypot(p.pose().pelvis.x - b.pose.pelvis.x, p.pose().pelvis.y - b.pose.pelvis.y)); if (b.grounded) b.pose.ankles.forEach(q => { sunk = Math.max(sunk, course(q.x) - q.y); }); }
+  expect(down).toBe(0); expect(apart).toBeLessThan(.3); expect(sunk).toBeLessThan(.05); expect((b.x - x) * way).toBeLessThan(.1);
+});
 it('a leg that is hit again gives way, and he gets up', () => {
   const r = range(); r.run(1.5, t => ({ shoot: once(t, .4, .8), aim: { x: -6, y: -1.05 } })); expect(r.q.state).toBe('down'); expect(r.q.dead).toBe(false); r.run(7, () => ({})); expect(r.q.state).toBe('up');
 });

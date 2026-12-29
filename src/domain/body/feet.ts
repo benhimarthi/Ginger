@@ -186,7 +186,7 @@ export class Feet {
     const wall = wallAhead(this.ground, c.x, c.dir, 1.2).d; if (wall < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, wall - F.toe - .03);
     // Nor over a deep edge: the last step is on it, then the body goes over.
     const edge = edgeAhead(this.ground, c.x, c.dir, 1.2); if (edge < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, edge - .06);
-    const strike = lerp(18, 4, r) * clamp(c.vx * f / 1.2, 0, 1) * RAD;
+    const strike = (c.vx * f < 0 ? -22 * clamp(-c.vx * f - .1, 0, 1) : lerp(18, 4, r) * clamp(c.vx * f / 1.2, 0, 1)) * RAD; // going backwards the toes come down first
     q.strike = strike;
     if (q.t >= 1) { this.plant(i, q.to, strike); return; }
     const slope = this.slopeAt(q.to), end = this.roll(q.to, strike, slope), t = q.t, dy = end.y - q.from.y;
