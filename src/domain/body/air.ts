@@ -3,6 +3,8 @@ import { SIZE } from '../anatomy';
 import { clamp, lerp, RAD, smooth, type Vec } from '../math';
 
 export interface Flight {
+  /** Flung or flown: nothing holds him back. */
+  free?: boolean;
   /** Seconds since take-off, and until touching down. */
   since: number; left: number;
   /** Leaping off one foot, this leg goes first and lands first. -1 = a jump off both feet. */

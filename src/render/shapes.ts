@@ -64,6 +64,12 @@ export class Shapes {
     const mat = new StandardMaterial(hex + alpha, this.scene); mat.disableLighting = true; mat.backFaceCulling = false; mat.emissiveColor = Color3.FromHexString(hex); mat.alpha = alpha; m.material = mat; m.position.z = z;
     return { set(x: readonly number[], top: readonly number[], bottom: readonly number[]) { for (let i = 0; i < n; i++) { pts[i * 6] = pts[i * 6 + 3] = x[i]; pts[i * 6 + 1] = top[i]; pts[i * 6 + 4] = bottom[i]; } m.updateVerticesData('position', pts); } };
   }
+  /** A flat piece with n corners that change every frame, all of them seen from the first. */
+  patch(hex: string, z: number, n: number) {
+    const m = new Mesh('patch', this.scene), d = new VertexData(), pts = new Float32Array(n * 3); d.positions = pts;
+    d.indices = Array.from({ length: n - 2 }, (_, i) => [0, i + 1, i + 2]).flat(); d.applyToMesh(m, true); m.alwaysSelectAsActiveMesh = true; this.paint(m, hex, z);
+    return { show(on: boolean) { m.setEnabled(on); }, set(p: readonly Vec[]) { p.forEach((q, i) => { pts[i * 3] = q.x; pts[i * 3 + 1] = q.y; }); m.updateVerticesData('position', pts); } };
+  }
   /** Tip at +x (length 1.5), back edge at -0.5. */
   triangle(hex: string, z: number) { return this.paint(CreateDisc('triangle', { radius: 1, tessellation: 3 }, this.scene), hex, z); }
 }

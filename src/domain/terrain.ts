@@ -45,7 +45,7 @@ export const GAPS: LowGap[] = [gap(43.5, 44.7, .9), gap(48, 51, .9), gap(54, 55.
 /** What a point at x, y would come down on: a platform it is above or in the upper half of, otherwise the ground. */
 export const surface = (ground: Ground, slabs: readonly Slab[], x: number, y: number) => slabs.reduce((g, s) => (x >= s.from && x <= s.to && y > s.y - s.thick / 2 ? Math.max(g, s.y) : g), ground(x));
 /** Where coils of rope lie: at the start, before and on the mountain, at the swings, the platforms, the tower, the water, the rings, and on the rooftops. */
-export const COIL_AT = [5, 29.8, 40, 57, 83, 101, 146, 214.5, 252.5, 268, 304, -30, -84, -114, -134];
+export const COIL_AT = [5, 29.8, 40, 57, 83, 101, 146, 214.5, 252.5, 268, 304, -30, -84, -114, -134, -303, -240, -170];
 /** An edge to hang from; `way` leads into the wall or platform. */
 export interface Edge { edge: number; top: number; way: 1 | -1; hollow: boolean; floor: number; anchor: Vec & { corner: { edge: number; top: number; way: 1 | -1; hollow: boolean; floor: number } } }
 /** The ground as one body meets it: a platform counts from the moment the hips are well above it until they have sunk below. */
@@ -134,6 +134,9 @@ function mountain(x: number): number {
 export const ROOFS = [{ from: -78, to: -92, y: 2.9 }, { from: -94.6, to: -106, y: 2.3 }, { from: -109.2, to: -122, y: 2 }, { from: -126.8, to: -331, y: 1.8 }];
 /** Beyond the platforms: a tower high enough to die from the fall. */
 export const TOWER = { from: 150, to: 155, y: 22.5, foot: 6.5 };
+/** At the far left, for the wingsuit: a tower to leap from, and further on a ramp to be flung off by the hook. Both to the right. */
+export const CLIFF = { from: -327, to: -318, y: 42 };
+export const RAMP = { from: -292, to: -284, up: 3.6 };
 /** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, a long box, and a wall. At the far right the tower. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {
@@ -152,6 +155,8 @@ export const course: Ground = x => {
   if (x > -29.5 && x < -28) return 1.9;
   if (x > -39.5 && x < -38) return 2.8;
   if (x > -54.6 && x < -52) return .9;
+  if (x > CLIFF.from && x < CLIFF.to) return CLIFF.y;
+  if (x > RAMP.from && x < RAMP.to) return 1.8 + RAMP.up * ((x - RAMP.from) / (RAMP.to - RAMP.from)) ** 2;
   if (x < -76) return x > ROOFS[0].from ? 6.5 : ROOFS.find(r => x <= r.from && x >= r.to)?.y ?? 0;
   if (x < -3 && x > -11) return .16 * (1 - Math.cos((x + 3) * Math.PI * 2 / 2.667));
   return 0;

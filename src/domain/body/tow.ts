@@ -19,6 +19,11 @@ export interface Down { v: Vec; at: number }
 export class Tow {
   t = 0; done = false; /** The line is still on; one hand is off it to throw it again. */ held = true; /** It is still on, or on its way again; if not he cannot hang there. */ line = true;
   private from: Shape; private high: number; private x: number; private brake = 0; private out = 0;
+  /** The end of a ramp he is flung off, and that he is there. */
+  private lip: number | null = null; flung = false;
+  /** On his way to the end of the ramp, beyond the hook: the line is no use any more. */
+  get past() { return this.lip !== null && (this.x - this.hook.x) * Math.sign(this.goal - this.x) > -.3; }
+  throwAt(lip: number) { this.lip = lip; this.goal = lip + Math.sign(lip - this.x) * 6; }
   constructor(pose: Pose, readonly lead: number, /** Speed the way he faces, m/s. */ public speed: number, readonly hook: Vec, private goal: number, private fastest: number, private pull: number, private ground: Ground, private down: Down | null = null, /** Metres he can slide before he trips. */ private grip = Infinity, /** Seconds he can hang on the line where it is too steep to stand. */ private clings = 3, /** Tension on the line as he lets it go, 0 to 1. */ private force = 0) {
     this.from = shapeOf(pose, lead); this.x = pose.com.x; this.high = pose.pelvis.y - ground(pose.pelvis.x); this.y = pose.pelvis.y; this.hard = down ? Math.max(0, -down.v.y) : 0;
   }
@@ -60,6 +65,7 @@ export class Tow {
     this.s += dt; this.slid += this.speed * dt * (1 + Math.max(0, there) * flat); this.a += (Math.atan(slopeOf(ground, this.x) * f) - this.a) * (1 - Math.exp(-dt * 11));
     const sway = clamp(1 + (this.slid - this.grip) / 1.4, 0, 1) * Math.sin(this.s * 17), left = (this.goal - this.x) * f / flat - (steep ? HANGS : 0), most = this.fastest * (1 - .3 * Math.max(0, there) * flat);
     this.speed = clamp(Math.min(most, Math.sqrt(leave ** 2 + 2 * STOPS * (1 + 1.6 * this.force) * Math.max(0, left))), Math.max(0, this.speed - (60 + 60 * this.force) * dt), this.speed + PULL * (1 + 2 * this.force) * this.pull * dt); this.over = this.speed * flat; this.x += f * this.over * dt;
+    if (this.lip !== null && (this.lip - this.x) * f < .3) this.flung = true;
     const near = left < Math.max(leave * OUT, .12), hangs = steep && near && this.line && !drop && this.hung < this.clings; if (hangs) this.hung += dt;
     const ends = near && !hangs || this.s - this.hung > 4; this.brake = clamp(this.brake + (left < this.speed * .16 && leave < 1 && !steep ? dt : -dt) / .12, 0, 1); this.out = clamp(this.out + (ends ? dt : 0) / OUT, 0, 1); this.done = this.out >= 1;
     // His feet are against the ground, however steep it is, and he leans away from it.

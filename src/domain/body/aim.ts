@@ -5,7 +5,7 @@ import { OFF, type Surface } from './cling';
 import type { Corner } from './hang';
 
 /** Something to catch. He swings on a ring; to a corner or a bare surface he is pulled. `way` leads into the wall. */
-export interface Anchor extends Vec { corner?: Corner; surface?: Surface; /** A spot on the ground: he is dragged there. */ floor?: true; way?: 1 | -1 }
+export interface Anchor extends Vec { corner?: Corner; surface?: Surface; /** A spot on the ground: he is dragged there. */ floor?: true; /** Hooked in flight: it only slings him on. */ sling?: true; way?: 1 | -1 }
 /** Where the shoulders are pulled to. */
 export const pulledTo = ({ x, y, corner: c, surface, way }: Anchor): Vec => (c ? { x: c.edge - c.way * .25, y: c.top - .5 } : surface === 'wall' ? { x: x - way! * OFF.wall, y: y - .2 } : { x, y: y - .5 });
 /** How far it reaches from the shoulders, and how far to the side at most compared with up when he swings on it. */
@@ -48,6 +48,13 @@ export function nearest(list: readonly Anchor[], from: Vec, way: number, swingin
     const far = Math.hypot(dx, r.y - from.y) + (r.corner ? 2 * REACH : dx < -.6 ? REACH : 0); if (far < least) { best = r; least = far; }
   }
   return best;
+}
+/** In flight anything solid will do, much further off; with no way given, the ground ahead of him. */
+export function slings(decks: Decks, from: Vec, dir: Vec | null, way: number): { aim: Anchor | null; end: Vec } {
+  const AFAR = 40, ray = (x: number, y: number) => { const l = Math.hypot(x, y) || 1, at = (d: number): Vec => ({ x: from.x + x / l * d, y: from.y + y / l * d }); let d = 0; while (d < AFAR && !decks.inside(at(d))) d += .15; const end = at(d); return { aim: d < AFAR && d > 4 ? { ...end, sling: true as const } : null, end }; };
+  if (dir) return ray(dir.x, dir.y);
+  for (const a of [-.3, -.45, -.6, -.8, -1]) { const r = ray(way * Math.cos(a), Math.sin(a)); if (r.aim) return r; }
+  return { aim: null, end: from };
 }
 /** What he points at: the target closest to that line, or whatever solid thing the line meets, and the ground: from where he `stands` or, in the air, from above. `end` is how far the line goes. */
 export function pointed(decks: Decks, list: readonly Anchor[], from: Vec, dir: Vec, not: Anchor | null, stands = false): { aim: Anchor | null; end: Vec } {

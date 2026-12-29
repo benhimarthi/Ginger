@@ -201,7 +201,7 @@ export class Puppet {
     if (part && other.isStatic()) {
       if (this.off(part.getUserData() as number)) return; // a loose piece
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.rolling || this.brain.creeping || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.rolling || this.brain.creeping || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.gliding || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -249,9 +249,9 @@ export class Puppet {
 
     const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
     // A sprint is no easier to knock over than a run.
-    const speed = this.brain.hanging || this.brain.laddering || this.brain.clinging || this.brain.swimming ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
+    const speed = this.brain.hanging || this.brain.laddering || this.brain.gliding || this.brain.clinging || this.brain.swimming ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
-    const limit = this.brain.grounded || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
+    const limit = this.brain.grounded || this.brain.hanging || this.brain.wallRunning || this.brain.gliding || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
     else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
   }
@@ -263,7 +263,7 @@ export class Puppet {
   /** Off his feet in the slide, but his hand is still on the line: it drags him on over the ground. */
   private haul: { to: Vec; way: number; t: number; from: number; loose: boolean } | null = null;
   /** How far the line has dragged him along the ground, and what that cost. */
-  scraped: { far: number; damage: number } | null = null;
+  scraped: { far: number; damage: number; /** What sent him down. */ why?: 'snapped' | 'fast' } | null = null;
   get dragged() { return this.haul !== null; }
   /** The line is still pulling. */
   get roped() { return !!this.haul && !this.haul.loose; }
@@ -274,8 +274,8 @@ export class Puppet {
     hook.haul(); this.haul = { to: { ...hook.head }, way, t: 0, from: this.centre(3).x, loose: false };
   }
   /** The rope snapped as it dragged him: he goes down and slides on until the ground has stopped him. */
-  private unrope() {
-    this.fall(0); this.last.result = 'the rope snapped'; this.blasted = this.fell = this.slammed = this.tore = null; this.scraped = { far: 0, damage: 0 };
+  private unrope(why: 'snapped' | 'fast') {
+    this.fall(0); this.last.result = why === 'fast' ? 'came in too fast' : 'the rope snapped'; this.blasted = this.fell = this.slammed = this.tore = null; this.scraped = { far: 0, damage: 0, why };
     this.haul = { to: { ...this.centre(3) }, way: Math.sign(this.brain.vx) || this.brain.facing, t: 0, from: this.centre(3).x, loose: true };
   }
   private hauled(dt: number) {
@@ -406,7 +406,7 @@ export class Puppet {
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash); if (b.slammed) this.slam(b.slammed);
       if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
-      if (b.tripped && this.state === 'up') this.trip(); if (b.torn && this.state === 'up') this.tear(b.torn.stands, b.torn.snapped); if (b.unroped && this.state === 'up') this.unrope();
+      if (b.tripped && this.state === 'up') this.trip(); if (b.torn && this.state === 'up') this.tear(b.torn.stands, b.torn.snapped); if ((b.unroped || b.skids) && this.state === 'up') this.unrope(b.skids ? 'fast' : 'snapped');
       if (b.spilled && this.state === 'up') { this.fall(0); this.last.result = 'came down in the middle of a flip'; this.crunch(b.spilled, true, true); }
       const old = this.goals;
       this.aim(b.pose);

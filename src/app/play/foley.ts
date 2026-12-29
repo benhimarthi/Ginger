@@ -19,7 +19,7 @@ export class Foley {
   private about(x: number, by = .07) { this.seed = this.seed * 16807 % 2147483647; return x * (1 - by + 2 * by * this.seed / 2147483647); }
   private hit(name: string, gain: number, rate = 1, pan = 0) { this.out.play(name, clamp(this.about(gain, .12), 0, 1), this.about(rate), pan); }
 
-  private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
+  private wing = false; private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;
@@ -67,6 +67,7 @@ export class Foley {
       if (v > SWINGS) e.swung = true; else if (v < RESTS && e.swung) { e.swung = false; if (holds) b.laddering ? this.hit('rung', i > 1 ? .5 : .22, i > 1 ? low : 1.15) : i > 1 ? this.hit('step', .4, low) : this.hit('hand', .45); }
     });
     // The grappling hook: off with a whoosh, and iron on iron when it catches.
+    if (b.gliding !== this.wing) { this.wing = b.gliding; if (up) this.hit('dash', b.gliding ? .7 : .35, b.gliding ? .85 : 1.2); }
     // The rope: it snaps, he works at the knot, and he picks one up.
     const { line } = b, tying = line.tied > 0; if (line.broken && !this.cut) { this.hit('snap', .9, 1.35); this.hit('rope', .8, 1.3); } this.cut = line.broken; if (tying && !this.knot) this.hit('rope', .4, 1.2); this.knot = tying; if (line.spares > this.spares) this.hit('hand', .6, .9); this.spares = line.spares;
     if (puppet.ripped) { this.hit('snap', .5, 1.2); this.hit('wall', .5, 1.2); } const loose = up && b.loosening > 0; if (loose && !this.loose) this.hit('rope', .8, .9); this.loose = loose; // it creaks before it goes
@@ -76,7 +77,7 @@ export class Foley {
 
     // What goes on: feet that slide, and the wind.
     this.out.level('slide', puppet.dragged ? clamp(Math.abs(puppet.parts[3].getLinearVelocity().x) / 6, 0, .9) : up && b.dragging ? clamp(speed / 6, .15, .9) : up && b.flat > .5 ? clamp(speed * .3, 0, .2) : 0, lerp(.8, 1.25, clamp(speed / 7, 0, 1)));
-    this.out.level('wind', (b.grounded && up) || soaked || vy > 0 ? 0 : clamp((-vy - WIND[0]) / (WIND[1] - WIND[0]), 0, 1) ** 1.3, lerp(.8, 1.25, clamp(-vy / WIND[1], 0, 1)));
+    this.out.level('wind', up && b.gliding ? clamp(Math.hypot(b.vx, vy) / 24, .12, 1) * b.wings : (b.grounded && up) || soaked || vy > 0 ? 0 : clamp((-vy - WIND[0]) / (WIND[1] - WIND[0]), 0, 1) ** 1.3, lerp(.8, 1.25, clamp(-vy / WIND[1], 0, 1)));
     for (const g of puppet.blasts) if (g.age <= dt) { const d = g.at.x - q.pelvis.x; this.hit('boom', clamp(.95 * Math.sqrt(g.size) / (1 + Math.abs(d) / 12), 0, 1), g.size ** -.25, clamp(d / 8, -.7, .7)); }
     this.was = now;
   }

@@ -63,9 +63,9 @@ describe('the hook on the ground without the skill', () => {
 describe('the hook on the ground, whatever is pressed', () => {
   for (const [part, xs] of [[33, 84, 100], [114, 70, 233], [250, 284, 310]].entries()) it(`all over the course, ${part + 1} of 3`, { timeout: 60000 }, () => {
     let pulls = 0;
-    for (const x of xs) {
+    for (const x of xs) for (const seed of [7919, 7920, 7921]) {
       const p = new Puppet(course, x, ROPES, SLABS, [], GAPS, [], [], POOLS, RINGS), b = p.brain; b.agility = 1.6; b.control = part ? .6 : .2; b.place(x, 1, .95);
-      let s = x * 7919, want: Want = {}, on = false; const R = () => (s = s * 16807 % 2147483647) / 2147483647;
+      let s = x * seed, want: Want = {}, on = false; const R = () => (s = s * 16807 % 2147483647) / 2147483647;
       for (let k = 0; k < 20 / DT; k++) {
         if (R() < .01) want = { move: R() < .15 ? 0 : R() < .6 ? 1 : -1, run: +(R() < .6), aim: { x: R() * 2 - 1, y: -R() * .8 }, aiming: R() < .7 };
         Object.assign(b.input, IDLE, want, { jump: R() < .012, hook: R() < .02, crouch: false }); p.step(DT); const q = b.pose;
@@ -73,7 +73,7 @@ describe('the hook on the ground, whatever is pressed', () => {
         if (b.towed && !on) pulls++; on = b.towed; if (b.towed && p.state === 'up') for (const v of [q.pelvis, q.head]) expect(course(v.x) - v.y, `x ${x} at ${(k * DT).toFixed(2)}, ${v.x.toFixed(2)} ${v.y.toFixed(2)}`).toBeLessThan(.05);
       }
     }
-    expect(pulls).toBeGreaterThan(5);
+    expect(pulls).toBeGreaterThan(15);
   });
 });
 describe('the hook on steep ground', () => {

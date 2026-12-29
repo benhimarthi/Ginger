@@ -4,7 +4,7 @@ import { clamp, lerp, mix, smooth, type Vec } from '../math';
 import type { Pose } from '../pose';
 import { Rope } from '../rope';
 import type { Decks, Ring } from '../terrain';
-import { nearest, pointed, targets, type Anchor } from './aim';
+import { nearest, pointed, slings, targets, type Anchor } from './aim';
 import { bend } from './figure';
 
 /** How fast it flies out and comes back, m/s. */
@@ -38,6 +38,8 @@ export class Grapple {
     if (dir) { const { aim, end } = pointed(decks, list, from, dir, not, stands); this.aim = aim; this.sight = end; } else { this.aim = nearest(list, from, way, swinging, not); if (choosing && !this.aim && stands) { const { aim } = pointed(decks, list, from, { x: way, y: 0 }, not, true); if (aim?.floor) this.aim = aim; } /* nothing to be seen: along the ground */ this.sight = choosing ? this.aim : null; }
     this.marks = choosing ? list : []; this.pointing = choosing && this.sight ? this.sight : null;
   }
+  /** The same in flight. */
+  scan(decks: Decks, from: Vec, way: number, choosing: boolean, dir: Vec | null) { const { aim, end } = slings(decks, from, dir, way); this.aim = aim; this.sight = choosing && (aim || dir) ? end : null; this.marks = []; this.pointing = this.sight; }
   blind() { this.aim = this.sight = this.pointing = null; this.marks = []; }
   private pointing: Vec | null = null; /** How far the second hand is with it. */ private pair = 0;
   get free() { return this.state === 'in' || this.state === 'back' || this.state === 'held'; }
@@ -54,7 +56,7 @@ export class Grapple {
     if (state === 'in' || state === 'throw') this.head = { ...hand };
     if (state === 'throw' && this.t >= AWAY * quick) { this.state = 'out'; this.t = 0; }
     if (state === 'out' || state === 'back') {
-      const to = state === 'out' ? this.to : hand, d = Math.hypot(to.x - this.head.x, to.y - this.head.y), go = (state === 'out' ? FLIES : RETURNS) * dt;
+      const to = state === 'out' ? this.to : hand, d = Math.hypot(to.x - this.head.x, to.y - this.head.y), go = (state === 'out' ? this.caught?.sling ? FLIES * 2.6 : FLIES : this.caught?.sling ? RETURNS * 2 : RETURNS) * dt;
       if (d > go) { this.head.x += (to.x - this.head.x) * go / d; this.head.y += (to.y - this.head.y) * go / d; }
       else { this.head = { ...to }; if (state === 'back') this.state = 'in'; else if (this.caught) return true; else this.back(); }
     }
@@ -76,7 +78,7 @@ export class Grapple {
     this.bite(); return { rope, s };
   }
   /** It holds, and pulls him there. */
-  bite() { const { x, y } = this.caught!; if (this.caught!.corner || this.caught!.surface || this.caught!.floor) this.rope = null; this.state = 'held'; this.last = null; this.t = this.k = 0; this.head = { x, y }; }
+  bite() { const { x, y } = this.caught!; if (this.caught!.corner || this.caught!.surface || this.caught!.floor || this.caught!.sling) this.rope = null; this.state = 'held'; this.last = null; this.t = this.k = 0; this.head = { x, y }; }
   /** He is off his feet, but the line still holds. */
   haul() { this.bite(); this.t = 1; }
   /** Winds it in to a hand that has nothing to do with it. */

@@ -109,3 +109,7 @@ The simulation runs at a fixed 120 steps per second and never touches the screen
 ## Planned for the final game
 
 - Movement mastery grows with practice: the more often the character does a movement, the better that movement is mastered. Until then it is one slider in the menu of the movement bench (`Body.control`, 0 to 1).
+
+## Wingsuit
+
+`src/domain/body/glide.ts`: jump once more in the air spreads it, once more folds it. Lift and drag come from how he holds himself against the air, so a dive gives speed and pulling up turns it into height. In flight the hook slings him on (`slings` in `aim.ts`, `reel` in `body.ts`) without folding the wings. The line also flings him off the end of a ramp. `CLIFF` and `RAMP` are at the far left of the course.
