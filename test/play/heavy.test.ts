@@ -47,3 +47,10 @@ it('its belt hangs from it to the ground, holds together while he shoots and car
   r.run(3, t => ({ stow: once(t, .2), pointing: t > 1 }), look); r.run(5, t => ({ swap: once(t, 3.1, 7), move: t > 4 && t < 6.5 ? -1 : 0 }), look); expect(stretch).toBeLessThan(.11); expect(under).toBeLessThan(.01); expect(Math.abs(r.m.belt[0].x - r.m.pivot.x)).toBeLessThan(.1); expect(r.m.links).toBe(15);
   r.m.rounds = 6; expect(r.m.links).toBe(3); r.run(6, () => ({ move: 1 })); expect(r.b.post).toBeNull(); expect(r.m.still, 'left alone it rests').toBe(true);
 });
+it.each([0, 1])('it does not kick: only a light shake, as much down as up, and he keeps his place (mastery %s)', c => {
+  const r = scene(c, AT + 1.2, []), aim = () => ({ pointing: true, aim: { x: -9, y: 0 } }); r.run(1.6, t => ({ stow: once(t, .2) })); r.run(1.5, aim); const tilt: number[] = [], hips: number[] = [], up: number[] = [], apart: number[] = [], wants = (r.m as unknown as { level: number }).level * 180 / Math.PI;
+  r.run(2.5, aim, () => { tilt.push(r.m.tilt * 180 / Math.PI - wants); hips.push(r.b.pose.pelvis.x); up.push(r.m.pivot.y - r.m.at.y - 1.14); apart.push(Math.min(...r.b.pose.hands.map(h => Math.hypot(h.x - r.m.handles.x, h.y - r.m.handles.y)))); });
+  const mean = (n: number[]) => n.reduce((a, b) => a + b) / n.length, most = (n: number[]) => Math.max(...n.map(Math.abs)); expect(r.shots.length).toBeGreaterThan(25);
+  expect(Math.abs(mean(tilt)), 'the aim does not climb').toBeLessThan(.15); expect(most(tilt)).toBeGreaterThan(.2); expect(most(tilt)).toBeLessThan(1.6); expect(most(up), 'one can see it').toBeGreaterThan(.004); expect(most(up), 'but light').toBeLessThan(.02); expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(.03); expect(most(apart), 'his hands shake with it').toBeLessThan(.06);
+  r.run(1, () => ({})); expect(Math.abs(r.m.pivot.y - r.m.at.y - 1.14)).toBeLessThan(.0005);
+});

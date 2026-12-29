@@ -57,7 +57,9 @@ export class Heavy extends Gun {
   }
 
   /** The point it turns on. */
-  get pivot(): Vec { return this.last ?? { x: this.at.x, y: this.at.y + PIVOT }; }
+  get pivot(): Vec { return this.last ?? { x: this.at.x + this.shakes[0].x, y: this.at.y + PIVOT + this.shakes[1].x }; }
+  /** Every shot rattles it on its legs, along and up and down, m. */
+  readonly shakes = [new Spring(), new Spring()] as const;
   override get raised() { return false; }
   override get grip() { return this.handles; }
   get handles(): Vec { const d = this.dir(this.way), p = this.pivot; return { x: p.x - d.x * GRIPS, y: p.y - d.y * GRIPS }; }
@@ -72,7 +74,7 @@ export class Heavy extends Gun {
   rest(dt: number) {
     this.left = this.manned || this.hauled || this.last || this.since < 1 ? 0 : this.left + dt; if (!this.still) this.swing(dt); this.fired = null; this.clicked = false; this.since += dt; this.clock += dt;
     if (this.since > .25) this.heat = Math.max(0, this.heat - COOLS * dt); if (this.overheated && this.heat < COOLED) this.overheated = false;
-    this.turn += clamp(this.way - this.turn, -dt * 3.2, dt * 3.2); this.bump.step(0, 6, .6, dt); this.shove.step(0, 7, .7, dt);
+    this.turn += clamp(this.way - this.turn, -dt * 3.2, dt * 3.2); this.bump.step(0, 11, .4, dt); for (const s of this.shakes) s.step(0, 12, .35, dt); this.shove.step(0, 7, .7, dt);
     if (this.manned || this.hauled) return;
     this.trigger = 0; this.out = 0;
     if (!this.last) return; // dropped: down it goes, and the legs open
@@ -96,7 +98,7 @@ export class Heavy extends Gun {
     if (this.loading !== null || this.since < HEAVY.again) return;
     const a = this.tilt + (o.any() * 2 - 1) * loose, f = this.way; this.fired = { from: this.muzzle(), dir: { x: Math.cos(a) * f, y: Math.sin(a) }, power: HEAVY.power, speed: HEAVY.speed, range: HEAVY.range, behind: HEAVY.muzzle.out };
     this.since = 0; this.rounds--; this.heat += HEATS; if (this.heat >= 1) { this.heat = 1; this.overheated = true; } if (!this.rounds) this.loading = 0;
-    this.bump.v += lerp(.42, .16, skill) * (o.any() * .8 + .3); this.shove.v += lerp(.5, .32, skill); // the tripod takes most of it
+    const jolt = () => (o.any() < .5 ? -1 : 1) * (.6 + .4 * o.any()); this.bump.v += lerp(.55, .4, skill) * jolt(); this.shakes[0].v += lerp(2, 1.4, skill) * jolt(); this.shakes[1].v += lerp(1.6, 1.1, skill) * jolt(); this.shove.v += lerp(.4, .25, skill) * (o.any() * 2 - 1); // its weight and the tripod take the kick: it only shakes
   }
   /** How he aims it, without what the shots do to it. */
   private level = 0;
