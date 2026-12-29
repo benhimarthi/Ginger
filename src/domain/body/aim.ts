@@ -22,6 +22,12 @@ export function drags(decks: Decks, x: number, to: number) {
   while (u < far + SHORT) { u += .1; const next = decks.solid(x + way * u); if (Math.abs(next - y) > .085) { u -= .1; break; } y = next; }
   return clamp(u - SHORT, 0, far);
 }
+/** Pulled down out of the air towards a spot on the ground: where he touches it, to slide the rest of the way, and how far that is. */
+export function swoops(decks: Decks, from: Vec, to: number) {
+  const dx = Math.abs(to - from.x), way = Math.sign(to - from.x); if (dx < LEAST) return null;
+  const at = to - way * clamp(dx * .5, 1.2, 4.5), y = decks.ground(at), far = drags(decks, at, to);
+  return far >= .8 && y < from.y - .9 && [[.3, 1.5], [0, 1.2], [-.5, .7], [-1.1, .15]].every(([a, b]) => sees(decks, { x: from.x, y: from.y + a }, { x: at, y: y + b })) ? { at, far, way } : null;
+}
 /** Can he be pulled in a straight line from here to hang at this corner, head and hips and all? */
 export function pullsTo(decks: Decks, from: Vec, c: Corner) {
   const to = pulledTo({ x: c.edge, y: c.top, corner: c });
@@ -43,7 +49,7 @@ export function nearest(list: readonly Anchor[], from: Vec, way: number, swingin
   }
   return best;
 }
-/** What he points at: the target closest to that line, or whatever solid thing the line meets, the ground too if he `stands` on it. `end` is how far the line goes. */
+/** What he points at: the target closest to that line, or whatever solid thing the line meets, and the ground: from where he `stands` or, in the air, from above. `end` is how far the line goes. */
 export function pointed(decks: Decks, list: readonly Anchor[], from: Vec, dir: Vec, not: Anchor | null, stands = false): { aim: Anchor | null; end: Vec } {
   const long = Math.hypot(dir.x, dir.y) || 1, u = { x: dir.x / long, y: dir.y / long }; let best: Anchor | null = null, least = Infinity;
   for (const r of list) {
@@ -52,13 +58,14 @@ export function pointed(decks: Decks, list: readonly Anchor[], from: Vec, dir: V
   }
   if (best) return { aim: best, end: best };
   const at = (d: number): Vec => ({ x: from.x + u.x * d, y: from.y + u.y * d }); let d = 0; while (d < REACH && !decks.inside(at(d))) d += .06;
+  const under = (to: Vec) => { const s = Math.abs(decks.ground(to.x) - to.y) < .3 ? swoops(decks, from, to.x) : null, x = s ? s.at + s.way * s.far : 0; return s ? { x, y: decks.ground(x), floor: true as const } : null; };
   // With something in the way, as far as he gets.
   const spot = (to: number) => { const far = drags(decks, from.x, to), x = from.x + Math.sign(to - from.x) * far; return stands && far >= LEAST ? { x, y: decks.ground(x), floor: true as const } : null; };
   if (d >= REACH) { const end = at(REACH), aim = u.y < .06 && end.y - decks.ground(end.x) < 2 ? spot(end.x) : null; return { aim, end: aim ?? end }; } // about level: as far along the ground as it reaches
   let lo = Math.max(0, d - .06), hi = d; for (let k = 0; k < 10; k++) { const m = (lo + hi) / 2; if (decks.inside(at(m))) hi = m; else lo = m; }
   const end = at(lo), side = Math.sign(u.x) || 1, above = decks.inside({ x: end.x, y: end.y + .05 }), solid = (y: number) => decks.inside({ x: end.x + side * .08, y: end.y + y }) && !decks.inside({ x: end.x - side * .2, y: end.y + y });
   // A ceiling, or a wall upright and tall enough for hands and feet: on a hillside there is nothing to hold.
-  const surface: Surface | null = above && !solid(-.3) ? 'roof' : solid(.3) && solid(-.5) && solid(-1.1) ? 'wall' : null; if (!surface) { const aim = u.y < 0 ? spot(end.x) : null; return { aim, end: aim ?? end }; }
+  const surface: Surface | null = above && !solid(-.3) ? 'roof' : solid(.3) && solid(-.5) && solid(-1.1) ? 'wall' : null; if (!surface) { const aim = u.y >= 0 ? null : stands ? spot(end.x) : under(end); return { aim, end: aim ?? end }; }
   const aim: Anchor = { ...end, surface, way: surface === 'wall' ? side as 1 | -1 : undefined }, goal = pulledTo(aim), high = goal.y - decks.under(goal);
   return { aim: goal.y - from.y > (surface === 'roof' ? .1 : -.4) && high > 1.45 && [.2, 0, -.5].every(h => sees(decks, { x: from.x, y: from.y + h }, { x: goal.x, y: goal.y + h })) ? aim : null, end };
 }

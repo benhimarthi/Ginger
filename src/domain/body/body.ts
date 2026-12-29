@@ -38,7 +38,7 @@ import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll, type Manner } from './roll';
 import { Rungs } from './rungs';
 import { Swing } from './swing';
-import { drags, pulledTo, pullsTo, type Anchor } from './aim';
+import { drags, swoops, pulledTo, pullsTo, type Anchor } from './aim';
 import { Cling } from './cling';
 import { Tow } from './tow';
 import { Creep, LIES } from './creep';
@@ -602,25 +602,25 @@ export class Body {
     if (hook.state === 'held' && (hook.rope ? on?.rope !== hook.rope : !this.zip && !this.towed)) hook.back();
     if (this.turn_ instanceof Tow) this.turn_.held = hook.state === 'held' && !(this.choosing > CHOOSE);
     if (hook.last && on?.rope !== hook.last) hook.last = null;
-    if (hook.free && ready) { if (this.choosing > CHOOSE || this.hookAsk || !(this.looks = (this.looks + 1) % 8)) hook.look(this.decks, s, Math.abs(input.move) > .2 ? Math.sign(input.move) : on && Math.abs(on.v.x) > .8 ? Math.sign(on.v.x) : this.facing, !!on, this.choosing > CHOOSE, this.toward, this.grounded && !this.sliding); } else hook.blind();
+    if (hook.free && ready) { if (this.choosing > CHOOSE || this.hookAsk || !(this.looks = (this.looks + 1) % 8)) hook.look(this.decks, s, Math.abs(input.move) > .2 ? Math.sign(input.move) : on && Math.abs(on.v.x) > .8 ? Math.sign(on.v.x) : this.facing, !!on, this.choosing > CHOOSE, this.toward, this.grounded && !this.sliding); if (hook.aim?.floor && this.sea(hook.aim.x) !== this.ground(hook.aim.x)) hook.aim = null; } else hook.blind();
     if (this.hookAsk && ready && hook.free) { this.hookAsk = 0; hook.throw(s, this.facing); }
     if (!hook.step(dt, p, this.missing[2] ? 1 : 0, !!on, lerp(1.25, .85, this.control))) return;
     const to = hook.caught!, { corner } = to; if (!ready || corner && !pullsTo(this.decks, s, corner)) { hook.back(); return; }
-    if (to.floor) {
-      const way = to.x < this.x ? -1 : 1, far = this.grounded && this.jumpT < 0 ? drags(this.decks, this.x, to.x) : 0; if (far < .8) { hook.back(); return; }
-      hook.bite(); if (way !== this.facing) this.turnBack();
-      this.turn_ = new Tow(this.pose, this.footwork.foremost, Math.max(0, this.vx * way), to, this.x + way * far, lerp(9, 13, this.control) / Math.sqrt(this.heavy), 1 / this.heavy, this.ground);
-      this.absorb = this.slam = 0; this.climbAsk = this.onward = false; this.touch = null; this.duck.reset(); this.kneel.reset(); return;
-    }
     // It caught: whatever speed he has goes with him.
-    const v = on ? on.v : { x: this.vx, y: this.grounded ? 0 : this.height.v }; this.letGoOfRope();
-    if (corner || to.surface) {
+    const v = on ? on.v : this.turn_ instanceof Tow && this.turn_.falling ? this.turn_.v : { x: this.vx, y: this.grounded ? 0 : this.height.v }, stood = this.grounded && this.jumpT < 0;
+    const spot = !to.floor ? null : stood ? { at: this.x, far: drags(this.decks, this.x, to.x), way: to.x < this.x ? -1 : 1 } : swoops(this.decks, s, to.x); if (to.floor && (!spot || spot.far < .8)) { hook.back(); return; }
+    this.letGoOfRope();
+    if (spot) {
+      hook.bite(); if (spot.way !== this.facing) this.turnBack();
+      this.turn_ = new Tow(this.pose, this.footwork.foremost, Math.max(0, v.x * spot.way), to, spot.at + spot.way * spot.far, lerp(9, 13, this.control) / Math.sqrt(this.heavy), 1 / this.heavy, this.ground, stood ? null : { v: { ...v }, at: spot.at }); this.onward = false;
+    }
+    else if (corner || to.surface) {
       const goal = pulledTo(to), way = corner?.way ?? to.way ?? (Math.abs(goal.x - s.x) > .3 ? Math.sign(goal.x - s.x) : this.facing);
       hook.bite(); if (way !== this.facing) this.turnBack();
       this.zip = new Zip(this.pose, v, to, lerp(6.5, 9.5, this.control));
     } else { const { rope, s: at } = hook.hold(s); this.swing = new Swing(rope, at, p, v, this.ground, GRAVITY, q => this.decks.inside(q)); this.slid = true; }
     this.upHeld = input.up; this.downT = input.crouch ? 1 : 0; this.ducked0 = input.crouch;
-    this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.slideT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = this.spread = this.carried = this.burst = 0; this.climbAsk = this.underAsk = this.settling = false; this.grounded = false; this.walled = false;
+    this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.slideT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = this.spread = this.carried = this.burst = 0; this.climbAsk = this.underAsk = this.settling = false; this.grounded = !!spot && stood; this.walled = false;
     this.duck.reset(); this.kneel.reset(); this.skid.reset(); this.scramble.reset();
   }
   /** Faces the other way, just as he is. */
@@ -1366,12 +1366,14 @@ export class Body {
   }
   private flipOn(flip: Flip | Dismount | Plunge | Handspring | Dash | GetUp | TumbleUnder | Tow, dt: number) {
     const f = this.facing; if (flip instanceof Tow && (this.input.jump || this.jumpAsk > 0)) { this.offTow(flip); return; } this.input.jump = false; this.jumpAsk = this.rollAsk = 0;
-    const flying = flip instanceof Plunge && !flip.down, p = this.pose = flip.step(dt, f, this.input.move * f > .2 ? lerp(this.walkSpeed, this.runSpeed, Math.max(this.input.run, this.input.sprint)) : 0);
+    const flying = flip instanceof Plunge && !flip.down, falling = flip instanceof Tow && flip.falling, p = this.pose = flip.step(dt, f, this.input.move * f > .2 ? lerp(this.walkSpeed, this.runSpeed, Math.max(this.input.run, this.input.sprint)) : 0);
     if (flying && flip.down) this.landed = flip.hit;
+    if (falling && !flip.falling) { this.grounded = true; this.landed = flip.hard; } // the line has set him down
     this.x = p.com.x; this.vx = this.lastVx = f * flip.speed;
-    this.height.reset(p.pelvis.y); this.floor.reset(this.ground(this.x));
+    this.height.reset(p.pelvis.y); if (falling) this.height.v = flip.v.y; this.floor.reset(this.ground(this.x));
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
     this.footwork.carry(p.ankles, p.soles);
+    if (falling && flip.falling && flip.t > 1.6) { this.offTow(flip); return; }
     if (flip instanceof Tumble) { this.tumbleOn(flip, p); return; }
     if (flip instanceof Dash && flip.way < 0 && this.tap.twice && flip.left < .25 && this.springAway()) return; // straight out of the step
     if (flip instanceof Dash && flip.way > 0 && this.onward && flip.fading && flip.speed < OUT) { this.rollOut(flip, flip.lead); if (this.roll) return; }
@@ -1388,7 +1390,12 @@ export class Body {
     if (flip instanceof GetUp) { this.vx = this.lastVx = 0; this.crouch.reset(.1); this.absorb = 0; }
   }
   /** Jump on the line: off it, with as much of the speed as his legs can keep up with. */
-  private offTow(tow: Tow) { this.turn_ = null; this.comeUp(this.pose, tow.lead); this.vx = this.lastVx = this.facing * Math.min(tow.speed, this.sprintSpeed); this.crouch.reset(.4); this.jumpAsk = .1; }
+  private offTow(tow: Tow) {
+    this.turn_ = null; this.comeUp(this.pose, tow.lead); this.vx = this.lastVx = this.facing * Math.min(tow.speed, this.sprintSpeed); this.crouch.reset(.4);
+    if (!tow.falling) { this.jumpAsk = .1; return; }
+    this.input.jump = false; this.jumpAsk = this.absorb = 0; this.rising = -1; this.height.v = tow.v.y; const left = fallTime(tow.v.y, this.height.x - this.sea(this.x + this.vx * .4) - STAND * .93, GRAVITY);
+    this.flight = { since: .05, left, lead: -1, how: left > FALL_TIME ? 'fall' : undefined, first: this.footwork.foremost };
+  }
   /** Down from the rope: deep into the legs, a hand on the ground when it came fast, a roll when it was too much. */
   private stick(hit: number) {
     this.landed = Math.max(0, hit);

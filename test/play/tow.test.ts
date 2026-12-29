@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec } from '../../src/domain/math';
 import { IDLE } from '../../src/domain/pose';
-import { course, SLABS, type LowGap } from '../../src/domain/terrain';
+import { course, GAPS, POOLS, RINGS, ROPES, SLABS, type LowGap } from '../../src/domain/terrain';
 import { Puppet } from '../../src/physics/puppet';
 
 const DT = 1 / 120, FLAT = () => 0; type B = Puppet['brain']; type Want = Partial<typeof IDLE>;
@@ -21,6 +21,17 @@ function play(seconds: number, aim: Vec, more: (t: number, b: B, p: Puppet) => W
 }
 const spot = (far: number): Vec => ({ x: far, y: -1.4 });
 
+/** Jumps, and points down ahead from the way up on; `free` adds what else he does. */
+const leap = (t: number, b: B): Want => ({ jump: at(t, .5), aiming: t > .6 && t < .85, hook: at(t, .85), aim: { x: b.facing * 5, y: -2 } });
+describe('the hook on the ground, from the air', () => {
+  for (const way of [1, -1] as const) for (const control of [0, 1]) it(`out of a jump it pulls him down and into the slide (${way}, mastery ${control})`, () => {
+    let swoop = 0, slid = 0, hips = 9; const r = play(5, { x: way, y: 0 }, (t, b) => { if (b.towed) { if (b.grounded) { slid += DT; hips = Math.min(hips, b.pose.pelvis.y); } else swoop += DT; } return leap(t, b); }, { way, control });
+    expect(swoop).toBeGreaterThan(.05); expect(slid).toBeGreaterThan(.2); expect(hips).toBeGreaterThan(.4); expect(r.b.x * way).toBeGreaterThan(3); expect(r.deep).toBeLessThan(.05); expect(r.lag).toBeLessThan(.15); expect([...r.states]).toEqual(['up']); expect(r.p.health).toBe(100); expect(r.jerk, r.where).toBeLessThan(10);
+  });
+  it('from the edge of a roof down to the street, and at any weight', () => { for (const heavy of [.6, 1.8]) { let swoop = false; const r = play(5, { x: 1, y: 0 }, (t, b) => { swoop ||= b.towed && !b.grounded; return { move: t < 1.2 ? 1 : 0, run: 1, aiming: !b.grounded && t < 1.15, hook: at(t, 1.15), aim: { x: 1, y: -.9 } }; }, { ground: x => (x < 0 ? 4 : 0), x: -2, heavy }); expect(swoop).toBe(true); expect(r.b.x).toBeGreaterThan(3); expect(r.deep).toBeLessThan(.05); expect(r.p.state).toBe('up'); } });
+  it('does not save him from a long fall he is already in', () => { const r = play(4, { x: 1, y: -1 }, (t, b) => ({ move: t < .8 ? 1 : 0, run: 1, aiming: t > .6 && t < 2.1, hook: at(t, 2.1), aim: { x: 1, y: -1.2 } }), { ground: x => (x < 0 ? 16 : 0), x: -1.2, control: 0 }); expect(r.states.has('down')).toBe(true); });
+  it('jump lets go on the way down', () => { const r = play(4, { x: 1, y: 0 }, (t, b) => ({ ...leap(t, b), ...(b.towed && !b.grounded ? { jump: true } : {}) })); expect([...r.states]).toEqual(['up']); expect(r.b.x).toBeLessThan(3); });
+});
 describe('the hook on the ground', () => {
   for (const far of [2.5, 5, 8]) for (const way of [1, -1]) it(`drags him to a spot ${far * way} m away, on his feet`, () => {
     const r = play(5, spot(far * way)); expect(r.aim).toMatchObject({ floor: true }); expect(Math.abs(r.aim!.x - far * way)).toBeLessThan(.3); expect(Math.abs(r.b.x - r.aim!.x)).toBeLessThan(.45); expect(r.b.facing).toBe(way);
@@ -36,8 +47,24 @@ describe('the hook on the ground', () => {
     const low = play(5, spot(7), undefined, { gaps: [{ from: 3, to: 4, under: 1, top: 5 }] }); expect(low.b.x).toBeGreaterThan(2); expect(low.b.x).toBeLessThan(2.75);
     const r = play(5, spot(5.9), undefined, { ground: x => (x > 6 ? 4 : 0) }); expect(r.b.x).toBeGreaterThan(5); expect(r.b.x).toBeLessThan(5.7); expect([...r.states]).toEqual(['up']);
   });
-  it('too close or in the air it does not take', () => { expect(play(3, spot(1)).b.x).toBeCloseTo(0, 1); const up = play(3, spot(5), (t, b) => ({ jump: at(t, .6), aiming: !b.grounded, hook: at(t, .95) })); expect(up.high).toBeGreaterThan(1.1); expect(up.time).toBe(0); });
+  it('too close it does not take', () => { expect(play(3, spot(1)).b.x).toBeCloseTo(0, 1); });
   it('up and down the hills, at any weight', () => { for (const heavy of [.6, 1.8]) for (const way of [1, -1]) { const r = play(5, { x: way, y: -.18 }, undefined, { ground: course, x: way > 0 ? -11 : -3, heavy }); expect(r.time).toBeGreaterThan(.2); expect(r.deep).toBeLessThan(.06); expect([...r.states]).toEqual(['up']); } });
   it('a blast on the way tears him off the line', () => { const r = play(8, spot(8), (t, b, p) => { if (b.towed && b.x > 3 && p.state === 'up' && t < 3) p.blast({ x: b.x + 1, y: .2 }, 1); return {}; }); expect(r.states.has('down')).toBe(true); expect(r.b.hook.state).toBe('in'); });
   it('a tap never picks the ground', () => { const r = play(3, spot(5), t => ({ aiming: false, hook: at(t, 1) })); expect(r.time).toBe(0); expect(r.b.x).toBeCloseTo(0, 1); });
+});
+describe('the hook on the ground, whatever is pressed', () => {
+  for (const [part, xs] of [[33, 84, 100], [114, 70, 233], [250, 284, 310]].entries()) it(`all over the course, ${part + 1} of 3`, { timeout: 60000 }, () => {
+    let pulls = 0;
+    for (const x of xs) {
+      const p = new Puppet(course, x, ROPES, SLABS, [], GAPS, [], [], POOLS, RINGS), b = p.brain; b.agility = 1.6; b.control = .6; b.place(x, 1, .95);
+      let s = x * 7919, want: Want = {}, on = false; const R = () => (s = s * 16807 % 2147483647) / 2147483647;
+      for (let k = 0; k < 20 / DT; k++) {
+        if (R() < .01) want = { move: R() < .15 ? 0 : R() < .6 ? 1 : -1, run: +(R() < .6), aim: { x: R() * 2 - 1, y: -R() * .8 }, aiming: R() < .7 };
+        Object.assign(b.input, IDLE, want, { jump: R() < .012, hook: R() < .02, crouch: false }); p.step(DT); const q = b.pose;
+        expect(Number.isFinite(q.pelvis.x + q.head.y + q.hands[0].y), `x ${x} at ${k * DT}`).toBe(true);
+        if (b.towed && !on) pulls++; on = b.towed; if (b.towed && p.state === 'up') for (const v of [q.pelvis, q.head]) expect(course(v.x) - v.y, `x ${x} at ${(k * DT).toFixed(2)}, ${v.x.toFixed(2)} ${v.y.toFixed(2)}`).toBeLessThan(.05);
+      }
+    }
+    expect(pulls).toBeGreaterThan(5);
+  });
 });
