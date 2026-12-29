@@ -1,8 +1,8 @@
-/** Dragged over the ground by the grappling hook to where it bit: leaning back against the line with both feet sliding, then braking to stop there, or running on. Caught in the air it pulls him down first, feet ahead, and he goes straight on into the slide. Without the skill he keeps his feet only for so long: he starts to sway, and trips. */
+/** Dragged over the ground by the grappling hook to where it bit: leaning back against the line with both feet sliding, then braking to stop there, or running on. Caught in the air it pulls him down first, feet ahead, and he goes straight on into the slide. Without the skill he keeps his feet only for so long: he starts to sway, and trips. Up a slope or a cliff he goes with his feet against it, and where he could not stand he hangs on the line until his arms are tired. */
 import { SIZE } from '../anatomy';
 import { clamp, lerp, mix, smooth, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
-import type { Ground } from '../terrain';
+import { slopeOf, type Ground } from '../terrain';
 import { BRAKE, STANCE } from './dash';
 import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 
@@ -11,13 +11,15 @@ const TOWED: Shape = { tilt: -15, rel: [5, 5, 5], head: 2, thigh: [56, 32], knee
 const PULL = 48, STOPS = 30, INTO = .16, OUT = .16;
 /** The same on the way down, how high the hips are aimed there, and how deep the landing goes. */
 const REELS = 40, LOW = .6, DIP = .15;
+/** Too steep to stand on, rise over run; there he hangs this far below the hook. And his middle above the ground. */
+const STEEP = 1.2, HANGS = 1.15, HIGH = .85;
 /** On his way down: how fast, and where he is to touch the ground. */
 export interface Down { v: Vec; at: number }
 
 export class Tow {
-  t = 0; done = false; /** The line is still on; he lets go to throw it again. */ held = true;
+  t = 0; done = false; /** The line is still on; one hand is off it to throw it again. */ held = true; /** It is still on, or on its way again; if not he cannot hang there. */ line = true;
   private from: Shape; private high: number; private x: number; private brake = 0; private out = 0;
-  constructor(pose: Pose, readonly lead: number, /** Speed the way he faces, m/s. */ public speed: number, readonly hook: Vec, private goal: number, private fastest: number, private pull: number, private ground: Ground, private down: Down | null = null, /** Metres he can slide before he trips. */ private grip = Infinity) {
+  constructor(pose: Pose, readonly lead: number, /** Speed the way he faces, m/s. */ public speed: number, readonly hook: Vec, private goal: number, private fastest: number, private pull: number, private ground: Ground, private down: Down | null = null, /** Metres he can slide before he trips. */ private grip = Infinity, /** Seconds he can hang on the line where it is too steep to stand. */ private clings = 3) {
     this.from = shapeOf(pose, lead); this.x = pose.com.x; this.high = pose.pelvis.y - ground(pose.pelvis.x); this.y = pose.pelvis.y; this.hard = down ? Math.max(0, -down.v.y) : 0;
   }
   /** Still in the air, and how he moves there. */
@@ -45,17 +47,30 @@ export class Tow {
   get tripped() { return !this.down && this.slid > this.grip && this.speed > 3 && Math.abs(this.goal - this.x) > .8; }
   /** Fast enough for a few shadows. */
   get streaking() { return this.speed > 5; }
-  /** `leave`: how fast he wants to go on. */
-  step(dt: number, f: Facing, leave: number): Pose {
-    this.t += dt; if (this.down) return this.dive(dt, f, this.down);
-    this.s += dt; this.slid += this.speed * dt; const { ground, lead } = this, sway = clamp(1 + (this.slid - this.grip) / 1.4, 0, 1) * Math.sin(this.s * 17), left = (this.goal - this.x) * f;
-    this.speed = clamp(Math.min(this.fastest, Math.sqrt(leave ** 2 + 2 * STOPS * Math.max(0, left))), Math.max(0, this.speed - 60 * dt), this.speed + PULL * this.pull * dt); this.x += f * this.speed * dt;
-    const ends = left < Math.max(leave * OUT, .12) || this.s > 2.5; this.brake = clamp(this.brake + (left < this.speed * .16 && leave < 1 ? dt : -dt) / .12, 0, 1); this.out = clamp(this.out + (ends ? dt : 0) / OUT, 0, 1); this.done = this.out >= 1;
-    const k = smooth(this.t / INTO), o = smooth(this.out), p = build(blend(blend(this.from, blend(TOWED, BRAKE, smooth(this.brake) * .7), k), STANCE, o), lead, sway * .2, f), q0 = moved(p, this.x - p.com.x, 0);
-    const floor = Math.max(...q0.ankles.map((a, i) => ground(a.x) + SIZE.foot.height - p.ankles[i].y)), q = moved(q0, 0, lerp(ground(q0.pelvis.x) + this.high, floor, k) - DIP * this.hit * this.s / .08 * Math.exp(1 - this.s / .08));
-    const flat = this.hit ? smooth(this.s / .12) : k; // out of the air one foot comes down after the other
+  /** Hanging on the line on ground too steep to stand on: how much longer he can, 1 to 0, or null. */
+  get strength() { return this.hung > 0 && !this.done ? clamp(1 - this.hung / this.clings, 0, 1) : null; }
+  /** How far he leans with the ground, and seconds he has hung there. */
+  private a = 0; private hung = 0;
+  /** Speed over the ground seen from the side, the way he faces. */
+  over = 0;
+  /** `leave`: how fast he wants to go on; `drop`: he lets go. */
+  step(dt: number, f: Facing, leave: number, drop = false): Pose {
+    this.t += dt; if (this.down) { const p = this.dive(dt, f, this.down); this.over = this.speed; return p; }
+    const { ground, lead } = this, steep = Math.abs(slopeOf(ground, this.goal)) > STEEP, there = slopeOf(ground, this.x, .15) * f, flat = 1 / Math.hypot(1, there); if (steep) leave = 0;
+    this.s += dt; this.slid += this.speed * dt * (1 + Math.max(0, there) * flat); this.a += (Math.atan(slopeOf(ground, this.x) * f) - this.a) * (1 - Math.exp(-dt * 11));
+    const sway = clamp(1 + (this.slid - this.grip) / 1.4, 0, 1) * Math.sin(this.s * 17), left = (this.goal - this.x) * f / flat - (steep ? HANGS : 0), most = this.fastest * (1 - .3 * Math.max(0, there) * flat);
+    this.speed = clamp(Math.min(most, Math.sqrt(leave ** 2 + 2 * STOPS * Math.max(0, left))), Math.max(0, this.speed - 60 * dt), this.speed + PULL * this.pull * dt); this.over = this.speed * flat; this.x += f * this.over * dt;
+    const near = left < Math.max(leave * OUT, .12), hangs = steep && near && this.line && !drop && this.hung < this.clings; if (hangs) this.hung += dt;
+    const ends = near && !hangs || this.s - this.hung > 4; this.brake = clamp(this.brake + (left < this.speed * .16 && leave < 1 && !steep ? dt : -dt) / .12, 0, 1); this.out = clamp(this.out + (ends ? dt : 0) / OUT, 0, 1); this.done = this.out >= 1;
+    // His feet are against the ground, however steep it is, and he leans away from it.
+    const k = smooth(this.t / INTO), o = smooth(this.out), { a } = this, n = { x: -Math.sin(a) * f, y: Math.cos(a) };
+    const p = build(blend(blend(this.from, blend(TOWED, BRAKE, smooth(this.brake) * .7), k), STANCE, o), lead, sway * .2 - a * (a > 0 ? .8 : .5) * (1 - .5 * o), f), start = { x: this.x - p.com.x, y: ground(this.x - p.com.x) + this.high };
+    const off = (q: Vec) => { const s = slopeOf(ground, q.x, .1); return (q.y - ground(q.x)) / Math.hypot(1, s) - SIZE.foot.height; };
+    let at = { x: start.x + n.x * HIGH, y: ground(this.x) + n.y * HIGH }; for (let i = 0; i < 4; i++) { const d = Math.min(...p.ankles.map(q => off({ x: q.x + at.x, y: q.y + at.y }))); at = { x: at.x - n.x * d, y: at.y - n.y * d }; }
+    const dip = DIP * this.hit * this.s / .08 * Math.exp(1 - this.s / .08), to = mix(start, at, k), q = moved(p, to.x - n.x * dip, to.y - n.y * dip), firm = this.hit ? smooth(this.s / .12) : k; // out of the air one foot comes down after the other
     for (const i of [0, 1]) {
-      const low = ground(q.ankles[i].x) + SIZE.foot.height; [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: q.ankles[i].x, y: Math.max(low, lerp(q.ankles[i].y, low, flat)) }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = lerp(q.soles[i], 0, flat);
+      let foot = q.ankles[i]; for (let j = 0; j < 2; j++) { const d = off(foot), go = d < 0 ? d : j ? 0 : d * firm; foot = { x: foot.x - n.x * go, y: foot.y - n.y * go }; }
+      [q.knees[i], q.ankles[i]] = bend(q.hips[i], foot, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = lerp(q.soles[i], Math.atan(slopeOf(ground, q.ankles[i].x, .1)), firm);
     }
     this.hold(q, f, Math.max(this.brake, this.out)); return q;
   }

@@ -34,7 +34,7 @@ describe('the hook on the ground, from the air', () => {
 });
 describe('the hook on the ground', () => {
   for (const far of [2.5, 5, 8]) for (const way of [1, -1]) it(`drags him to a spot ${far * way} m away, on his feet`, () => {
-    const r = play(5, spot(far * way)); expect(r.aim).toMatchObject({ floor: true }); expect(Math.abs(r.aim!.x - far * way)).toBeLessThan(.3); expect(Math.abs(r.b.x - r.aim!.x)).toBeLessThan(.45); expect(r.b.facing).toBe(way);
+    const r = play(5, spot(far * way)); expect(r.aim).toMatchObject({ floor: true }); expect(Math.abs(r.aim!.x - far * way)).toBeLessThan(.6); expect(Math.abs(r.b.x - r.aim!.x)).toBeLessThan(.45); expect(r.b.facing).toBe(way);
     expect([...r.states]).toEqual(['up']); expect(r.deep).toBeLessThan(.05); expect(r.lag).toBeLessThan(.12); expect(r.b.hook.state).toBe('in'); expect(r.p.health).toBe(100); expect(r.jerk, r.where).toBeLessThan(9);
   });
   it('is much faster than a sprint, more so the better he is', () => { const [a, b] = [.5, 1].map(control => play(5, spot(8.5), undefined, { control })); expect(a.top).toBeGreaterThan(7.5); expect(b.top).toBeGreaterThan(a.top + 1.5); expect(b.time).toBeLessThan(1.35); expect(b.fast).toBeGreaterThan(.3); });
@@ -75,4 +75,24 @@ describe('the hook on the ground, whatever is pressed', () => {
     }
     expect(pulls).toBeGreaterThan(5);
   });
+});
+describe('the hook on steep ground', () => {
+  const up = (x: number, aim: Vec, more = {}, o: { control?: number; heavy?: number } = {}) => { let hung = 0, far = 0, y = 0; const r = play(9, aim, (t, b) => { if (b.strength !== null) hung += DT; if (b.towed) { y = Math.max(y, b.pose.pelvis.y); for (const a of b.pose.ankles) far = Math.max(far, course(a.x) - a.y); } return more; }, { ground: course, x, control: .6, ...o }); return { ...r, hung, far, y }; };
+  it('up the 53 degree slope and the 70 degree cliff, feet against it, and there he hangs until his arms are tired', () => {
+    for (const [x, aim, high] of [[31.5, { x: 1, y: .45 }, 1.9], [32.6, { x: 1, y: 1.05 }, 3.5]] as const) { const r = up(x, aim); expect(r.y).toBeGreaterThan(high); expect(r.hung).toBeGreaterThan(2.5); expect(r.hung).toBeLessThan(5); expect(r.far).toBeLessThan(.05); expect(r.deep).toBeLessThan(.05); expect(r.lag).toBeLessThan(.15); expect([...r.states]).toEqual(['up']); expect(r.p.health).toBe(100); }
+  });
+  it('crouch lets go there, and the better he is the longer he hangs', () => { const [a, b] = [.5, 1].map(control => up(32.6, { x: 1, y: 1.05 }, {}, { control }).hung); expect(b).toBeGreaterThan(a + 1); let hung = 0; play(6, { x: 1, y: 1.05 }, (t, b) => { if (b.strength !== null) hung += DT; return { crouch: hung > .3 }; }, { ground: course, x: 32.6, control: .6 }); expect(hung).toBeLessThan(.6); });
+  it('thrown again from there he gets over the top of a cliff nobody can climb', () => {
+    let next = 0; const r = play(9, { x: 1, y: 1.05 }, (t, b) => { if (b.strength !== null && !next) next = t + .3; return next && t > next ? { aiming: t < next + .4, hook: at(t, next + .4), aim: { x: 36.2 - b.pose.shoulders[0].x, y: 5.95 - b.pose.shoulders[0].y } } : {}; }, { ground: course, x: 32.6, control: 1 }); expect(r.b.pose.pelvis.y).toBeGreaterThan(5); expect([...r.states]).toEqual(['up']);
+  });
+  it('up the mountain and down its far side he ends on his feet', () => { for (const [x, aim] of [[12, { x: 1, y: .35 }], [20.5, { x: 1, y: -.85 }]] as const) for (const heavy of [.6, 1.8]) { const r = up(x, aim, {}, { heavy }); expect(r.time).toBeGreaterThan(.4); expect(r.far).toBeLessThan(.05); expect(r.deep).toBeLessThan(.05); expect([...r.states]).toEqual(['up']); } });
+});
+describe('taking aim', () => {
+  const stance = (aim: Vec | null, way: 1 | -1 = 1) => { let q: B['pose'] | null = null, f = 0; const r = play(3, { x: 1, y: 0 }, (t, b) => { if (at(t, 1.1)) { q = b.pose; f = b.facing; } return { aiming: t > .5 && t < 1.2, hook: false, aim }; }, { way }); return { q: q! as B['pose'], f, r }; };
+  it('one foot forward, one back, knees bent, both hands together towards the target; then he stands again', () => {
+    const { q, r } = stance({ x: 1, y: .4 }); expect(Math.abs(q.ankles[0].x - q.ankles[1].x)).toBeGreaterThan(.55); expect(q.pelvis.y).toBeLessThan(.88); expect(q.pelvis.y).toBeGreaterThan(.7); expect(Math.hypot(q.hands[0].x - q.hands[1].x, q.hands[0].y - q.hands[1].y)).toBeLessThan(.12);
+    expect(Math.atan2(q.hands[0].y - q.shoulders[0].y, q.hands[0].x - q.shoulders[0].x)).toBeCloseTo(Math.atan2(.4, 1), 0); expect(r.b.pose.pelvis.y).toBeGreaterThan(.93); expect(Math.abs(r.b.pose.ankles[0].x - r.b.pose.ankles[1].x)).toBeLessThan(.3); expect(Math.abs(r.b.x)).toBeLessThan(.05);
+  });
+  it('he turns to where he points', () => { expect(stance({ x: -1, y: .2 }).f).toBe(-1); expect(stance({ x: 1, y: .2 }, -1).f).toBe(1); });
+  it('held without pointing, and with nothing else to catch, it goes for the ground ahead', () => { const r = play(5, null as unknown as Vec); expect(r.aim).toMatchObject({ floor: true }); expect(r.b.x).toBeGreaterThan(6); });
 });

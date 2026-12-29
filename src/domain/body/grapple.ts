@@ -1,6 +1,6 @@
 /** The grappling hook: it flies out trailing its line and catches. To an edge or a bare surface it pulls him, over the ground it drags him, on a ring it is the rope he swings on until he lets go. Then it is wound in again. */
 import { ARM, SIZE } from '../anatomy';
-import { clamp, lerp, smooth, type Vec } from '../math';
+import { clamp, lerp, mix, smooth, type Vec } from '../math';
 import type { Pose } from '../pose';
 import { Rope } from '../rope';
 import type { Decks, Ring } from '../terrain';
@@ -35,18 +35,21 @@ export class Grapple {
   /** `choosing`: the button is held; `dir`: which way he points, or null for the nearest one ahead, going `way`. */
   look(decks: Decks, from: Vec, way: number, swinging: boolean, choosing: boolean, dir: Vec | null, stands: boolean) {
     const list = targets(decks, this.rings, from), not = this.state === 'held' ? this.caught : null;
-    if (dir) { const { aim, end } = pointed(decks, list, from, dir, not, stands); this.aim = aim; this.sight = end; } else { this.aim = nearest(list, from, way, swinging, not); this.sight = choosing ? this.aim : null; }
+    if (dir) { const { aim, end } = pointed(decks, list, from, dir, not, stands); this.aim = aim; this.sight = end; } else { this.aim = nearest(list, from, way, swinging, not); if (choosing && !this.aim && stands) { const { aim } = pointed(decks, list, from, { x: way, y: 0 }, not, true); if (aim?.floor) this.aim = aim; } /* nothing to be seen: along the ground */ this.sight = choosing ? this.aim : null; }
     this.marks = choosing ? list : []; this.pointing = choosing && this.sight ? this.sight : null;
   }
   blind() { this.aim = this.sight = this.pointing = null; this.marks = []; }
-  private pointing: Vec | null = null;
+  private pointing: Vec | null = null; /** How far the second hand is with it. */ private pair = 0;
   get free() { return this.state === 'in' || this.state === 'back' || this.state === 'held'; }
   /** At what it is aimed at, or, with nothing there, that way or just up ahead. */
   throw(from: Vec, facing: number) { this.caught = this.aim; this.to = this.aim ?? this.sight ?? { x: from.x + facing * 3.4, y: from.y + 3 }; this.pointing = this.sight = null; this.marks = []; if (this.state === 'held') this.last = this.rope; this.state = 'throw'; this.t = 0; }
   /** True at the moment it catches. */
-  step(dt: number, p: Pose, i: number, swinging: boolean, quick: number): boolean {
+  step(dt: number, p: Pose, i: number, swinging: boolean, quick: number, both = false): boolean {
     this.t += dt; const { state } = this, thrown = state === 'throw' || state === 'out' || state === 'in' && !!this.pointing || state === 'held' && !!this.pointing;
     this.k = clamp(this.k + (thrown ? dt / (this.pointing && this.free ? .15 : .07) : -dt / .2), 0, 1); if (this.k) this.swingArm(p, i, swinging, quick);
+    // Taking aim, the other hand comes to the first one.
+    this.pair = clamp(this.pair + (state === 'in' && this.pointing && both ? dt / .2 : -dt / .15), 0, 1);
+    if (this.pair && both) { const o = 1 - i, at = p.hands[i], s = p.shoulders[o]; [p.elbows[o], p.hands[o]] = bend(s, mix(p.hands[o], { x: at.x - p.facing * .05, y: at.y - .045 }, smooth(this.pair)), SIZE.upper, SIZE.fore, -1, p.facing); }
     const hand = p.hands[i];
     if (state === 'in' || state === 'throw') this.head = { ...hand };
     if (state === 'throw' && this.t >= AWAY * quick) { this.state = 'out'; this.t = 0; }
