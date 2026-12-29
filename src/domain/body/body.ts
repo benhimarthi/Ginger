@@ -35,7 +35,7 @@ import { GetUp } from './getup';
 import { Handspring, SPRING_ROOM } from './handspring';
 import { clamber, CRAWL_ROOM, freehang, haulUp, lower, runUp, RUN_ROOM, swingUp } from './climbs';
 import { climb, scale, vault, vaultLanding, type Move } from './moves';
-import { Roll } from './roll';
+import { Roll, type Manner } from './roll';
 import { Rungs } from './rungs';
 import { Swing } from './swing';
 import { Grapple } from './grapple';
@@ -77,6 +77,8 @@ const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
 const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
+/** Speed of the slide at which the roll takes over, and which it starts with, m/s. */
+const OUT = 5.2;
 /** Flying into something upright faster than this is a crash: no pose can catch it. */
 const CRASH = 2.4;
 /** Highest obstacle that is climbed with the hands, and highest one that is taken at a run. */
@@ -246,6 +248,8 @@ export class Body {
   private rollAsk = 0;
   /** Seconds left in which a pressed flip still counts. */
   private flipAsk = 0;
+  /** Out of the slide it goes on into a roll. */
+  private onward = false;
   /** The dash button pressed last, how long ago, and whether twice; `ask` is how long it still counts. */
   private tap = { way: 0, t: 9, twice: false, ask: 0 };
   /** Seconds until each dash can be used again, and how long that takes. */
@@ -330,7 +334,7 @@ export class Body {
     const [a, b] = this.pose.ankles, back = (a.x - b.x) * this.vx < 0 ? a : b; return { x: back.x, y: back.y - SIZE.foot.height };
   }
   /** So fast that it leaves shadows behind. */
-  get streaking() { return this.turn_ instanceof Handspring || (this.turn_ instanceof Dash && this.turn_.streaking); }
+  get streaking() { return !!this.roll?.streaking || this.turn_ instanceof Handspring || (this.turn_ instanceof Dash && this.turn_.streaking); }
   /** In a handspring, or about to go into one. */
   get recovering() { return this.carried > 0 || this.turn_ instanceof Handspring; }
   /** Enough control for flips. */
@@ -579,7 +583,7 @@ export class Body {
     const g = this.ground(x);
     this.letGoOfRope(); this.hook.stow(); this.hookAsk = 0; this.left = null; this.rungs = null; this.offEdge = 0; this.lowering = false; this.pushing = 0; this.limp = null;
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
-    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = this.underAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
+    this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = this.underAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.onward = false; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
     this.floor.reset(g); this.height.reset(g + height);
     for (const q of [this.offX, this.skid, this.scramble, this.tilt, this.lean, this.climb, this.crouch, this.duck, this.kneel, this.twist, ...this.rel]) q.reset(); this.burst = 0; this.defied = false;
@@ -1178,7 +1182,7 @@ export class Body {
     this.floor.x = this.ground(x);
     const load = Math.hypot(hit, FORWARD * this.vx), over = this.flight.over && hit < HARD + 2.4;
     if ((over ? load > ROLL_OUT : hit > HARD || load > ROLL_OUT) && c.speed > ROLLING && this.roomToRoll()) {
-      this.dive(lead < 0 ? this.footwork.foremost : lead, 2.5);
+      this.dive(lead < 0 ? this.footwork.foremost : lead, 2.5, 'land');
       return;
     }
     if (over) { // the leap it planned: low on both feet, and on into the next step
@@ -1200,13 +1204,13 @@ export class Body {
   }
   /** Moving forwards, on ground gentle enough, with no wall or edge within the length of a roll. */
   private roomToRoll() {
-    const way = Math.sign(this.vx), far = Math.abs(this.vx) * .6 + 1, ahead = slopeOf(this.ground, this.x + way * 1.2);
+    const way = Math.sign(this.vx), far = Math.abs(this.vx) * .65 + 1, ahead = slopeOf(this.ground, this.x + way * 1.2);
     return way === this.facing && Math.abs(slopeOf(this.ground, this.x)) < HOLD && Math.abs(ahead) < HOLD && ahead * way < .5
       && wallAhead(this.decks.solid, this.x, way, far).d > far && edgeAhead(this.decks.solid, this.x, way, far) > far;
   }
   /** Go into a roll that costs `loss` m/s every second. */
-  private dive(lead: number, loss: number) {
-    this.roll = new Roll(this.pose, this.x, lead, clamp(2.4 / Math.abs(this.vx), .58, .85), this.ground);
+  private dive(lead: number, loss: number, manner?: Manner, streaking = false) {
+    const v = Math.abs(this.vx); this.roll = new Roll(this.pose, this.x, lead, v, this.ground, manner ?? (v < this.runSpeed * .92 ? 'stand' : v > (this.runSpeed + this.sprintSpeed) / 2 ? 'sprint' : 'run'), streaking);
     this.rollLoss = loss; this.rollAsk = 0;
   }
   /** The dashes come back with time, whatever else happens, also while it lies on the ground. */
@@ -1222,22 +1226,33 @@ export class Body {
     if (!tap.twice || !(on instanceof Dash) || on.way !== way) return;
     tap.ask = 0;
     if (way < 0 && this.skilled && this.springRoom(-this.facing)) return; // once this step is done
-    const more = way > 0 ? ON : AWAY, most = more.far + Math.min(on.left, 1.3), far = this.clear(way * this.facing, most), longer = most / more.far; // pressed early, it makes up for the first push
-    if (far > on.left + .3) on.further({ ...more, far, fade: more.fade / longer, time: more.time * longer });
+    if (way > 0) this.onward = true; else this.pushOn(on, AWAY);
     tap.twice = false; tap.way = 0;
+  }
+  /** Further the same way, as far as there is room. Pressed early, it makes up for the first push. */
+  private pushOn(on: Dash, more: Burst) {
+    const most = more.far + Math.min(on.left, 1.3), far = this.clear(on.way * this.facing, most), longer = most / more.far;
+    if (far > on.left + .3) on.further({ ...more, far, fade: more.fade / longer, time: more.time * longer });
+  }
+  /** Out of the slide, as its burst dies down, straight into a roll. Without the room for one it slides on. */
+  private rollOut(on: Dash | null, lead: number) {
+    const v = this.vx; this.onward = false; this.vx = this.facing * OUT;
+    if (this.roomToRoll()) { this.turn_ = null; this.lastVx = this.vx; this.dive(lead, 2, 'sprint', true); return; }
+    this.vx = v; if (on) this.pushOn(on, ON);
   }
   private dash() {
     const { tap, facing: f } = this, way = tap.way as 1 | -1, along = this.vx * f;
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.stun > .3 || Object.keys(this.reach).length) return;
     tap.ask = 0;
     if (tap.twice && way < 0 && this.springAway()) { this.used(way); return; }
+    if (tap.twice && way > 0 && this.waits.forth) { tap.twice = false; tap.way = 0; this.rollOut(null, this.footwork.foremost); return; } // the slide is over already
     const burst = way > 0 ? FORTH : BACK, far = this.clear(way * f, burst.far + Math.max(0, along * way) * .2);
     if (far < .4) return;
     this.used(way);
     const onward = this.input.move * f * way > 0 ? Math.max(this.walkSpeed, along * way) : .7;
     this.turn_ = new Dash(this.pose, way, this.footwork.foremost, { ...burst, far }, Math.max(0, along * way) * way, onward, this.ground);
     this.absorb = 0; this.climbAsk = false;
-    if (tap.twice && way > 0) { this.turn_.further({ ...ON, far: this.clear(f, ON.far + 1) }); tap.way = 0; }
+    this.onward = tap.twice && way > 0; if (this.onward) tap.way = 0;
   }
   /** A dash that really happened has to come back first. */
   private used(way: number) { this.waits[way > 0 ? 'forth' : 'back'] ||= this.dashWait; }
@@ -1265,6 +1280,7 @@ export class Body {
     this.footwork.carry(p.ankles, p.soles);
     if (flip instanceof Tumble) { this.tumbleOn(flip, p); return; }
     if (flip instanceof Dash && flip.way < 0 && this.tap.twice && flip.left < .25 && this.springAway()) return; // straight out of the step
+    if (flip instanceof Dash && flip.way > 0 && this.onward && flip.fading && flip.speed < OUT) { this.rollOut(flip, flip.lead); if (this.roll) return; }
     if (!flip.done) return;
     this.turn_ = null;
     if (flip instanceof Handspring) {
@@ -1281,7 +1297,7 @@ export class Body {
   private stick(hit: number) {
     this.landed = Math.max(0, hit);
     const f = this.facing, load = Math.hypot(hit, FORWARD * this.vx), stick = lerp(STICK[0], STICK[1], this.control), k = clamp((load - HAND_DOWN) / (stick - HAND_DOWN), 0, 1);
-    if (load > stick && this.vx * f > ROLLING && this.roomToRoll()) { this.rising = -1; this.dive(0, 2.5); return; }
+    if (load > stick && this.vx * f > ROLLING && this.roomToRoll()) { this.rising = -1; this.dive(0, 2.5, 'land'); return; }
     this.vx *= lerp(.9, .7, k); this.lastVx = this.vx; this.absorb = lerp(.75, .85, k); this.spread = 1.3;
     if (k > .2 && this.vx * f > .5) { this.slam = .5 + .25 * k; this.touch = { hand: 1, x: shoulderOf(this.pose.spine).x + f * (Math.abs(this.vx) * .24 + .2) }; }
   }

@@ -45,6 +45,8 @@ export class Dash {
   get done() { return this.s >= this.burst.time; }
   /** How far it still has to go, m. */
   get left() { return this.burst.far - this.gone(this.s); }
+  /** Past its fastest. */
+  get fading() { return this.s > this.burst.gather + .02; }
   /** Moving fast enough to leave shadows. */
   get streaking() { return this.twice && this.way > 0 && this.speed > 4; }
 

@@ -18,7 +18,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Crouch | B / Circle, or stick down | S or down arrow |
 | Jump (hold to charge, let go to jump) | A / Cross | Space, W or up arrow |
 | Leap to the next platform: jump while running at a gap. The landing takes up the speed it came with: a hop runs on, more puts a hand down, a lot takes a roll. Just short, it grabs the edge and pulls itself up | A / Cross | Space, W or up arrow |
-| Dash forward: closes the distance at once. Twice: further. The fastest moves (this, the quick handspring and the recovery after a blast) leave shadows behind | RB / R1 | R |
+| Dash forward: closes the distance at once. Twice: a slide and out of it a roll. The fastest moves (that roll, the quick handspring and the recovery after a blast) leave shadows behind | RB / R1 | R |
 | Dash back, still facing the same way. Twice: a quick back handspring (40% movement mastery; below that a longer dash). Each dash takes 10 seconds to come back, the second press is part of the same use, and a press that does nothing costs nothing | LB / L1 | Q |
 | Edge: letting go of the stick on the way up he stays hanging. Towards the wall or up climbs, away leans out and jump then leaps off, a tap on crouch drops. Walking over a high edge crouched he climbs down and hangs. A ledge along a wall: left and right go hand over hand, jump leaps on | Left stick, A / Cross, B / Circle | A and D, W, Space, S |
 | Water: left and right swim (run: the crawl), crouch dives, up comes up, jump is a kick; at the far wall he holds the edge, and pushing on or jump climbs out; the blue bar is his breath | Left stick, B / Circle, D-pad up, A / Cross | A and D, S, W, Space |
@@ -74,6 +74,8 @@ Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.
 - below 40% mastery it comes off the edge crawling, if the top is level for 3 m and the stick is still held.
 
 Beyond the pit there is a course of seven of them: two climbs, a leap, a third climb, and leaps back down. Platforms count as ground (`Decks` in `terrain.ts`) only for a body that is above them; from below they are a ceiling.
+
+There are four rolls (`src/domain/body/roll.ts`), each after a reference recording: `sprint` (at a sprint, and out of the forward dash), `run`, `stand` (slower than a run) and `land` (out of a landing).
 
 The grappling hook (`src/domain/body/grapple.ts`) picks the nearest ring (`RINGS`) within 9 m with nothing in between, and once it catches it is the same swing with a line that winds itself in until the feet are clear. The dive into water (`plunge.ts`, `DIVE`) follows a reference recording: over the standing foot, off flat, legs together, in head first.
 

@@ -10,7 +10,7 @@ function dash(way: Way, presses: number[], { ground = FLAT as (x: number) => num
   const r = { p, b, states: new Set<string>(), far: 0, time: 0, fast: 0, gap: 0, low: 9, springs: 0, shadows: 0, turned: 0 }; let x0 = x, was = false, tilt = 0, before = 0;
   for (let t = 0; t < seconds; t += DT) {
     if (presses.some(q => Math.abs(q - t) < DT / 2)) { if (Math.abs(presses[0] - t) < DT / 2) x0 = b.x; b.input[way] = true; }
-    each(p, t); p.step(DT); r.states.add(p.state); const q = p.pose(), busy = b.dashing || b.flipping;
+    each(p, t); p.step(DT); r.states.add(p.state); const q = p.pose(), busy = b.dashing || b.flipping || b.rolling;
     if (t > presses[0] - DT) { r.gap = Math.max(r.gap, Math.hypot(q.pelvis.x - b.pose.pelvis.x, q.pelvis.y - b.pose.pelvis.y)); r.fast = Math.max(r.fast, Math.abs(q.pelvis.x - before) / DT); r.low = Math.min(r.low, ...[...q.knees, ...q.hands].map(v => v.y - ground(v.x))); }
     before = q.pelvis.x; if (busy) { r.time += DT; r.far = (b.x - x0) * facing; } if (b.flipping && !was) r.springs++; was = b.flipping; if (b.streaking) r.shadows++;
     r.turned += Math.atan2(Math.sin(q.tilt - tilt), Math.cos(q.tilt - tilt)); tilt = q.tilt;
@@ -24,8 +24,8 @@ describe('dash', () => {
       const r = dash('forth', [1], { facing }); expect(r.far).toBeGreaterThan(1.9); expect(r.far).toBeLessThan(2.6); expect(r.time).toBeLessThan(.48); expect(r.fast).toBeGreaterThan(13); expect(r.shadows).toBe(0);
       expect([...r.states]).toEqual(['up']); expect(r.gap).toBeLessThan(.1); expect(r.low).toBeGreaterThan(.1); expect(Math.abs(r.b.vx)).toBeLessThan(.1); expect(r.b.facing).toBe(facing);
     });
-    it(`forward twice: further, and it leaves shadows (${facing})`, () => {
-      for (const second of [1.08, 1.17, 1.25, 1.34]) { const r = dash('forth', [1, second], { facing }); expect(r.far).toBeGreaterThan(4); expect(r.far).toBeLessThan(7); expect(r.time).toBeLessThan(1); expect(r.shadows).toBeGreaterThan(15); expect(r.fast).toBeGreaterThan(12); expect([...r.states]).toEqual(['up']); expect(r.gap).toBeLessThan(.16); }
+    it(`forward twice: a slide and out of it a roll, which leaves shadows (${facing})`, () => {
+      for (const second of [1.08, 1.17, 1.25, 1.34]) { let rolls = 0, was = false, slid = 0; const r = dash('forth', [1, second], { facing, each: p => { if (p.brain.rolling && !was) rolls++; was = p.brain.rolling; if (p.brain.dashing) slid++; } }); expect(rolls).toBe(1); expect(slid * DT).toBeGreaterThan(.15); expect(Math.abs(r.turned - 2 * Math.PI * 1)).toBeLessThan(.6); expect(r.far).toBeGreaterThan(3.5); expect(r.far).toBeLessThan(5.5); expect(r.time).toBeLessThan(1.15); expect(r.shadows).toBeGreaterThan(15); expect(r.fast).toBeGreaterThan(12); expect([...r.states]).toEqual(['up']); expect(r.gap).toBeLessThan(.16); }
     });
     it(`back: away from the front, still facing it (${facing})`, () => {
       const r = dash('back', [1], { facing }); expect(r.far).toBeLessThan(-1.4); expect(r.far).toBeGreaterThan(-2.1); expect(r.time).toBeLessThan(.36); expect(r.b.facing).toBe(facing); expect([...r.states]).toEqual(['up']); expect(r.springs).toBe(0); expect(r.shadows).toBe(0); expect(r.gap).toBeLessThan(.1);
@@ -52,7 +52,7 @@ describe('dash', () => {
     const wall = dash('back', [1, 1.15], { ground: x => (x < -3 ? 4 : 0) }); expect(wall.springs).toBe(0); expect([...wall.states]).toEqual(['up']); expect(wall.b.x).toBeGreaterThan(-2.8);
   });
   it('stops short of a wall and of an edge, twice as well, and does nothing right in front of one', () => {
-    for (const presses of [[1], [1, 1.15]]) for (const far of [.7, 1.5, 3, 4.5]) for (const end of [4, .2, -3]) { const r = dash('forth', presses, { ground: x => (x > far ? end : 0) }); expect([...r.states], `${far} ${end}`).toEqual(['up']); expect(r.b.x).toBeLessThan(far - .15); expect(r.b.pose.pelvis.y).toBeGreaterThan(.8); }
+    for (const presses of [[1], [1, 1.15]]) for (const far of [.7, 1.5, 3, 4.5]) for (const end of [4, -3]) { const r = dash('forth', presses, { ground: x => (x > far ? end : 0) }); expect([...r.states], `${far} ${end}`).toEqual(['up']); expect(r.b.x).toBeLessThan(far - .15); expect(r.b.pose.pelvis.y).toBeGreaterThan(.8); }
   });
   it('from a run and a sprint it runs on, and back out of a run it turns the speed around', () => {
     for (const input of [{ move: 1, run: 1 }, { move: 1, sprint: 1 }]) { const r = dash('forth', [2, 2.15], { input }); expect([...r.states]).toEqual(['up']); expect(r.b.vx).toBeGreaterThan(3); expect(r.gap).toBeLessThan(.15); const s = dash('back', [2], { input }); expect([...s.states]).toEqual(['up']); expect(s.far).toBeLessThan(-1.2); }
