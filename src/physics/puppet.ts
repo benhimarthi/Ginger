@@ -65,6 +65,8 @@ export class Puppet {
 
   /** The body just came down on the ground, on its feet or not: how fast, m/s, and where. */
   landed = { hit: 0, x: 0, y: 0, vx: 0 };
+  /** Where the body just hit a wall in flight, or null. */
+  struck: Body['struck'] = null;
   private falling = 0;
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
@@ -261,7 +263,7 @@ export class Puppet {
   step(dt: number) {
     const b = this.brain;
     this.timer += dt; b.recharge(dt);
-    this.burn(dt);
+    this.burn(dt); this.struck = null;
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
@@ -274,7 +276,7 @@ export class Puppet {
         if (this.clutch.t > 0 && this.state === 'up') b.targets.hand0 = { x: c.x + b.facing * .09, y: c.y };
         else { delete b.targets.hand0; this.clutch = null; }
       }
-      b.step(dt);
+      b.step(dt); this.struck = b.struck;
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash);
       const old = this.goals;

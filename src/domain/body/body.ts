@@ -154,6 +154,8 @@ export class Body {
   grounded = true;
   /** Speed at which the body just flew into a wall, with its direction. 0 = it did not. */
   crash = 0;
+  /** Where it just met a wall in flight, crashing or landing on it, and at what speed, with its direction. */
+  struck: { at: Vec; v: number } | null = null;
   /** Speed at which it just came down on the ground, m/s. 0 = it did not. */
   landed = 0;
   /** Mastery of movement, 0 to 1: the more, the faster it can fly at a wall and still land on it, and the bigger the blast it can ride out. */
@@ -305,7 +307,7 @@ export class Body {
   }
 
   step(dt: number) {
-    this.crash = this.landed = 0;
+    this.crash = this.landed = 0; this.struck = null;
     this.time += dt; this.decks.settle(this.height.x);
     this.followTargets(dt);
     this.rollAsk = this.input.crouch && !this.ducking ? .15 : Math.max(0, this.rollAsk - dt);
@@ -613,11 +615,12 @@ export class Body {
     if (this.holding && d > REACH) return;
     // Skill enough for this speed: legs forward, and land on the wall instead of against it.
     if (d < BRACE && v > CRASH && v < CRASH + this.control * MASTERY && way === this.facing && this.stun < .3 && top > this.height.x - .1 && this.height.x - this.ground(this.x) > STAND + .1) {
+      this.struck = { at: { x: this.x + way * d, y: this.height.x - .25 }, v: this.vx * .7 }; // the legs take the edge off
       this.perch = { wall: this.x + way * d, way: this.facing, t: 0 };
       return;
     }
     if (d > REACH || top < this.height.x - .5) return;
-    if (Math.abs(this.vx) > CRASH) this.crash = this.vx;
+    if (Math.abs(this.vx) > CRASH) { this.crash = this.vx; this.struck = { at: { x: this.x + way * d, y: Math.min(top - .1, this.height.x + .3) }, v: this.vx }; }
     this.vx = 0; this.x -= way * (REACH - d);
   }
 
@@ -844,7 +847,7 @@ export class Body {
   private touchDown(c: Frame, x: number, lead: number, slope = slopeOf(this.ground, x), give = 1) {
     const hit = slope * this.vx - this.height.v;
     // Flying into a steep slope: too hard is a crash, otherwise only the speed along it is left.
-    if (slope * this.vx > 0 && Math.abs(slope) > HOLD && hit / Math.hypot(1, slope) > HARD * give + this.control * MASTERY) this.crash = this.vx;
+    if (slope * this.vx > 0 && Math.abs(slope) > HOLD && hit / Math.hypot(1, slope) > HARD * give + this.control * MASTERY) { this.crash = this.vx; this.struck = { at: { x: x + Math.sign(this.vx) * .25, y: this.ground(x + Math.sign(this.vx) * .25) }, v: this.vx }; }
     if (slope * this.vx > 0 && Math.abs(slope) > .5) { const left = (this.vx + slope * this.height.v) / (1 + slope * slope); this.vx = left * this.vx > 0 ? left : 0; }
     this.grounded = c.grounded = true; this.landed = Math.max(0, hit);
     this.floor.x = this.ground(x);
