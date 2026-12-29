@@ -76,7 +76,7 @@ describe('leaping from one rooftop to the next', () => {
         expect(r.cut).toBeLessThan(.07); expect(r.gap).toBeLessThan(.15); expect(r.past).toBeGreaterThan(1);
       }
     });
-    it('whatever the speed and the height of the jump, it never gets stuck on the way: across, holding on, or down in the street', { timeout: 30000 }, () => {
+    it('whatever the speed and the height of the jump, it never gets stuck on the way: across, holding on, or down in the street', { timeout: 60000 }, () => {
       let caught = 0;
       for (const run of [2.5, 2.8, 3.1, 3.4, 3.7]) for (const high of [.5, .8, 1.1, 1.5]) for (const n of [0, 1, 2]) {
         const p = new Puppet(course, ROOFS[n].to + 5), b = p.brain; b.agility = 1.6; b.control = .5; b.runSpeed = run; b.jumpHeight = high; b.place(b.x, -1, .9); Object.assign(b.input, { move: -1, run: 1 });

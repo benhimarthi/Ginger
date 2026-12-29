@@ -24,6 +24,7 @@ A 2D game prototype where movement comes from inverse kinematics and physics. Ba
 | Water: left and right swim (run: the crawl), crouch dives, up comes up, jump is a kick; at the far wall he holds the edge, and pushing on or jump climbs out; the blue bar is his breath | Left stick, B / Circle, D-pad up, A / Cross | A and D, S, W, Space |
 | Pause menu: places to go, sliders, help | Start | Esc or P |
 | Rope: jump at it to hang on. Left and right swing it, from a standstill too. Up climbs it, holding crouch slides down. Jump lets go, with a backflip from 40% movement mastery, a tap on crouch drops | A / Cross, left stick or D-pad | Space, A and D, W or up arrow, S |
+| Grappling hook: throws it at the ring marked red. Then as on a rope, but up winds the line in and holding crouch lets it out. Again while swinging: on to the next ring | X / Square | H |
 | Ladder: walk against it or press up at its foot to climb, crouch climbs down. From above, crouch at the edge steps onto it. Jump lets go backwards, and jumping at it catches it. Run climbs faster | Left stick or D-pad, A / Cross | A and D, W or up arrow, S, Space |
 | Flip: standing, a backflip backwards; running, it flies on; sprinting, a front flip. It goes from anywhere, at its own risk: off an edge it turns as often as fits, then falls. Below 40% movement mastery it is a gamble: he mostly comes down on his back or head, and obstacles are vaulted | Y / Triangle | F |
 
@@ -73,6 +74,8 @@ Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.
 - below 40% mastery it comes off the edge crawling, if the top is level for 3 m and the stick is still held.
 
 Beyond the pit there is a course of seven of them: two climbs, a leap, a third climb, and leaps back down. Platforms count as ground (`Decks` in `terrain.ts`) only for a body that is above them; from below they are a ceiling.
+
+The grappling hook (`src/domain/body/grapple.ts`) picks the nearest ring (`RINGS`) within 9 m with nothing in between, and once it catches it is the same swing with a line that winds itself in until the feet are clear. The dive into water (`plunge.ts`, `DIVE`) follows a reference recording: over the standing foot, off flat, legs together, in head first.
 
 A rope is climbed with the legs below 40% mastery (knees up, push, reach) and with the arms alone above.
 

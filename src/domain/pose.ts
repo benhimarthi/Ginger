@@ -29,12 +29,14 @@ export interface Commands {
   /** Dash the way it faces, and away from it. Twice in a row goes further, or turns into a handspring. */
   forth: boolean;
   back: boolean;
+  /** True for one tick per press: throw the grappling hook. */
+  hook: boolean;
   /** Up a rope, while held. */
   up: boolean;
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false, flip: false, forth: false, back: false, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {

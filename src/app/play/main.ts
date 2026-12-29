@@ -1,6 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
 import { clamp } from '../../domain/math';
-import { CHASMS, course, GAPS, PANELS, POOLS, SILLS, ROOFS, ROPES, SLABS, surface } from '../../domain/terrain';
+import { BEAMS, CHASMS, course, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface } from '../../domain/terrain';
 import { LADDERS } from '../../domain/ladder';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
@@ -15,6 +15,7 @@ import { dustView } from '../../render/dust-view';
 import { drawLadders } from '../../render/ladder-view';
 import { COLOR } from '../../render/palette';
 import { waterView } from '../../render/water-view';
+import { grappleView } from '../../render/grapple-view';
 import { ropeView } from '../../render/rope-view';
 import { shadowView } from '../../render/shadow-view';
 import { Shapes } from '../../render/shapes';
@@ -30,9 +31,9 @@ import { ViewWindow } from '../shared/view-window';
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
 const luck = () => 1 + Math.floor(Math.random() * 2e9);
-let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck();
+let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck();
 drawTerrain(shapes, course, SLABS, GAPS, PANELS, SILLS); drawLadders(shapes, LADDERS);
-const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course);
+const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course), grapple = grappleView(shapes, RINGS, BEAMS, course);
 const waters = waterView(shapes, brain.waters, course);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
@@ -41,7 +42,7 @@ const player = new Player(), foley = new Foley(player);
 for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => menu.open || player.wake(), { passive: true });
 document.addEventListener('visibilitychange', () => (document.hidden || menu.open ? player.sleep() : player.wake()));
 
-const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back') });
+const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back'), hook: $('hook') });
 const menu = new Menu($<HTMLDialogElement>('menu'), $('open'), open => (open ? player.sleep() : player.wake())); $('resume').addEventListener('click', () => menu.hide());
 const controls = new Controls([gamepad, new Keyboard(), screen]), stay = new StayLow();
 
@@ -73,12 +74,12 @@ addEventListener('click', e => { if (e.detail && e.target instanceof Element) e.
 /** Where the menu can take him. */
 const PLACES = {
   begin: { x: 0, way: 1 }, place: { x: ROOFS[0].from - 2, way: -1 }, slab: { x: SLABS[0].from - 3, way: 1 }, gaps: { x: GAPS[0].from - 5, way: 1 }, ropes: { x: ROPES[0].x - 4, way: 1 },
-  ladder: { x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { x: LADDERS[1].wall - 3, way: LADDERS[1].way }, along: { x: CHASMS[0].from - 5, way: 1 }, sill: { x: SILLS[0].from - 2, way: 1 }, water: { x: POOLS[0].from - 4, way: 1 },
+  ladder: { x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { x: LADDERS[1].wall - 3, way: LADDERS[1].way }, along: { x: CHASMS[0].from - 5, way: 1 }, sill: { x: SILLS[0].from - 2, way: 1 }, water: { x: POOLS[0].from - 4, way: 1 }, rings: { x: HOOK_PITS[0].from - 5, way: 1 },
 } as const;
 type Place = keyof typeof PLACES;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
   const to = PLACES[id];
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS); brain = puppet.brain; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
+  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS); brain = puppet.brain; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
   for (const k of Object.keys(PLACES) as Place[]) if (k === id) $(k).setAttribute('aria-current', 'location'); else $(k).removeAttribute('aria-current');
   menu.hide();
@@ -100,7 +101,7 @@ function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected. Start opens and closes this menu.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons. Start opens this menu.');
-  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
+  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   put('hurt', news());
   put('speed', Math.abs(brain.vx).toFixed(1));
 }
@@ -121,19 +122,20 @@ let bank = 0;
 shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read(); menu.read(gamepad.pad, real);
   if (menu.open) { report(); shapes.scene.render(); return; }
-  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; // not used yet: a frame can pass without a tick
+  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; want.hook ||= brain.input.hook; // not used yet: a frame can pass without a tick
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up');
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); debris.step(STEP, puppet); foley.step(STEP, puppet); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - course(limp.x)) : 0; // limp in the water he floats up
-  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? brain.hanging || brain.clinging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
+  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? brain.hanging || brain.clinging ? 0 : brain.hook.aim ? clamp((brain.hook.aim.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hook.state === 'held' ? 1.15 : brain.hook.aim ? 1.45 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
   power.draw(up ? brain.charge : 0, puppet.pose().head);
   const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : shown.head; // above all of him, head down too
   breath.draw(puppet.breath, over, puppet.breath < 1 && !puppet.dead);
   health.draw(puppet.health / 100, over, puppet.health < 100 && !puppet.dead);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
+  const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null);
   ropes.draw(puppet.ropes); waters.draw(brain.waters); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);
   character.draw(puppet.pose(), puppet.wounds.of);

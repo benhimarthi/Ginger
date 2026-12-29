@@ -31,6 +31,8 @@ const PUSH = .7, WIDEST = 66 * RAD, AIR = .1;
 const CLEAR = 2.45, CLIMB = .9;
 /** Seconds it takes to go from the flight into the swing. */
 const SETTLE = .28;
+/** On the line of the grappling hook: how fast it winds itself in to get the feet clear, and in and out as asked, m/s. */
+const YANK = 4.5, REEL = 2.6, LOOK = 13;
 
 export class Swing {
   /** Angle of the rope from straight down, + = to the right, and its speed. */
@@ -47,7 +49,7 @@ export class Swing {
   /** Speed of the body, m/s. */
   v: Vec;
 
-  constructor(readonly rope: Rope, private s: number, pose: Pose, v: Vec, ground: Ground, private g: number) {
+  constructor(readonly rope: Rope, private s: number, pose: Pose, v: Vec, ground: Ground, private g: number, /** Set on the line of the grappling hook, which winds itself in and out: is this point inside something solid? */ private bar: ((p: Vec) => boolean) | null = null) {
     const { spec } = rope, f = this.f = pose.facing, at = rope.at(s), shoulder = mix(pose.shoulders[0], pose.shoulders[1], .5);
     this.angle = Math.atan2(at.x - spec.x, spec.y - at.y); this.v = v;
     this.turning = (v.x * Math.cos(this.angle) + v.y * Math.sin(this.angle)) / this.arm;
@@ -55,7 +57,7 @@ export class Swing {
     this.from = shapeOf(pose, 0); this.start = pose.hands.map(h => ({ ...h }));
     this.grips = [0, 1].map(i => ({ s: s + i * HANDS, from: s + i * HANDS, t: 1 }));
     const hang = this.shoulder(); this.off = { x: shoulder.x - hang.x, y: shoulder.y - hang.y };
-    let high = -Infinity; for (let d = -4.4; d <= 4.4; d += .2) high = Math.max(high, ground(spec.x + d));
+    let high = -Infinity; const wide = bar ? LOOK : 4.4; for (let d = -wide; d <= wide; d += .2) high = Math.max(high, ground(spec.x + d));
     this.top = Math.max(1, Math.min(s, spec.y - high - CLEAR));
   }
   /** Hanging as low as it can. */
@@ -75,6 +77,7 @@ export class Swing {
     if (this.armsOnly) this.tread += dt / seconds;
     if (q >= 1) { this.round = -1; if (way > 0) this.climb(0, way, seconds, armsOnly, slips); }
   }
+  private blocked() { for (let d = .3; d < this.s; d += .12) if (this.bar!(this.point(d))) return true; const way = Math.sign(this.turning) * .2; for (let d = .1; d < 1.35; d += .12) { const p = this.point(this.s + d); if (this.bar!({ x: p.x + way, y: p.y })) return true; } return false; }
   /** From the fixed point to the weight. */
   private get arm() { return this.s + BODY; }
   /** The widest angle it reaches with what speed it has now. */
@@ -85,13 +88,16 @@ export class Swing {
 
   /** `climb`: 1 = up, -1 = down. `control` = mastery: from `skilled` on the arms alone do it, and the more of it the quicker. With one arm the legs must help, it takes longer, and without great mastery the hand slips slowly down. */
   step(dt: number, move: number, pose: Pose, heavy: number, climb = 0, control = 0, skilled = false, oneArm = false): Pose {
-    const f = pose.facing, long = this.arm; this.t += dt;
-    if (this.s > this.top) { this.s = Math.max(this.top, this.s - CLIMB * dt); this.turning *= (long / this.arm) ** 2; } // shorter, it turns faster
+    const f = pose.facing, long = this.arm, before = this.s; this.t += dt;
+    if (this.s > this.top) { this.s = Math.max(this.top, this.s - (this.bar ? YANK * smooth(this.t / .15 + .2) : CLIMB) * dt); this.turning *= (long / this.arm) ** (this.bar ? 1 : 2); } // shorter, it turns faster
+    else if (this.bar) { const to = clamp(this.s - climb * REEL / Math.sqrt(heavy) * dt, Math.min(this.s, HIGHEST), this.top); this.s = to; this.turning *= long / this.arm; }
     else { this.climb(dt, climb, (skilled ? lerp(.8, .5, clamp((control - .4) / .6, 0, 1)) : lerp(1.15, .9, control / .4)) * Math.sqrt(heavy) * (oneArm ? 1.9 : 1), skilled && !oneArm, oneArm ? lerp(.3, 0, clamp(control / .8, 0, 1)) : 0); this.turning *= long / this.arm; } // on a short rope it would soon go round and round: it keeps its speed, not more
+    if (this.bar) this.grips.forEach((h, i) => { h.s = h.from = this.s + i * HANDS; h.t = 1; });
     const slow = Math.abs(this.turning) < .12, along = move * this.turning >= 0 || slow;
     if (move && along) this.turning += move * PUSH * Math.max(0, 1 - (this.reach / WIDEST) ** 4) * dt / Math.sqrt(heavy);
     this.turning += (-this.g / this.arm * Math.sin(this.angle) - this.turning * (AIR + (this.reach > 80 * RAD ? 1.5 : 0))) * dt;
-    this.angle = clamp(this.angle + this.turning * dt, -1.6, 1.6);
+    const was = this.angle; this.angle = clamp(this.angle + this.turning * dt, -1.6, 1.6);
+    if (this.bar && this.blocked()) { this.angle = was; if (this.blocked()) this.s = before; this.turning *= -.3; } // against a wall or the side of a platform it swings back
     this.v = { x: Math.cos(this.angle) * this.turning * this.arm, y: Math.sin(this.angle) * this.turning * this.arm };
 
     // Kicking while there is a swing to work on; pushing from a standstill, the legs go first.

@@ -6,7 +6,7 @@ import type { Pool } from './water';
 export type Ground = (x: number) => number;
 
 /** The mountain, corner by corner: foot, steep part, a face too steep to stand on, summit, long slide, run-out. Then a 53 degree slope, close to the limit, below a 70 degree wall nobody gets up. */
-const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 290, y: 6.5 }];
+const MOUNTAIN: Vec[] = [{ x: 11, y: 0 }, { x: 14, y: 1.2 }, { x: 17, y: 3.3 }, { x: 19, y: 5.4 }, { x: 21.5, y: 5.4 }, { x: 26, y: 1.3 }, { x: 29.5, y: 0 }, { x: 33, y: 0 }, { x: 35, y: 2.7 }, { x: 36.4, y: 6.5 }, { x: 370, y: 6.5 }];
 /** Beyond the tower: two pits too wide to leap over, each with a wall behind it to run along: at a run, and at a sprint. */
 export const CHASMS = [{ from: 163, to: 170.6, y: 4.6 }, { from: 181, to: 192, y: 4.6 }];
 /** A wall beside the way, from `y` up to `top`. It stops nobody. */
@@ -22,13 +22,18 @@ export const POOLS: Pool[] = [{ from: 218.4, to: 236, y: 6.3 }];
 export const BEACH = { from: 218, to: 225, deep: 3.3 };
 /** On the plateau beyond the mountain: a pit too wide to leap over. */
 export const PIT = { from: 70, to: 77, y: 4.6 };
+/** Beyond the water: rings for the grappling hook. One over a pit, three over a pit far too wide for one swing, and one beside a high platform. They hang from beams on posts that stand behind everything. */
+export interface Ring { x: number; y: number }
+export const HOOK_PITS = [{ from: 256, to: 264.5, y: 4.6 }, { from: 274, to: 299, y: 4.6 }];
+export const RINGS: Ring[] = [{ x: 260.25, y: 12.4 }, { x: 278.5, y: 12.4 }, { x: 286.5, y: 12.4 }, { x: 294.5, y: 12.4 }, { x: 310.5, y: 15.4 }];
+export const BEAMS = [{ y: 12.75, posts: [255, 265.5] }, { y: 12.75, posts: [272.5, 282.5, 290.5, 300.5] }, { y: 15.75, posts: [307.5, 315] }];
 /** Ropes to swing on: one over level ground, one over the pit. */
 export const ROPES: RopeSpec[] = [{ x: 60, y: 12.5, length: 4.7 }, { x: 73.5, y: 12.5, length: 4.7 }];
 /** A platform with nothing underneath: top at y, `thick` metres thick. */
 export interface Slab { from: number; to: number; y: number; thick: number }
 const slab = (from: number, to: number, y: number): Slab => ({ from, to, y, thick: .2 });
 /** Beyond the pit: up onto the first from the ground, onto the second from the first, a leap a little upwards, up once more, and down again in leaps. */
-export const SLABS: Slab[] = [slab(86, 92, 8.85), slab(90, 97, 11.2), slab(99.6, 106, 11.4), slab(104, 111, 13.75), slab(113.4, 120, 12.9), slab(122.4, 128, 10.6), slab(130.4, 135, 8.4), slab(231, 239, 8.85)];
+export const SLABS: Slab[] = [slab(86, 92, 8.85), slab(90, 97, 11.2), slab(99.6, 106, 11.4), slab(104, 111, 13.75), slab(113.4, 120, 12.9), slab(122.4, 128, 10.6), slab(130.4, 135, 8.4), slab(231, 239, 8.85), slab(313, 320, 12)];
 /** A wall with a gap at its foot: solid from `under` to `top`. */
 export interface LowGap { from: number; to: number; under: number; top: number }
 const gap = (from: number, to: number, high: number): LowGap => ({ from, to, under: 6.5 + high, top: 11.5 });
@@ -46,6 +51,8 @@ export class Decks {
   /** `lying`: just above it is enough. */
   settle(hips: number, lying = false) { for (const s of this.slabs) if (hips > s.y + (this.on.has(s) || lying ? -.1 : .35)) this.on.add(s); else this.on.delete(s); }
   clear() { this.on.clear(); }
+  /** Inside something solid: the ground, or a platform from any side. */
+  inside(p: Vec) { return p.y < this.base(p.x) - .02 || this.slabs.some(s => p.x > s.from && p.x < s.to && p.y < s.y && p.y > s.y - s.thick) || this.gaps.some(g => p.x > g.from && p.x < g.to && p.y > g.under && p.y < g.top); }
   /** What stops the hips: like the ground, but a gap counts as a wall again as soon as it stands up beside it, with its feet still under it. */
   readonly solid: Ground = x => { for (const g of this.gaps) if (!this.free.has(g) && x >= g.from && x <= g.to) return g.top; return this.ground(x); };
   /** Every gap a wall: for whoever goes head over heels. */
@@ -95,7 +102,7 @@ function mountain(x: number): number {
 }
 
 /** Behind the far wall: rooftops, each a little lower than the last, with gaps of 2.6, 3.2 and 4.8 m down to the street. */
-export const ROOFS = [{ from: -78, to: -92, y: 2.9 }, { from: -94.6, to: -106, y: 2.3 }, { from: -109.2, to: -122, y: 2 }, { from: -126.8, to: -251, y: 1.8 }];
+export const ROOFS = [{ from: -78, to: -92, y: 2.9 }, { from: -94.6, to: -106, y: 2.3 }, { from: -109.2, to: -122, y: 2 }, { from: -126.8, to: -331, y: 1.8 }];
 /** Beyond the platforms: a tower high enough to die from the fall. */
 export const TOWER = { from: 150, to: 155, y: 22.5, foot: 6.5 };
 /** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, a long box, and a wall. At the far right the tower. */
@@ -107,6 +114,7 @@ export const course: Ground = x => {
   }
   if (x > PIT.from && x < PIT.to) return PIT.y;
   for (const c of CHASMS) if (x > c.from && x < c.to) return c.y;
+  for (const c of HOOK_PITS) if (x > c.from && x < c.to) return c.y;
   if (x > LAST_PIT.from && x < LAST_PIT.to) return LAST_PIT.y;
   if (x > BEACH.from && x < POOLS[0].to) return 6.5 - (6.5 - BEACH.deep) * Math.min(1, (x - BEACH.from) / (BEACH.to - BEACH.from));
   if (x > TOWER.from && x < TOWER.to) return TOWER.y;
@@ -169,7 +177,7 @@ export function wayOut(ground: Ground, p: Vec): Vec {
 }
 
 /** The course runs from -EDGE to EDGE. */
-export const EDGE = 250;
+export const EDGE = 330;
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */
 export function outline(ground: Ground): Vec[] {
   const pts: Vec[] = [];

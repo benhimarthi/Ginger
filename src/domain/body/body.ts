@@ -9,7 +9,7 @@
  *   5. limbs       legs, arms and head are solved on top
  */
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
-import { clamp, lerp, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
+import { clamp, lerp, mix, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
 import { railOf, type LadderSpec } from '../ladder';
 import type { Rope } from '../rope';
@@ -18,7 +18,7 @@ import { SCURRY, SNEAK } from '../style/crouch';
 import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
 import { WALK } from '../style/walk';
-import { Decks, EDGE, edgeAhead, edgeAt, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Panel, type Sill, type Slab } from '../terrain';
+import { Decks, EDGE, edgeAhead, edgeAt, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Panel, type Sill, type Slab, type Ring } from '../terrain';
 import { arc, gapAhead, mark, strideTo, type Gap } from './leap';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Plunge } from './plunge';
@@ -38,6 +38,7 @@ import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll } from './roll';
 import { Rungs } from './rungs';
 import { Swing } from './swing';
+import { Grapple } from './grapple';
 import { Hang } from './hang';
 import { Swim } from './swim';
 import { Water, type Pool } from '../water';
@@ -295,7 +296,8 @@ export class Body {
 
   private decks: Decks; private ground: Ground;
 
-  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = [], private ladders: readonly LadderSpec[] = [], gaps: readonly LowGap[] = [], private panels: readonly Panel[] = [], private sills: readonly Sill[] = [], pools: readonly Pool[] = []) {
+  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = [], private ladders: readonly LadderSpec[] = [], gaps: readonly LowGap[] = [], private panels: readonly Panel[] = [], private sills: readonly Sill[] = [], pools: readonly Pool[] = [], rings: readonly Ring[] = []) {
+    this.hook = new Grapple(rings);
     this.waters = pools.map(p => new Water(p));
     this.decks = new Decks(base, slabs, gaps); const ground = this.ground = this.decks.ground;
     this.x = x;
@@ -410,7 +412,8 @@ export class Body {
     return { head: p.head, chest: shoulderOf(p.spine), pelvis: p.pelvis, hand0: p.hands[0], hand1: p.hands[1], foot0: p.ankles[0], foot1: p.ankles[1] };
   }
 
-  step(dt: number) {
+  step(dt: number) { this.act(dt); this.hookOn(dt); }
+  private act(dt: number) {
     this.crash = this.landed = 0; this.struck = null; this.buckled = false; this.spilled = 0;
     this.time += dt; this.decks.settle(this.height.x); this.squeeze();
     this.followTargets(dt);
@@ -541,6 +544,26 @@ export class Body {
     const force = this.carried; this.carried = force > SPEND ? force - SPEND : 0; this.jumpT = -1; this.absorb = 0; this.reach = {}; this.climbAsk = false;
     this.turn_ = new Handspring(this.pose, this.footwork.foremost, force, this.ground);
   }
+  // ---------- grappling hook ----------
+  readonly hook: Grapple; /** Seconds in which a press still counts. */ private hookAsk = 0;
+  /** Both hands free, or on another line. */
+  private get mayHook() { return !(!this.arms || this.missing[0] || this.missing[1] || this.rungs || this.hang || this.roll || this.perch || this.move || this.turn_ || this.swim || this.stun >= .3 || Object.keys(this.reach).length); }
+  private hookOn(dt: number) {
+    const { hook, input, pose: p } = this, on = this.swing, s = mix(p.shoulders[0], p.shoulders[1], .5), ready = this.mayHook;
+    this.hookAsk = input.hook ? .3 : Math.max(0, this.hookAsk - dt); input.hook = false;
+    if (hook.state === 'held' && on?.rope !== hook.rope) hook.back();
+    if (hook.last && on?.rope !== hook.last) hook.last = null;
+    if (hook.free) { if (ready) hook.look(s, Math.abs(input.move) > .2 ? Math.sign(input.move) : on && Math.abs(on.v.x) > .8 ? Math.sign(on.v.x) : this.facing, !!on, (a, b) => this.sees(a, b)); else hook.aim = null; }
+    if (this.hookAsk && ready && hook.free) { this.hookAsk = 0; hook.throw(s, this.facing); }
+    if (!hook.step(dt, p, this.missing[2] ? 1 : 0, !!on, lerp(1.25, .85, this.control))) return;
+    if (!ready) { hook.back(); return; }
+    // It caught: whatever speed he has goes into the swing.
+    const v = on ? on.v : { x: this.vx, y: this.grounded ? 0 : this.height.v }; this.letGoOfRope(); const { rope, s: at } = hook.hold(s);
+    this.swing = new Swing(rope, at, p, v, this.ground, GRAVITY, q => this.decks.inside(q)); this.upHeld = input.up; this.downT = input.crouch ? 1 : 0; this.slid = true;
+    this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.slideT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = this.spread = this.carried = this.burst = 0; this.climbAsk = this.underAsk = this.settling = false; this.grounded = false; this.walled = false;
+    this.duck.reset(); this.kneel.reset(); this.skid.reset(); this.scramble.reset();
+  }
+  private sees(a: Vec, b: Vec) { const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / .15); for (let i = 1; i < n; i++) if (this.decks.inside(mix(a, b, i / n))) return false; return true; }
   /** Follow the physical body when it has been pushed off its pose. */
   drift(dx: number) { if (this.swim) this.swim.x += dx; if (!this.swing && !this.hang) this.x += dx; }
   /** Let go of the rope or the ladder. */
@@ -554,7 +577,7 @@ export class Body {
   place(x: number, facing: Facing, height: number, lying: Pose | null = null) {
     if (lying) this.decks.settle(lying.pelvis.y, true); else this.decks.clear(); if (lying) this.decks.squeeze(TALL, x, bones(lying));
     const g = this.ground(x);
-    this.letGoOfRope(); this.left = null; this.rungs = null; this.offEdge = 0; this.lowering = false; this.pushing = 0; this.limp = null;
+    this.letGoOfRope(); this.hook.stow(); this.hookAsk = 0; this.left = null; this.rungs = null; this.offEdge = 0; this.lowering = false; this.pushing = 0; this.limp = null;
     this.facing = facing; this.x = x; this.vx = this.lastVx = this.pull = this.stun = 0;
     this.grounded = true; this.jumpT = this.slideT = this.rising = -1; this.roll = this.perch = this.move = this.turn_ = null; this.climbAsk = this.underAsk = false; this.gap = this.ledge = this.footwork.mark = null; this.touch = null; this.folded.reset(0); this.spread = this.carried = 0; this.slam = this.letGo = 0; this.jumpAsk = this.rollAsk = this.flipAsk = this.absorb = 0; this.ducking = false; this.reach = {}; this.targets = {}; this.limbs.reset();
     this.input = { ...IDLE };
@@ -1133,7 +1156,7 @@ export class Body {
     // Into deep water, and more than a tap: head first, no higher than what hangs over it allows.
     const roof = into ? Math.min(...[0, .25, .5, .75, 1].map(u => this.decks.ceiling(this.x + this.vx * left * u, .5))) : Infinity, up = Math.min(rise, Math.sqrt(2 * GRAVITY * Math.max(0, roof - .8 - this.height.x)));
     if (into && up > 1.5 && leap && power > FEET && this.arms && this.skilled && c.dir === f && !this.input.crouch) {
-      this.turn_ = new Plunge(this.pose, lead, Math.abs(this.vx), up, GRAVITY, x => { const w = this.waterAt(x), g = this.ground(x); return w && w.pool.y - g > AFLOAT ? w.pool.y - 1.7 : g; }); this.ledge = null; this.grounded = true; this.height.v = 0; this.absorb = 0; return true;
+      this.turn_ = new Plunge(this.pose, lead, Math.abs(this.vx), up, GRAVITY, x => { const w = this.waterAt(x), g = this.ground(x); return w && w.pool.y - g > AFLOAT ? w.pool.y - 1.7 : g; }, true); this.ledge = null; this.grounded = true; this.height.v = 0; this.absorb = 0; return true;
     }
     const busy = !!this.ledge || !!this.decks.ahead(this.x, f, far + 1, -Infinity, Infinity) || wallAhead(this.decks.solid, this.x, f, far + 1).d <= far + 1 || this.ropes.some(({ spec: r }) => Math.abs((r.x - this.x) * f - far / 2) < far / 2 + r.length);
     if (leap && !busy && this.arms && this.skilled && c.dir === f && Math.hypot(rise, FORWARD * this.vx) > PLUNGE && power > HEADLONG && aim > HIGH && !this.input.crouch) {

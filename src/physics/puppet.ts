@@ -14,7 +14,7 @@ import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, lerp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
-import { EDGE, outline, surface, type LowGap, type Panel, type Sill, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { EDGE, outline, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import type { Pool } from '../domain/water';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
@@ -88,9 +88,9 @@ export class Puppet {
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
-  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = [], pools: readonly Pool[] = []) {
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = [], pools: readonly Pool[] = [], rings: readonly Ring[] = []) {
     this.ropes = ropes.map(r => new Rope(r));
-    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools);
+    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings);
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
@@ -246,7 +246,7 @@ export class Puppet {
     else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
   }
   private fall(dv: number) {
-    this.state = 'down'; this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope();
+    this.state = 'down'; this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope(); this.brain.hook.stow();
     this.last.result = 'knocked down';
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); });
   }
@@ -340,7 +340,7 @@ export class Puppet {
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        Object.assign(b.input, { move: 0, jump: false, flip: false, forth: false, back: false });
+        Object.assign(b.input, { move: 0, jump: false, flip: false, forth: false, back: false, hook: false });
         if (!b.gettingUp) this.state = 'up';
       }
       if (this.clutch) {

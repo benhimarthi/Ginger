@@ -12,7 +12,7 @@ const WIND = [6, 17];
 
 export class Foley {
   private was = { up: true, grounded: true, flipping: false, rolling: false, dashing: false, hanging: false, broken: 0, rising: false, breaking: false, tumbling: false, turns: 0 };
-  private down = [true, true]; private ends: { at: Vec; swung: boolean }[] = []; private tilt = 0; private turned = 0; private hips = 0; private swing = 0; private quiet = 0; private seed = 7;
+  private down = [true, true]; private ends: { at: Vec; swung: boolean }[] = []; private tilt = 0; private turned = 0; private hips = 0; private swing = 0; private hook = 'in'; private quiet = 0; private seed = 7;
   private body: Puppet | null = null;
   constructor(private out: Speaker) {}
   /** Not two steps sound the same. */
@@ -66,6 +66,8 @@ export class Foley {
       const at = ends[i], v = Math.hypot(at.x - e.at.x, at.y - e.at.y) / dt; e.at = { ...at }; if (puppet.gone(i)) return;
       if (v > SWINGS) e.swung = true; else if (v < RESTS && e.swung) { e.swung = false; if (holds) b.laddering ? this.hit('rung', i > 1 ? .5 : .22, i > 1 ? low : 1.15) : i > 1 ? this.hit('step', .4, low) : this.hit('hand', .45); }
     });
+    // The grappling hook: off with a whoosh, and iron on iron when it catches.
+    if (b.hook.state !== this.hook) { if (b.hook.state === 'out') this.hit('spin', .5, 1.35); if (b.hook.state === 'held') this.hit('rung', .8, .8); this.hook = b.hook.state; }
     // A rope creaks at the end of every swing.
     if (now.hanging) { if (!was.hanging) this.hit('hand', .6); const way = Math.sign(Math.abs(b.vx) < .3 ? 0 : b.vx); if (way && this.swing && way !== this.swing) this.hit('rope', .55); this.swing = way || this.swing; } else this.swing = 0;
 

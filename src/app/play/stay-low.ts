@@ -20,7 +20,7 @@ export class StayLow {
     // Pressed at a run it was meant as a roll: he comes out of it on his feet, unless the button is still held.
     if (this.asked && this.asked-- && (body.rolling || body.tumbling)) { this.low = false; this.asked = 0; }
     // Anything that needs him on his feet gets him up.
-    if (this.low && !press && (want.jump || want.flip || want.forth || want.back || body.breaking)) { this.low = false; this.spent = button; }
+    if (this.low && !press && (want.jump || want.flip || want.forth || want.back || want.hook || body.breaking)) { this.low = false; this.spent = button; }
     want.crouch = this.low || stick || button && !this.spent;
   }
 }
