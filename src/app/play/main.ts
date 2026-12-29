@@ -113,6 +113,7 @@ const LOST: Record<string, string> = { belly: 'He was torn off at the hips.', wa
 function news() {
   const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. The menu can mend him.' : '';
   if (puppet.drowned) return `He drowned.${end}`;
+  if (puppet.scraped) return `Tripped on the line and was dragged ${puppet.scraped.far.toFixed(1)} m: ${Math.round(puppet.scraped.damage)} damage.${end}`;
   if (fell) return `Landed ${fell.badly ? 'badly ' : ''}at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
   if (!b) return '';
   if (puppet.health <= 0) return `The blast did ${b.damage} damage.${lost}${end}`;
@@ -138,7 +139,7 @@ shapes.engine.runRenderLoop(() => {
   breath.draw(puppet.breath, over, puppet.breath < 1 && !puppet.dead);
   health.draw(puppet.health / 100, over, puppet.health < 100 && !puppet.dead);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
-  const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null, up ? hook.marks : [], up && hook.sight ? [shown.shoulders[one], hook.sight] : null);
+  const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 && up ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null, up ? hook.marks : [], up && hook.sight ? [shown.shoulders[one], hook.sight] : null);
   ropes.draw(puppet.ropes); waters.draw(brain.waters); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed);
   character.draw(puppet.pose(), puppet.wounds.of);

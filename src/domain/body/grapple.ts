@@ -74,6 +74,10 @@ export class Grapple {
   }
   /** It holds, and pulls him there. */
   bite() { const { x, y } = this.caught!; if (this.caught!.corner || this.caught!.surface || this.caught!.floor) this.rope = null; this.state = 'held'; this.last = null; this.t = this.k = 0; this.head = { x, y }; }
+  /** He is off his feet, but the line still holds. */
+  haul() { this.bite(); this.t = 1; }
+  /** Winds it in to a hand that has nothing to do with it. */
+  wind(dt: number, hand: Vec) { if (this.state !== 'back') return; const d = Math.hypot(hand.x - this.head.x, hand.y - this.head.y), go = RETURNS * dt; if (d <= go) this.stow(); else this.head = { x: this.head.x + (hand.x - this.head.x) * go / d, y: this.head.y + (hand.y - this.head.y) * go / d }; }
   back() { if (this.state === 'in') return; this.state = 'back'; this.t = 0; this.rope = null; }
   /** Put away at once. */
   stow() { this.state = 'in'; this.blind(); this.rope = this.last = null; this.k = 0; }

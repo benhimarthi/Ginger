@@ -1,4 +1,4 @@
-/** Dragged over the ground by the grappling hook to where it bit: leaning back against the line with both feet sliding, then braking to stop there, or running on. Caught in the air it pulls him down first, feet ahead, and he goes straight on into the slide. */
+/** Dragged over the ground by the grappling hook to where it bit: leaning back against the line with both feet sliding, then braking to stop there, or running on. Caught in the air it pulls him down first, feet ahead, and he goes straight on into the slide. Without the skill he keeps his feet only for so long: he starts to sway, and trips. */
 import { SIZE } from '../anatomy';
 import { clamp, lerp, mix, smooth, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
@@ -17,7 +17,7 @@ export interface Down { v: Vec; at: number }
 export class Tow {
   t = 0; done = false; /** The line is still on; he lets go to throw it again. */ held = true;
   private from: Shape; private high: number; private x: number; private brake = 0; private out = 0;
-  constructor(pose: Pose, readonly lead: number, /** Speed the way he faces, m/s. */ public speed: number, readonly hook: Vec, private goal: number, private fastest: number, private pull: number, private ground: Ground, private down: Down | null = null) {
+  constructor(pose: Pose, readonly lead: number, /** Speed the way he faces, m/s. */ public speed: number, readonly hook: Vec, private goal: number, private fastest: number, private pull: number, private ground: Ground, private down: Down | null = null, /** Metres he can slide before he trips. */ private grip = Infinity) {
     this.from = shapeOf(pose, lead); this.x = pose.com.x; this.high = pose.pelvis.y - ground(pose.pelvis.x); this.y = pose.pelvis.y; this.hard = down ? Math.max(0, -down.v.y) : 0;
   }
   /** Still in the air, and how he moves there. */
@@ -40,15 +40,18 @@ export class Tow {
       if (on) [q.elbows[i], q.hands[i]] = bend(s, mix(q.hands[i], { x: s.x + (this.hook.x - s.x) * r / d, y: s.y + (this.hook.y - s.y) * r / d }, on), SIZE.upper, SIZE.fore, -1, f);
     }
   }
+  private slid = 0;
+  /** Off his feet: from here on the line drags him. */
+  get tripped() { return !this.down && this.slid > this.grip && this.speed > 3 && Math.abs(this.goal - this.x) > .8; }
   /** Fast enough for a few shadows. */
   get streaking() { return this.speed > 5; }
   /** `leave`: how fast he wants to go on. */
   step(dt: number, f: Facing, leave: number): Pose {
     this.t += dt; if (this.down) return this.dive(dt, f, this.down);
-    this.s += dt; const { ground, lead } = this, left = (this.goal - this.x) * f;
+    this.s += dt; this.slid += this.speed * dt; const { ground, lead } = this, sway = clamp(1 + (this.slid - this.grip) / 1.4, 0, 1) * Math.sin(this.s * 17), left = (this.goal - this.x) * f;
     this.speed = clamp(Math.min(this.fastest, Math.sqrt(leave ** 2 + 2 * STOPS * Math.max(0, left))), Math.max(0, this.speed - 60 * dt), this.speed + PULL * this.pull * dt); this.x += f * this.speed * dt;
     const ends = left < Math.max(leave * OUT, .12) || this.s > 2.5; this.brake = clamp(this.brake + (left < this.speed * .16 && leave < 1 ? dt : -dt) / .12, 0, 1); this.out = clamp(this.out + (ends ? dt : 0) / OUT, 0, 1); this.done = this.out >= 1;
-    const k = smooth(this.t / INTO), o = smooth(this.out), p = build(blend(blend(this.from, blend(TOWED, BRAKE, smooth(this.brake) * .7), k), STANCE, o), lead, 0, f), q0 = moved(p, this.x - p.com.x, 0);
+    const k = smooth(this.t / INTO), o = smooth(this.out), p = build(blend(blend(this.from, blend(TOWED, BRAKE, smooth(this.brake) * .7), k), STANCE, o), lead, sway * .2, f), q0 = moved(p, this.x - p.com.x, 0);
     const floor = Math.max(...q0.ankles.map((a, i) => ground(a.x) + SIZE.foot.height - p.ankles[i].y)), q = moved(q0, 0, lerp(ground(q0.pelvis.x) + this.high, floor, k) - DIP * this.hit * this.s / .08 * Math.exp(1 - this.s / .08));
     const flat = this.hit ? smooth(this.s / .12) : k; // out of the air one foot comes down after the other
     for (const i of [0, 1]) {

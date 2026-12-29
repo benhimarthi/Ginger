@@ -72,7 +72,7 @@ export class Foley {
     if (now.hanging) { if (!was.hanging) this.hit('hand', .6); const way = Math.sign(Math.abs(b.vx) < .3 ? 0 : b.vx); if (way && this.swing && way !== this.swing) this.hit('rope', .55); this.swing = way || this.swing; } else this.swing = 0;
 
     // What goes on: feet that slide, and the wind.
-    this.out.level('slide', up && b.dragging ? clamp(speed / 6, .15, .9) : up && b.flat > .5 ? clamp(speed * .3, 0, .2) : 0, lerp(.8, 1.25, clamp(speed / 7, 0, 1)));
+    this.out.level('slide', puppet.dragged ? clamp(Math.abs(puppet.parts[3].getLinearVelocity().x) / 6, 0, .9) : up && b.dragging ? clamp(speed / 6, .15, .9) : up && b.flat > .5 ? clamp(speed * .3, 0, .2) : 0, lerp(.8, 1.25, clamp(speed / 7, 0, 1)));
     this.out.level('wind', (b.grounded && up) || soaked || vy > 0 ? 0 : clamp((-vy - WIND[0]) / (WIND[1] - WIND[0]), 0, 1) ** 1.3, lerp(.8, 1.25, clamp(-vy / WIND[1], 0, 1)));
     for (const g of puppet.blasts) if (g.age <= dt) { const d = g.at.x - q.pelvis.x; this.hit('boom', clamp(.95 * Math.sqrt(g.size) / (1 + Math.abs(d) / 12), 0, 1), g.size ** -.25, clamp(d / 8, -.7, .7)); }
     this.was = now;

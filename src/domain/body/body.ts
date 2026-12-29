@@ -83,6 +83,8 @@ const SKILLED = .4, STICK = [6.5, 9.5];
 const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
 /** Holding the button of the hook longer than this is aiming, s. */
+/** From this mastery on he keeps his feet, however far the hook drags him. */
+const SURE = .5;
 const CHOOSE = .16;
 /** Speed of the slide at which the roll takes over, and which it starts with, m/s. */
 const OUT = 5.2;
@@ -427,7 +429,7 @@ export class Body {
 
   step(dt: number) { this.act(dt); this.hookOn(dt); }
   private act(dt: number) {
-    this.crash = this.landed = 0; this.struck = null; this.buckled = false; this.spilled = 0;
+    this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = 0;
     this.time += dt; this.decks.settle(this.height.x); this.squeeze();
     this.followTargets(dt);
     this.breakOut(dt); this.keepLow(); this.meetGap();
@@ -612,7 +614,7 @@ export class Body {
     this.letGoOfRope();
     if (spot) {
       hook.bite(); if (spot.way !== this.facing) this.turnBack();
-      this.turn_ = new Tow(this.pose, this.footwork.foremost, Math.max(0, v.x * spot.way), to, spot.at + spot.way * spot.far, lerp(9, 13, this.control) / Math.sqrt(this.heavy), 1 / this.heavy, this.ground, stood ? null : { v: { ...v }, at: spot.at }); this.onward = false;
+      this.turn_ = new Tow(this.pose, this.footwork.foremost, Math.max(0, v.x * spot.way), to, spot.at + spot.way * spot.far, lerp(9, 13, this.control) / Math.sqrt(this.heavy), 1 / this.heavy, this.ground, stood ? null : { v: { ...v }, at: spot.at }, this.grip(stood)); this.onward = false;
     }
     else if (corner || to.surface) {
       const goal = pulledTo(to), way = corner?.way ?? to.way ?? (Math.abs(goal.x - s.x) > .3 ? Math.sign(goal.x - s.x) : this.facing);
@@ -623,6 +625,10 @@ export class Body {
     this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.slideT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = this.spread = this.carried = this.burst = 0; this.climbAsk = this.underAsk = this.settling = false; this.grounded = !!spot && stood; this.walled = false;
     this.duck.reset(); this.kneel.reset(); this.skid.reset(); this.scramble.reset();
   }
+  /** How many metres he keeps his feet while the hook drags him: all the way with enough mastery, otherwise some luck is in it; less when he comes down out of the air. */
+  private grip(stood: boolean) { return this.control >= SURE ? Infinity : lerp(1.2, 9, this.control / SURE) * lerp(.6, 1.7, this.any()) * (stood ? 1 : .7); }
+  /** He has just tripped while the hook drags him. */
+  tripped = false;
   /** Faces the other way, just as he is. */
   private turnBack() { this.flip(); const q = this.pose; this.pose = { ...q, facing: this.facing, tilt: -q.tilt, headAngle: -q.headAngle, soles: q.soles.map(a => -a) }; }
   /** At an edge he takes hold and goes on up; on a bare surface hands and feet hold for a while, the longer the better he masters it. */
@@ -1099,10 +1105,11 @@ export class Body {
   }
   /** Where the luck of a beginner starts. */
   luck = 23;
+  private any() { return (this.luck = this.luck * 16807 % 2147483647) / 2147483647; }
   /** Without the skill for it a flip is a gamble, won at most every other time: how far round it gets. */
   private dare() {
-    const any = () => (this.luck = this.luck * 16807 % 2147483647) / 2147483647, won = any() < .5 * this.control / SKILLED;
-    return won ? 1 : lerp(.45, .72, any());
+    const won = this.any() < .5 * this.control / SKILLED;
+    return won ? 1 : lerp(.45, .72, this.any());
   }
   /** The flip button: a backflip backwards when standing or walking; at a run backwards but flying on, at a sprint forwards. At a wall it is the same as jump. */
   private somersault() {
@@ -1373,6 +1380,7 @@ export class Body {
     this.height.reset(p.pelvis.y); if (falling) this.height.v = flip.v.y; this.floor.reset(this.ground(this.x));
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
     this.footwork.carry(p.ankles, p.soles);
+    if (flip instanceof Tow && flip.tripped && this.hook.state === 'held') this.tripped = true;
     if (falling && flip.falling && flip.t > 1.6) { this.offTow(flip); return; }
     if (flip instanceof Tumble) { this.tumbleOn(flip, p); return; }
     if (flip instanceof Dash && flip.way < 0 && this.tap.twice && flip.left < .25 && this.springAway()) return; // straight out of the step
