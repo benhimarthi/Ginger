@@ -41,6 +41,7 @@ import { Swing } from './swing';
 import { drags, swoops, pulledTo, pullsTo, type Anchor } from './aim';
 import { Cling } from './cling';
 import { Tow } from './tow';
+import { Line, WEAR } from './line';
 import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { Creep, LIES } from './creep';
 import { Grapple } from './grapple';
@@ -601,7 +602,7 @@ export class Body {
   // ---------- grappling hook ----------
   readonly hook: Grapple; /** Seconds in which a press still counts. */ private hookAsk = 0;
   /** Both hands free, or on another line. */
-  private get mayHook() { return !(!this.arms || this.missing[0] || this.missing[1] || this.rungs || this.creep || this.hang || this.zip || this.roll || this.perch || this.move || this.turn_ && !this.towed || this.swim || this.stun >= .3 || Object.keys(this.reach).length); }
+  private get mayHook() { return !(!this.arms || this.line.broken || this.missing[0] || this.missing[1] || this.rungs || this.creep || this.hang || this.zip || this.roll || this.perch || this.move || this.turn_ && !this.towed || this.swim || this.stun >= .3 || Object.keys(this.reach).length); }
   /** Seconds the button has been held, and which way he points. */
   private choosing = 0; private looks = 0; private toward: Vec | null = null;
   /** How far he is in the stance, 0 to 1. */
@@ -623,8 +624,47 @@ export class Body {
     }
     this.pose = q;
   }
+  /** Its rope: how worn it is, and the spare ones. */
+  readonly line = new Line(); private pressed = false; private force = 0;
+  /** It gave way under him: down he goes, without a hand on anything. */
+  unroped = false;
+  private lineOn(dt: number) {
+    const { hook, line, input, heavy } = this, press = input.hook || input.aiming, fast = Math.hypot(this.vx, this.height.v), pulled = WEAR.metre * (1 + WEAR.tension * this.force) * dt, { turn_: turn } = this;
+    this.unroped = false; line.step(dt, this.x, this.pose.pelvis.y, true);
+    if (hook.state === 'held') {
+      const cost = this.taut ? WEAR.strain * this.taut.pull * dt : turn instanceof Tow ? turn.strength !== null ? WEAR.second * dt : turn.speed * pulled : this.zip ? fast * pulled : this.swing ? WEAR.second * (1 + fast / 6) * dt : 0;
+      if (line.wear(cost * heavy)) this.snap();
+    }
+    if (line.broken) {
+      if (press && !this.pressed) line.ask();
+      const calm = this.grounded && !this.sliding && !this.turn_ && !this.roll && !this.move && !this.perch && !this.rungs && !this.hang && !this.cling && !this.creep && !this.swim && !this.missing[0] && !this.missing[1] && this.arms > 0 && this.jumpT < 0 && this.stun < .3 && Math.abs(this.vx) < 2;
+      line.tie(dt, lerp(1.7, .9, this.control) * (this.arms < 2 ? 2 : 1), calm);
+      if (!line.broken) this.hookAsk = this.choosing = 0;
+    }
+    this.pressed = press;
+    this.ties = clamp(this.ties + (line.wanted && line.tied > 0 ? dt / .18 : -dt / .2), 0, 1); if (this.ties) this.tying();
+  }
+  /** How far his hands are at the knot, 0 to 1. */
+  private ties = 0;
+  /** Both hands before the belly, winding the rope round and pulling it tight, with his eyes on it. */
+  private tying() {
+    const p = this.pose, f = this.facing, k = smooth(this.ties), a = this.time * 13, c = mix(p.shoulders[0], p.pelvis, .52);
+    const q = this.pose = { ...p, headAngle: p.headAngle - f * .35 * k, elbows: [...p.elbows], hands: [...p.hands] };
+    for (const i of [0, 1]) if (!this.missing[2 + i]) [q.elbows[i], q.hands[i]] = bend(p.shoulders[i], mix(p.hands[i], { x: c.x + f * (.3 + (i ? .035 : .055) * Math.cos(a + i * 2.6)), y: c.y + (i ? .03 : .06) * Math.sin(a + i * 2.6) }, k), SIZE.upper, SIZE.fore, -1, f);
+  }
+  /** The rope snaps, whatever he is doing on it. */
+  private snap() {
+    const { hook, line, pose: p, turn_: turn } = this, one = this.missing[2] ? 1 : 0, stands = this.control >= SURE, { taut } = this; line.snap(hook.line([p.hands[one]]), this.ground);
+    if (taut) { this.taut = null; this.torn = { at: { ...hook.head }, stands, snapped: true }; this.shove(-this.facing * (stands ? 2.8 : 1.4), .8); }
+    else if (turn instanceof Tow) { const { falling, speed } = turn; this.offTow(turn); this.jumpAsk = 0; if (!falling && !stands && speed > 3) this.unroped = true; }
+    else if (this.swing || this.zip) {
+      this.letGoOfRope(); this.offEdge = .3; this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0; this.rising = -1; this.lean.reset(.1); this.grounded = false; this.lastVx = this.vx;
+      const { x: h, v } = this.height, left = fallTime(v, h - this.sea(this.x + this.vx * .4) - STAND * .93, GRAVITY); this.flight = { since: .05, left, lead: -1, how: left > FALL_TIME ? 'fall' : undefined, first: this.footwork.foremost };
+    }
+    hook.stow(); this.hookAsk = this.choosing = 0;
+  }
   private hookOn(dt: number) {
-    this.takeAim(dt);
+    this.takeAim(dt); this.lineOn(dt);
     const { hook, input, pose: p } = this, on = this.swing, s = mix(p.shoulders[0], p.shoulders[1], .5), ready = this.mayHook;
     // A tap goes for the nearest target; held, he points and it goes there when the button is let go.
     if (input.aiming || input.hook) this.toward = this.choosing > CHOOSE ? input.aim : null; else if (!this.hookAsk) this.toward = null;
@@ -651,7 +691,7 @@ export class Body {
   /** How near the hook is to coming loose, 0 to 1: he already pulls as hard as he can. */
   get loosening() { return this.taut && this.taut.pull >= 1 ? clamp(this.taut.over / (this.taut.takes || 1), 0, 1) : 0; }
   /** He has just pulled the hook out of what it held: where, and whether he keeps his feet as the line gives way. */
-  torn: { at: Vec; stands: boolean } | null = null;
+  torn: { at: Vec; stands: boolean; /** It was the rope, not the hook. */ snapped?: boolean } | null = null;
   private strain(on: NonNullable<Body['taut']>, dt: number, ready: boolean) {
     const { hook, input } = this, go = input.hook; input.hook = false; this.hookAsk = this.choosing = 0; hook.blind();
     if (!ready || !this.grounded || this.jumpT >= 0 || this.sliding || input.crouch || this.turn_ || this.swing || this.stun > .25 || hook.state !== 'held') { this.taut = null; if (hook.state === 'held') hook.back(); return; }
@@ -659,7 +699,7 @@ export class Body {
     if (input.aiming && on.pull >= 1) {
       on.takes ||= lerp(.5, 1.2, this.control) * lerp(.75, 1.25, this.any()); on.over += dt;
       const s = this.pose.shoulders[0], c = hook.caught!, d = Math.hypot(s.x - c.x, s.y - c.y) || 1, out = LOOSE * this.loosening ** 2; hook.head = { x: c.x + (s.x - c.x) / d * out, y: c.y + (s.y - c.y) / d * out }; // it works itself out
-      if (on.over > on.takes) { this.taut = null; this.torn = { at: { x: c.x, y: c.y }, stands: this.control >= SURE }; hook.back(); this.shove(-this.facing * (this.torn.stands ? 2.8 : 1.4), .8); return; }
+      if (on.over > on.takes) { this.taut = null; this.torn = { at: { x: c.x, y: c.y }, stands: this.control >= SURE }; this.line.wear(WEAR.tear, false); hook.back(); this.shove(-this.facing * (this.torn.stands ? 2.8 : 1.4), .8); return; }
     }
     if (go || on.on && !input.aiming || on.t > WAITS) { this.taut = null; this.pullIn(on.pull < .12 ? 0 : on.pull); }
   }
@@ -670,7 +710,7 @@ export class Body {
     // It caught: whatever speed he has goes with him.
     const v = on ? on.v : this.turn_ instanceof Tow && this.turn_.falling ? this.turn_.v : { x: this.vx, y: this.grounded ? 0 : this.height.v }, stood = this.grounded && this.jumpT < 0;
     const spot = !to.floor ? null : stood ? { at: this.x, far: drags(this.decks, this.x, to.x), way: to.x < this.x ? -1 : 1 } : swoops(this.decks, s, to.x); if (to.floor && !spot?.far) { hook.back(); return; }
-    this.letGoOfRope();
+    this.letGoOfRope(); this.force = force; this.line.wear(WEAR.catch * this.heavy, false);
     if (spot) {
       hook.bite(); if (spot.way !== this.facing) this.turnBack();
       this.turn_ = new Tow(this.pose, this.footwork.foremost, Math.max(0, v.x * spot.way), to, spot.at + spot.way * spot.far, lerp(9, 13, this.control) / Math.sqrt(this.heavy) * lerp(1, FIERCE, force), 1 / this.heavy, this.ground, stood ? null : { v: { ...v }, at: spot.at }, this.grip(stood, force), lerp(1.6, 5, this.control) / Math.sqrt(this.heavy) * (this.arms < 2 ? .4 : 1), force); this.onward = false;

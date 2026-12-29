@@ -1,6 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
 import { clamp } from '../../domain/math';
-import { BEAMS, CHASMS, course, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
+import { BEAMS, CHASMS, COIL_AT, course, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
 import { LADDERS } from '../../domain/ladder';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
@@ -10,6 +10,7 @@ import { ScreenPad } from '../../input/screen-pad';
 import { MAX_GRENADES, Puppet } from '../../physics/puppet';
 import { characterView } from '../../render/character-view';
 import { barView } from '../../render/bar-view';
+import { coilView } from '../../render/coil-view';
 import { blastView } from '../../render/blast-view';
 import { shardView } from '../../render/shard-view';
 import { dustView } from '../../render/dust-view';
@@ -31,11 +32,13 @@ import { ViewWindow } from '../shared/view-window';
 
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
+const COILS = COIL_AT.map(x => ({ x, y: surface(course, SLABS, x, 99) }));
 const luck = () => 1 + Math.floor(Math.random() * 2e9);
-let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck();
+let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck();
 drawTerrain(shapes, course, SLABS, GAPS, PANELS, SILLS); drawLadders(shapes, LADDERS);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course), grapple = grappleView(shapes, RINGS, BEAMS, course);
 const waters = waterView(shapes, brain.waters, course);
+const coils = coilView(shapes, COILS.length);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
 
@@ -81,7 +84,7 @@ const PLACES = {
 type Place = keyof typeof PLACES;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
   const to = PLACES[id];
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS); brain = puppet.brain; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
+  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS); brain = puppet.brain; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
   for (const k of Object.keys(PLACES) as Place[]) if (k === id) $(k).setAttribute('aria-current', 'location'); else $(k).removeAttribute('aria-current');
   menu.hide();
@@ -106,12 +109,15 @@ function report() {
   put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   put('hurt', news());
   put('speed', Math.abs(brain.vx).toFixed(1));
+  const { line } = brain, left = line.broken ? 0 : Math.max(1, Math.round(line.left * 100)); put('rope', `Rope ${line.broken ? 'snapped' : left + '%'} · ${line.spares || 'no'} spare${line.spares === 1 ? '' : 's'}`);
+  const m = $('worn'), w = `${line.broken ? Math.round(line.tied * 100) : left}%`; if (m.style.width !== w) m.style.width = w; m.classList.toggle('low', !line.broken && left < 25);
 }
 
 const LOST: Record<string, string> = { belly: 'He was torn off at the hips.', waist: 'He was cut in two at the belly.', chest: 'He was cut in two below the chest.', head: 'He lost his head.', thigh: 'He lost a leg.', shin: 'He lost a leg from the knee down.', foot: 'He lost a foot.', 'upper arm': 'He lost an arm.', forearm: 'He lost a forearm.' };
 /** What the last blast or fall did. */
 function news() {
   const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. The menu can mend him.' : '';
+  if (brain.line.broken && !dead) return brain.line.wanted ? brain.line.tied ? 'Tying on another rope.' : 'Stand still for a moment to tie on another rope.' : brain.line.spares ? `The rope snapped. Tap Hook (${gamepad.status === 'connected' ? buttonNames(gamepad.id).hook : 'H'}) to tie on a spare one.` : 'The rope snapped and he has no spare. Look for a coil of rope.';
   if (puppet.drowned) return `He drowned.${end}`;
   if (puppet.slammed) return `Pulled into it at ${puppet.slammed.speed.toFixed(0)} m/s: ${puppet.slammed.damage} damage.${end}`;
   if (puppet.tore) return `Pulled too hard: the hook tore out.${puppet.tore.damage ? ` ${puppet.tore.damage} damage.` : ''}${end}`;
@@ -142,7 +148,7 @@ shapes.engine.runRenderLoop(() => {
   breath.draw(puppet.breath, over, puppet.breath < 1 && !puppet.dead);
   health.draw(puppet.health / 100, over, puppet.health < 100 && !puppet.dead);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
-  const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 && up ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null, up ? hook.marks : [], up && hook.sight ? [shown.shoulders[one], hook.sight] : null);
+  const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 && up ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null, up ? hook.marks : [], up && hook.sight ? [shown.shoulders[one], hook.sight] : null, brain.line.left, brain.line.ends); coils.draw(brain.line.coils);
   ropes.draw(puppet.ropes); waters.draw(brain.waters); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed);
   character.draw(puppet.pose(), puppet.wounds.of);

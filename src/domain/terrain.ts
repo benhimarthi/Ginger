@@ -44,6 +44,8 @@ export const GAPS: LowGap[] = [gap(43.5, 44.7, .9), gap(48, 51, .9), gap(54, 55.
   ...TUNNEL.map(([from, to, high]): LowGap => ({ from, to, under: 1.8 + high, top: 5.6 }))];
 /** What a point at x, y would come down on: a platform it is above or in the upper half of, otherwise the ground. */
 export const surface = (ground: Ground, slabs: readonly Slab[], x: number, y: number) => slabs.reduce((g, s) => (x >= s.from && x <= s.to && y > s.y - s.thick / 2 ? Math.max(g, s.y) : g), ground(x));
+/** Where coils of rope lie: at the start, before and on the mountain, at the swings, the platforms, the tower, the water, the rings, and on the rooftops. */
+export const COIL_AT = [5, 29.8, 40, 57, 83, 101, 146, 214.5, 252.5, 268, 304, -30, -84, -114, -134];
 /** An edge to hang from; `way` leads into the wall or platform. */
 export interface Edge { edge: number; top: number; way: 1 | -1; hollow: boolean; floor: number; anchor: Vec & { corner: { edge: number; top: number; way: 1 | -1; hollow: boolean; floor: number } } }
 /** The ground as one body meets it: a platform counts from the moment the hips are well above it until they have sunk below. */

@@ -7,6 +7,7 @@
  * and shoves the brain, so the feet have to catch the body. Too big a shove and it falls.
  */
 import type { LadderSpec } from '../domain/ladder';
+import type { Coil } from '../domain/body/line';
 import { Box, Chain, Circle, Edge, Polygon, RevoluteJoint, World, type Body as Rigid, type Contact, type Fixture } from 'planck';
 import { SIZE } from '../domain/anatomy';
 import { Body } from '../domain/body/body';
@@ -96,9 +97,9 @@ export class Puppet {
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
-  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = [], pools: readonly Pool[] = [], rings: readonly Ring[] = []) {
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = [], pools: readonly Pool[] = [], rings: readonly Ring[] = [], coils: readonly Coil[] = []) {
     this.ropes = ropes.map(r => new Rope(r));
-    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings);
+    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings); this.brain.line.coils = coils.map(at => ({ at, gone: 0 }));
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
@@ -165,6 +166,7 @@ export class Puppet {
   }
   /** Everything back on, as new. */
   mend() {
+    const { line } = this.brain; line.renew(); line.spares = Math.max(1, line.spares);
     this.wounds.heal(); this.scraped = this.slammed = this.tore = null; this.blasted = this.fell = null; if (!this.broken.size && !this.dead) { this.health = 100; this.breath = 1; this.drowned = false; return; }
     const at = this.parts[0].getPosition(), f = this.brain.facing;
     for (const i of this.broken) {
@@ -271,6 +273,11 @@ export class Puppet {
     this.parts.forEach((q, i) => { if (this.off(i)) return; const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x * (isLeg(i) ? .55 : 1.05), y: v.y + (i === 0 ? .8 : 0) }); });
     hook.haul(); this.haul = { to: { ...hook.head }, way, t: 0, from: this.centre(3).x, loose: false };
   }
+  /** The rope snapped as it dragged him: he goes down and slides on until the ground has stopped him. */
+  private unrope() {
+    this.fall(0); this.last.result = 'the rope snapped'; this.blasted = this.fell = this.slammed = this.tore = null; this.scraped = { far: 0, damage: 0 };
+    this.haul = { to: { ...this.centre(3) }, way: Math.sign(this.brain.vx) || this.brain.facing, t: 0, from: this.centre(3).x, loose: true };
+  }
   private hauled(dt: number) {
     const o = this.haul, b = this.brain, arm = this.off(PART_OF.hand0) ? PART_OF.hand1 : PART_OF.hand0, tip = this.parts[arm]; b.hook.wind(dt, this.centre(arm)); if (!o) return;
     o.t += dt; this.timer = Math.min(this.timer, .6);
@@ -284,10 +291,10 @@ export class Puppet {
   }
   /** Pulled so hard that the hook came out, and what sitting down on his back cost. */
   tore: { damage: number } | null = null;
-  private tear(stands: boolean) {
+  private tear(stands: boolean, snapped = false) {
     this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0 }; if (stands) return;
     const b = this.brain, way = b.facing; this.tore.damage = TORN; this.unhurt = 0; this.health = Math.max(0, this.health - TORN);
-    this.fall(0); this.last.result = 'the hook tore out'; b.hook.haul(); b.hook.back();
+    this.fall(0); this.last.result = snapped ? 'the rope snapped' : 'the hook tore out'; if (!snapped) { b.hook.haul(); b.hook.back(); }
     // All his weight was on the line: the chest goes over backwards, the feet slip out in front.
     this.parts.forEach((q, i) => { if (this.off(i)) return; const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x + way * (isLeg(i) ? 1.6 : -1.8), y: v.y + (isLeg(i) ? .8 : 0) }); });
   }
@@ -395,11 +402,11 @@ export class Puppet {
         if (this.clutch.t > 0 && this.state === 'up') b.targets.hand0 = { x: c.x + b.facing * .09, y: c.y };
         else { delete b.targets.hand0; this.clutch = null; }
       }
-      b.step(dt); this.struck = b.struck; this.ripped = b.torn && b.torn.at;
+      b.step(dt); this.struck = b.struck; this.ripped = b.torn && !b.torn.snapped ? b.torn.at : null; if (b.line.broken) this.tore = null; // old news
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash); if (b.slammed) this.slam(b.slammed);
       if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
-      if (b.tripped && this.state === 'up') this.trip(); if (b.torn && this.state === 'up') this.tear(b.torn.stands);
+      if (b.tripped && this.state === 'up') this.trip(); if (b.torn && this.state === 'up') this.tear(b.torn.stands, b.torn.snapped); if (b.unroped && this.state === 'up') this.unrope();
       if (b.spilled && this.state === 'up') { this.fall(0); this.last.result = 'came down in the middle of a flip'; this.crunch(b.spilled, true, true); }
       const old = this.goals;
       this.aim(b.pose);

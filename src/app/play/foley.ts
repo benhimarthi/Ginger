@@ -19,7 +19,7 @@ export class Foley {
   private about(x: number, by = .07) { this.seed = this.seed * 16807 % 2147483647; return x * (1 - by + 2 * by * this.seed / 2147483647); }
   private hit(name: string, gain: number, rate = 1, pan = 0) { this.out.play(name, clamp(this.about(gain, .12), 0, 1), this.about(rate), pan); }
 
-  private loose = false; private soaked = false; private strokes = 0;
+  private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { brain: b, state } = puppet, up = state === 'up', q = puppet.pose(), low = 1 / b.heavy ** .3, fresh = this.body !== puppet, { was } = this;
@@ -67,6 +67,8 @@ export class Foley {
       if (v > SWINGS) e.swung = true; else if (v < RESTS && e.swung) { e.swung = false; if (holds) b.laddering ? this.hit('rung', i > 1 ? .5 : .22, i > 1 ? low : 1.15) : i > 1 ? this.hit('step', .4, low) : this.hit('hand', .45); }
     });
     // The grappling hook: off with a whoosh, and iron on iron when it catches.
+    // The rope: it snaps, he works at the knot, and he picks one up.
+    const { line } = b, tying = line.tied > 0; if (line.broken && !this.cut) { this.hit('snap', .9, 1.35); this.hit('rope', .8, 1.3); } this.cut = line.broken; if (tying && !this.knot) this.hit('rope', .4, 1.2); this.knot = tying; if (line.spares > this.spares) this.hit('hand', .6, .9); this.spares = line.spares;
     if (puppet.ripped) { this.hit('snap', .5, 1.2); this.hit('wall', .5, 1.2); } const loose = up && b.loosening > 0; if (loose && !this.loose) this.hit('rope', .8, .9); this.loose = loose; // it creaks before it goes
     if (b.hook.state !== this.hook) { if (b.hook.state === 'out') this.hit('spin', .5, 1.35); if (b.hook.state === 'held') this.hit('rung', .8, .8); this.hook = b.hook.state; }
     // A rope creaks at the end of every swing.
