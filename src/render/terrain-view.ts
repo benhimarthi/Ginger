@@ -1,4 +1,4 @@
-import { EDGE, outline, type Ground, type Slab } from '../domain/terrain';
+import { EDGE, outline, type LowGap, type Ground, type Slab } from '../domain/terrain';
 import type { Vec } from '../domain/math';
 import { COLOR } from './palette';
 import { put, span, type Shapes } from './shapes';
@@ -13,7 +13,10 @@ function corners(pts: Vec[]) {
   return [...out, pts[pts.length - 1]];
 }
 
-export function drawTerrain(S: Shapes, ground: Ground, slabs: readonly Slab[] = []) {
+export function drawTerrain(S: Shapes, ground: Ground, slabs: readonly Slab[] = [], gaps: readonly LowGap[] = []) {
+  for (const g of gaps) for (const [color, depth, grow] of [[COLOR.ink, 4.95, .012], [COLOR.earth, 4.9, 0]] as const) {
+    const b = S.box(color, depth); put(b, { x: (g.from + g.to) / 2, y: (g.top + g.under) / 2 }); b.scaling.set(g.to - g.from + grow * 2, g.top - g.under + grow * 2, 1);
+  }
   for (const s of slabs) for (const [color, depth, grow] of [[COLOR.ink, 4.95, .012], [COLOR.earth, 4.9, 0]] as const) {
     const b = S.box(color, depth); put(b, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }); b.scaling.set(s.to - s.from + grow * 2, s.thick + grow * 2, 1);
   }

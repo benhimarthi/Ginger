@@ -14,7 +14,7 @@ import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
-import { EDGE, outline, surface, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { EDGE, outline, surface, type LowGap, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
 import { HEAD, HOPS, isFoot, isLeg, LIMB, hangsOn, LIMB_PARTS, MASS, PARTS } from './parts';
@@ -83,13 +83,14 @@ export class Puppet {
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
-  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = []) {
+  constructor(private ground: Ground, x = 0, ropes: RopeSpec[] = [], private slabs: readonly Slab[] = [], ladders: readonly LadderSpec[] = [], private gaps: readonly LowGap[] = []) {
     this.ropes = ropes.map(r => new Rope(r));
-    this.brain = new Body(ground, x, this.ropes, slabs, ladders);
+    this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps);
     const earth = this.world.createBody();
     earth.createFixture(new Chain(outline(ground)), { friction: .8 });
     for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
     for (const s of slabs) earth.createFixture(new Box((s.to - s.from) / 2, s.thick / 2, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }, 0), { friction: .8 });
+    for (const g of gaps) earth.createFixture(new Box((g.to - g.from) / 2, (g.top - g.under) / 2, { x: (g.from + g.to) / 2, y: (g.top + g.under) / 2 }, 0), { friction: .8 });
     this.aim(this.brain.pose);
     PARTS.forEach((p, i) => {
       const g = this.goals[i], b = this.world.createBody({ type: 'dynamic', position: g.pos, angle: g.ang, userData: i, linearDamping: .05, angularDamping: .4 });
@@ -185,7 +186,7 @@ export class Puppet {
     if (part && other.isStatic()) {
       if (this.off(part.getUserData() as number)) return; // a loose piece
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.hanging) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.gliding || this.brain.hanging) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -520,7 +521,16 @@ export class Puppet {
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
     this.quiet = e < .35 && !this.tug ? this.quiet + dt : 0;
     if (this.tug) this.timer = Math.min(this.timer, 1);
-    if (this.quiet > .45 && this.timer > 1 || this.timer > 5) this.rise();
+    if (this.creeping || (this.quiet > .45 && this.timer > 1 || this.timer > 5)) { this.creeping = this.creepOut(); if (!this.creeping) this.rise(); }
+  }
+  private creeping = false;
+  /** Lying under something too low to get up in: it drags itself out the nearer way first. */
+  private creepOut() {
+    const xs = this.parts.filter((_, i) => !this.off(i)).map(b => b.getWorldCenter().x), min = Math.min(...xs) - .3, max = Math.max(...xs) + .3, g = this.gaps.find(o => max > o.from && min < o.to);
+    if (!g || this.parts[0].getPosition().y > g.under) return false;
+    const way = max - g.from < g.to - min ? -1 : 1;
+    this.parts.forEach((b, i) => { if (!this.off(i)) b.setLinearVelocity({ x: way * .9, y: Math.min(0, b.getLinearVelocity().y) }); });
+    return true;
   }
   /** Get up from exactly how it lies: the brain plans the way up, the muscles come back and follow it. */
   private rise() {

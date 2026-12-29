@@ -15,16 +15,42 @@ export interface Slab { from: number; to: number; y: number; thick: number }
 const slab = (from: number, to: number, y: number): Slab => ({ from, to, y, thick: .2 });
 /** Beyond the pit: up onto the first from the ground, onto the second from the first, a leap a little upwards, up once more, and down again in leaps. */
 export const SLABS: Slab[] = [slab(86, 92, 8.85), slab(90, 97, 11.2), slab(99.6, 106, 11.4), slab(104, 111, 13.75), slab(113.4, 120, 12.9), slab(122.4, 128, 10.6), slab(130.4, 135, 8.4)];
+/** A wall with a gap at its foot: solid from `under` to `top`. */
+export interface LowGap { from: number; to: number; under: number; top: number }
+const gap = (from: number, to: number, high: number): LowGap => ({ from, to, under: 6.5 + high, top: 11.5 });
+/** Beyond the mountain: a short one and a long one to slide through, and one high enough to sneak under. */
+export const GAPS: LowGap[] = [gap(43.5, 44.7, .9), gap(48, 51, .9), gap(54, 55.4, 1.5)];
 /** What a point at x, y would come down on: a platform it is above or in the upper half of, otherwise the ground. */
 export const surface = (ground: Ground, slabs: readonly Slab[], x: number, y: number) => slabs.reduce((g, s) => (x >= s.from && x <= s.to && y > s.y - s.thick / 2 ? Math.max(g, s.y) : g), ground(x));
 /** The ground as one body meets it: a platform counts from the moment the hips are well above it until they have sunk below. */
 export class Decks {
   private on = new Set<Slab>();
-  constructor(private base: Ground, private slabs: readonly Slab[]) {}
-  readonly ground: Ground = x => { let y = this.base(x); for (const s of this.on) if (x >= s.from && x <= s.to) y = Math.max(y, s.y); return y; };
+  /** The gaps it is low enough for, or still in. To everyone else they are walls. */
+  private open = new Set<LowGap>();
+  constructor(private base: Ground, private slabs: readonly Slab[], private gaps: readonly LowGap[] = []) {}
+  readonly ground: Ground = x => { let y = this.base(x); for (const g of this.gaps) if (!this.open.has(g) && x >= g.from && x <= g.to) return g.top; for (const s of this.on) if (x >= s.from && x <= s.to) y = Math.max(y, s.y); return y; };
   /** `lying`: just above it is enough. */
   settle(hips: number, lying = false) { for (const s of this.slabs) if (hips > s.y + (this.on.has(s) || lying ? -.1 : .35)) this.on.add(s); else this.on.delete(s); }
   clear() { this.on.clear(); }
+  /** What stops the hips: like the ground, but a gap counts as a wall again as soon as it stands up beside it, with its feet still under it. */
+  readonly solid: Ground = x => { for (const g of this.gaps) if (!this.free.has(g) && x >= g.from && x <= g.to) return g.top; return this.ground(x); };
+  /** Every gap a wall: for whoever goes head over heels. */
+  readonly shut: Ground = x => { for (const g of this.gaps) if (x >= g.from && x <= g.to) return g.top; return this.ground(x); };
+  private free = new Set<LowGap>();
+  /** `tall`: how high it is now. A gap stays open until every one of these points is out of it. */
+  squeeze(tall: number, x: number, body: readonly Vec[]) {
+    for (const g of this.gaps) if (this.fits(g, tall) || x > g.from && x < g.to) this.free.add(g); else this.free.delete(g);
+    for (const g of this.gaps) if (this.fits(g, tall) || body.some(v => v.x > g.from - .15 && v.x < g.to + .15 && v.y < g.under + .2)) this.open.add(g); else this.open.delete(g);
+  }
+  private fits(g: LowGap, tall: number) { return g.under - this.base(g.from) >= tall; }
+  /** The gap over x, or no further from it than this. */
+  within(x: number, margin: number) { return this.gaps.find(g => x > g.from - margin && x < g.to + margin) ?? null; }
+  /** The next gap going this way: how far to it, and how high it is. */
+  gapAhead(x: number, way: number, reach: number) {
+    let best: { d: number; high: number; end: number } | null = null;
+    for (const g of this.gaps) { const d = ((way > 0 ? g.from : g.to) - x) * way; if (d >= 0 && d <= (best?.d ?? reach)) best = { d, high: g.under - this.base(g.from), end: way > 0 ? g.to : g.from }; }
+    return best;
+  }
   /** Is the edge here that of a platform, with nothing below it? */
   hollow(x: number, top: number) { return this.slabs.some(s => x > s.from - .1 && x < s.to + .1 && Math.abs(s.y - top) < .01); }
   /** How far the platform it stands on is above the ground. */
