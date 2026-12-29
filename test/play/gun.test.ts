@@ -28,6 +28,23 @@ it.each([['head', .12, false], ['chest', -.6, true], ['leg', -1.04, true]] as co
   expect(r.fight.last).not.toBeNull(); if (part === 'head') expect(r.fight.last!.part).toBe(4); expect(r.q.dead).toBe(!lives);
   if (!lives) { r.run(6, () => ({})); expect(r.q.dead, 'whole again for the next shot').toBe(false); }
 });
+it.each([.05, .5, 1])('his hips and legs stay where they are while he draws, aims up and down and fires (mastery %s)', c => {
+  const r = range(c); r.run(1, () => ({})); const legs = () => { const p = r.p.pose(); return [p.pelvis, ...p.knees, ...p.ankles]; }, was = legs(), chest = r.p.pose().spine[3].x; let most = 0, leans = 0;
+  r.run(4, t => ({ pointing: t % 1 < .8, shoot: once(t % 1, .85), aim: { x: -1, y: [0, 1.5, -.8, .3][Math.floor(t) % 4] } }), () => { legs().forEach((q, i) => { most = Math.max(most, Math.hypot(q.x - was[i].x, q.y - was[i].y)); }); leans = Math.max(leans, Math.abs(r.p.pose().spine[3].x - chest)); });
+  expect(r.shots.length).toBe(4); expect(most).toBeLessThan(.02); expect(leans).toBeGreaterThan(.03);
+});
+it.each([[0, 1, 0], [0, 1, 1], [30, -1, 0], [-20, 1, 1], [-60, -1, 0]])('on stairs and slopes the legs find the ground as they do without a gun (from %s m, way %s, run %s)', (x, way, run) => {
+  const [armed, bare] = [true, false].map(gun => {
+    const p = new Puppet(course, x, [], SLABS), b = p.brain, legs: number[][] = [], real: number[][] = []; b.agility = 1.6; b.control = .5; b.place(x, way as 1 | -1, .95); let shots = 0;
+    for (let k = 0; k < 9 / DT; k++) { // walks, stops, walks on, stops
+      const t = k * DT; Object.assign(b.input, IDLE, { move: t % 3 < 2 ? way : 0, run, ...(gun && { pointing: t > .5 && t % 1 < .7, shoot: once(t % 1, .75), aim: { x: way, y: Math.sin(t) } }) }); p.step(DT); shots += +!!b.gun.fired;
+      const flat = (q: typeof b.pose) => [q.pelvis, ...q.knees, ...q.ankles].flatMap(v => [v.x, v.y]); legs.push(flat(b.pose)); real.push(flat(p.pose()));
+    }
+    return { legs, real, shots, y: b.pose.pelvis.y };
+  });
+  expect(armed.shots).toBeGreaterThan(6); const apart = (a: number[][], b: number[][]) => Math.max(...a.map((q, i) => Math.max(...q.map((v, j) => Math.abs(v - b[i][j])))));
+  expect(apart(armed.legs, bare.legs)).toBeLessThan(1e-9); expect(apart(armed.real, bare.real), 'the rigidbodies too').toBeLessThan(.05);
+});
 it('a leg that is hit again gives way, and he gets up', () => {
   const r = range(); r.run(1.5, t => ({ shoot: once(t, .4, .8), aim: { x: -6, y: -1.05 } })); expect(r.q.state).toBe('down'); expect(r.q.dead).toBe(false); r.run(7, () => ({})); expect(r.q.state).toBe('up');
 });

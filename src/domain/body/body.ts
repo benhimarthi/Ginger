@@ -51,7 +51,7 @@ import { Gun, BARREL } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
 import { Water, type Pool } from '../water';
-import { bendSpine, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
+import { bendSpine, leaned, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
 
 /** The spring that carries the walking hips, and how many seconds late it follows. */
 const HIP_HZ = 5, HIP_LAG = .85 / (Math.PI * HIP_HZ);
@@ -99,8 +99,8 @@ const CHOOSE = .16;
 /** Ready to throw the hook and go with it. */
 const READY: Shape = { tilt: 13, rel: [7, 6, 5], head: -26, thigh: [57, -8], knee: [46, 24], foot: [0, 0], arm: [70, 62], elbow: [16, 26] };
 /** Leaning back with all his weight on the line. */
-/** Shooting on the spot: weight a little forward, one foot ahead, knees soft. The gun leads the arms. */
-const SHOOTS: Shape = { tilt: 3, rel: [4, 4, 4], head: -10, thigh: [25, -9], knee: [20, 16], foot: [0, 0], arm: [80, 74], elbow: [12, 26] };
+/** How far the chest leans forward behind a gun, rad. */
+const LEANS = 5 * RAD;
 const BRACED: Shape = { tilt: -24, rel: [6, 7, 8], head: 6, thigh: [46, 34], knee: [30, 88], foot: [0, 0], arm: [84, 78], elbow: [12, 24] };
 /** Speed of the slide at which the roll takes over, and which it starts with, m/s. */
 const OUT = 5.2;
@@ -465,9 +465,9 @@ export class Body {
     const wrong = this.behind; if (wrong && Math.abs(this.vx) < 1.1) this.turnBack(); else if (wrong && input.shoot) this.later = true;
     const fire = input.shoot && !wrong || this.later && !wrong; if (!wrong || !this.shootAsk) this.later = false; input.shoot = false;
     if (!gun.drawn && !(able && (input.pointing || fire))) { gun.fired = null; gun.clicked = false; gun.step(dt, p, { able: false, point: null, holds: false, fire: false, arms: [false, false], skill: 1, moves: 0, heavy: 1, any: () => .5 }); return; }
-    const q = this.pose = { ...this.pose, elbows: [...this.pose.elbows], hands: [...this.pose.hands] };
+    // Hips and legs go on with what they do; only what is above them leans into the shot, and back with the kick.
+    const k = smooth(gun.out), q = this.pose = leaned(this.pose, k * (LEANS - gun.points * .14 - 3.2 * gun.pushed));
     gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: input.pointing || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any() });
-    if (gun.fired && this.grounded) this.vx -= this.facing * gun.kind.kick * lerp(.5, .12, this.control) / this.heavy;
   }
   /** Asked for while he still turns round. */
   private later = false;
@@ -643,12 +643,12 @@ export class Body {
   private ready = 0; private braced = 0;
   /** Taking aim on his feet: one foot forward and one back, knees bent, looking where the hook is to go. */
   private takeAim(dt: number) {
-    const { hook, input, facing: f, gun } = this, armed = gun.raised && gun.drawn && hook.free && !input.aiming, busy = hook.state === 'throw' || hook.state === 'out' || !!this.taut, choosing = this.choosing > CHOOSE && hook.free, still = this.grounded && this.mayHook && !this.turn_ && !this.swing && !this.cling && !this.along && !this.sliding && this.jumpT < 0 && Math.abs(this.vx) < .7 && !input.move && this.duck.x < .2 && Math.abs(slopeOf(this.ground, this.x)) < HOLD;
+    const { hook, input, facing: f } = this, busy = hook.state === 'throw' || hook.state === 'out' || !!this.taut, choosing = this.choosing > CHOOSE && hook.free, still = this.grounded && this.mayHook && !this.turn_ && !this.swing && !this.cling && !this.along && !this.sliding && this.jumpT < 0 && Math.abs(this.vx) < .7 && !input.move && this.duck.x < .2 && Math.abs(slopeOf(this.ground, this.x)) < HOLD;
     if (still && choosing && this.toward && this.toward.x * f < -.35) this.turnBack();
-    this.ready = clamp(this.ready + (still && (choosing || busy || armed) ? dt / .2 : -dt / (still || this.stun > .15 ? .34 : .14)), 0, 1); if (!this.ready || this.turn_ || !this.grounded) { if (!this.grounded || this.turn_) this.ready = 0; return; }
-    const p = this.pose, lead = this.footwork.foremost, k = smooth(this.ready), to = hook.sight ?? hook.caught ?? hook.aim, s = p.shoulders[0], up = armed ? gun.points / RAD : to ? clamp(Math.atan2(to.y - s.y, Math.abs(to.x - s.x)) / RAD, -40, 70) : 0;
+    this.ready = clamp(this.ready + (still && (choosing || busy) ? dt / .2 : -dt / (still || this.stun > .15 ? .34 : .14)), 0, 1); if (!this.ready || this.turn_ || !this.grounded) { if (!this.grounded || this.turn_) this.ready = 0; return; }
+    const p = this.pose, lead = this.footwork.foremost, k = smooth(this.ready), to = hook.sight ?? hook.caught ?? hook.aim, s = p.shoulders[0], up = to ? clamp(Math.atan2(to.y - s.y, Math.abs(to.x - s.x)) / RAD, -40, 70) : 0;
     const { taut } = this, back = this.braced = clamp(this.braced + clamp((taut ? .3 + .7 * taut.pull : 0) - this.braced, -5 * dt, 5 * dt), 0, 1);
-    this.armed = clamp(this.armed + (armed ? dt : -dt) / .2, 0, 1); const stand = blend(blend(READY, BRACED, back), { ...SHOOTS, tilt: SHOOTS.tilt - 160 * gun.pushed }, this.ready < .1 ? this.armed = +armed : this.armed), shape = blend(shapeOf(p, lead), { ...stand, tilt: stand.tilt - up * .14 * (1 - back), head: stand.head - up * .45 }, k), own = build(shape, lead, 0, this.facing), shake = taut && taut.pull > .8 ? Math.sin(this.time * 70) * (.004 + .008 * this.loosening) : 0;
+    const stand = blend(READY, BRACED, back), shape = blend(shapeOf(p, lead), { ...stand, tilt: stand.tilt - up * .14 * (1 - back), head: stand.head - up * .45 }, k), own = build(shape, lead, 0, this.facing), shake = taut && taut.pull > .8 ? Math.sin(this.time * 70) * (.004 + .008 * this.loosening) : 0;
     const rest = moved(own, taut ? taut.feet - (own.ankles[0].x + own.ankles[1].x) / 2 + shake : p.pelvis.x, 0); // his feet stay, the weight goes back
     const foot = rest.ankles.map(a => this.ground(a.x) + SIZE.foot.height), y = Math.max(...rest.ankles.map((a, i) => foot[i] - a.y)), q = moved(rest, 0, lerp(p.pelvis.y, y, k)), step = (i: number) => .05 * Math.max(0, Math.sin(Math.PI * clamp(this.ready * 1.6 - (i === lead ? 0 : .6), 0, 1))); // one foot after the other
     for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: q.ankles[i].x, y: Math.max(foot[i], lerp(q.ankles[i].y, foot[i], k)) + step(i) }, SIZE.thigh, SIZE.shin, 1, this.facing); q.soles[i] = lerp(p.soles[i], Math.atan(slopeOf(this.ground, q.ankles[i].x)), k); }
@@ -658,8 +658,6 @@ export class Body {
     }
     this.pose = q;
   }
-  /** That stance is the one for shooting, 0 to 1. */
-  private armed = 0;
   /** Its rope: how worn it is, and the spare ones. */
   readonly line = new Line(); private pressed = false; private force = 0;
   /** It gave way under him: down he goes, without a hand on anything. */
