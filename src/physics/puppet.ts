@@ -22,8 +22,8 @@ import { HEAD, HOPS, isFoot, isLeg, LIMB, hangsOn, LIMB_PARTS, MASS, PARTS } fro
 const F = SIZE.foot;
 export interface Collider { points: Vec[]; strength: number | null }
 export const MAX_BALLS = 10, MAX_GRENADES = 6;
-/** Seconds after which a character without health gets up again, and before health comes back. */
-const OUT = 3.5, HEAL = 5;
+/** Seconds without a blast before health comes back. */
+const HEAL = 5;
 export type State = 'up' | 'down' | 'rising';
 
 /** Force of a blast that can tear off two parts at once. */
@@ -131,8 +131,8 @@ export class Puppet {
   private off(i: number) { return this.loose[i] !== 0; }
   /** The way a part faces: a lost one keeps what it had. */
   private side(i: number): Facing { return this.loose[i] || this.facing; }
-  /** Without its head, or in two halves, it is dead. */
-  get dead() { return [1, 2, 3, HEAD].some(i => this.broken.has(i)); }
+  /** Without health, without its head, or in two halves, it is dead. */
+  get dead() { return this.health <= 0 || [1, 2, 3, HEAD].some(i => this.broken.has(i)); }
   /** Break the joint a part hangs on. */
   sever(part: number) {
     const j = this.joints[part] as any; if (!j) return;
@@ -149,7 +149,7 @@ export class Puppet {
   }
   /** Everything back on, as new. */
   mend() {
-    this.wounds.heal(); this.blasted = this.fell = null; if (!this.broken.size) return;
+    this.wounds.heal(); this.blasted = this.fell = null; if (!this.broken.size && !this.dead) { this.health = 100; return; }
     const at = this.parts[0].getPosition(), f = this.brain.facing;
     for (const i of this.broken) {
       const { a, b } = this.roots[i], j = new RevoluteJoint({ enableMotor: true, enableLimit: true, maxMotorTorque: PARTS[i].torque, localAnchorA: a, localAnchorB: b } as any, this.parts[PARTS[i].parent], this.parts[i]);
@@ -288,7 +288,7 @@ export class Puppet {
     if (this.health > 0 && this.state === 'up' && o.result === 'recover') { b.retreat(at.x, force); return; }
     if (this.health > 0 && this.state === 'up' && o.result === 'stagger') { b.shove(way * force * 7, force * 2); return; }
     if (this.state !== 'down') this.fall(0);
-    this.timer = 0; this.last.result = this.health > 0 ? 'thrown by a blast' : 'out';
+    this.timer = 0; this.last.result = this.health > 0 ? 'thrown by a blast' : 'dead';
     lost.forEach(i => this.sever(i));
     // Thrown: the shock wave pushes every part away from it, and off the ground.
     for (const [i, q] of this.parts.entries()) {
@@ -500,7 +500,7 @@ export class Puppet {
 
   /** Down: limp, but still a living body. It curls up a little and brings the arms in. */
   private slump() {
-    const f = this.facing, stiff = this.timer < .35 ? .16 : .07;
+    const f = this.facing, stiff = this.dead ? .025 : this.timer < .35 ? .16 : .07;
     const curl: Record<number, number> = { 1: -.12, 2: -.15, 3: -.15, 4: -.2, 5: .5, 6: -.7, 7: 0, 8: .7, 9: 1, 10: .3, 11: -.5, 12: 0, 13: .4, 14: .9 };
     this.strength = this.strength.map(() => stiff);
     this.joints.forEach((j, i) => {
@@ -512,7 +512,6 @@ export class Puppet {
   }
   private lie(dt: number) {
     if (this.dead) return;
-    if (this.health <= 0) { if (this.timer < OUT) return; this.health = 100; }
     let e = 0;
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
     this.quiet = e < .35 && !this.tug ? this.quiet + dt : 0;

@@ -45,7 +45,13 @@ describe('blast next to the character', () => {
   });
   it('stops when it runs out of room', () => { const r = boom(1, 1, { ground: x => (x < -4 ? 3 : 0) }); expect(r.states).toEqual(['up']); expect(r.b.x).toBeGreaterThan(-3.9); });
   it('on a gentle slope', () => { for (const s of [.12, -.12]) expect(boom(2, 1, { ground: x => x * s }).states).toEqual(['up']); });
-  it('too much is too much: out for a while, then up with full health', () => { const r = boom(.5, 0, { size: 1.6, seconds: 3 }); expect(r.hurt).toBe(100); expect(r.p.state).toBe('down'); for (let i = 0; i < 600; i++) r.p.step(DT); expect(r.p.state).toBe('up'); expect(r.p.health).toBe(100); });
+  it('an empty health bar is death: it stays down, whatever is pressed, until it is mended', () => {
+    const { hurt, p } = boom(.5, 0, { size: 1.6, seconds: 3 }), b = p.brain; expect(hurt).toBe(100); expect(p.dead).toBe(true); for (let i = 0; i < 1500; i++) { b.input.move = 1; b.input.jump = true; p.step(DT); } expect(p.state).toBe('down'); expect(p.health).toBe(0);
+    p.mend(); expect(p.dead).toBe(false); expect(p.health).toBe(100); for (let i = 0; i < 240; i++) { b.input.move = 0; b.input.jump = false; p.step(DT); } expect(p.state).toBe('up'); expect(p.pose().pelvis.y).toBeGreaterThan(.85);
+  });
+  it('three grenades in a row kill without tearing it apart first, with time in between it recovers', () => {
+    for (const [wait, dead] of [[2, true], [12, false]] as const) { const p = new Puppet(flat, 0), b = p.brain; b.control = 0; for (let k = 0; k < 3; k++) { p.wounds.heal(); p.blast({ x: b.x + 1.2 * b.facing, y: .1 }); for (let i = 0; i < wait / DT; i++) p.step(DT); } expect(p.broken.size).toBe(0); expect(p.dead).toBe(dead); }
+  });
   it('a grenade falls, waits for its fuse, and goes off', () => {
     const p = new Puppet(flat, 0); p.throwGrenade({ x: 2, y: 2 }, { x: 0, y: 0 }); for (let i = 0; i < 100; i++) p.step(DT);
     expect(p.grenadeList()[0].at.y).toBeLessThan(.2); expect(p.health).toBe(100); for (let i = 0; i < 70; i++) p.step(DT); expect(p.grenadeList().length).toBe(0); expect(p.health).toBeLessThan(100);

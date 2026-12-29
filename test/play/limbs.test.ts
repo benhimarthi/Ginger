@@ -12,7 +12,7 @@ const ROOT = [5, 10, 8, 13];
 /** Lose these limbs, the honest way: hurt them until one blast is enough. */
 function maimed(limbs: number[], x = 0, ground = flat as (x: number) => number, control = .5) {
   const p = new Puppet(ground, x), b = p.brain; b.agility = 1.6; b.control = control; b.place(x, 1, .95); run(p, .4);
-  for (const l of limbs.map(l => ROOT[l] ?? l)) { p.wounds.of[l] = TEARS - .01; p.blast({ x: b.x - 1.4, y: ground(b.x) + .3 }, .7); p.wounds.of.forEach((_, i) => { if (!p.broken.has(i)) p.wounds.of[i] = 0; }); run(p, 7); }
+  for (const l of limbs.map(l => ROOT[l] ?? l)) { p.health = 100; p.wounds.of[l] = TEARS - .01; p.blast({ x: b.x - 1.4, y: ground(b.x) + .3 }, .7); p.wounds.of.forEach((_, i) => { if (!p.broken.has(i)) p.wounds.of[i] = 0; }); run(p, 7); }
   expect([...p.broken]).toEqual(limbs.map(l => ROOT[l] ?? l)); expect(p.state).toBe('up'); return p;
 }
 
@@ -32,7 +32,7 @@ describe('damage to each part', () => {
   it('hits by hand hurt, but never tear', () => { const w = new Wounds(); for (let i = 0; i < 99; i++) w.knock(6, 200); expect(w.of[6]).toBeLessThan(TEARS); });
 });
 describe('losing a limb to grenades', () => {
-  const count = (d: number, size: number, control = 0) => { const p = new Puppet(flat, 0); p.brain.control = control; run(p, .3); let n = 0; while (!gone(p) && n < 40) { n++; p.blast({ x: p.brain.x + d * p.brain.facing, y: .1 }, size); run(p, 6); } return { n, p }; };
+  const count = (d: number, size: number, control = 0) => { const p = new Puppet(flat, 0); p.brain.control = control; run(p, .3); let n = 0; while (!gone(p) && n < 40) { n++; p.health = 100; p.blast({ x: p.brain.x + d * p.brain.facing, y: .1 }, size); run(p, 6); } return { n, p }; };
   it('an unhurt body survives an ordinary one, and loses a limb after a few', () => { const { n, p } = count(1.2, 1); expect(n).toBeGreaterThan(1); expect(n).toBeLessThan(6); expect(gone(p)).toBe(1); });
   it('a huge one right beside it takes one off at once', () => expect(count(.4, 2).n).toBe(1));
   it('far away it takes many more, and skill saves limbs', () => { expect(count(2.6, 1).n).toBeGreaterThan(count(1.2, 1).n); expect(count(1.2, 1, 1).n).toBeGreaterThan(count(1.2, 1).n); });

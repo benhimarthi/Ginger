@@ -96,7 +96,7 @@ function news() {
   const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. Press “Mend the character”.' : '';
   if (fell) return `Landed at ${fell.speed.toFixed(0)} m/s: too hard.${lost}${end}`;
   if (!b) return '';
-  if (puppet.health <= 0) return `The blast did ${b.damage} damage${dead ? '' : ': out'}.${lost}${end}`;
+  if (puppet.health <= 0) return `The blast did ${b.damage} damage.${lost}${end}`;
   return `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : lost ? `.${lost}` : b.result === 'thrown' ? ', thrown.' : '.');
 }
 
