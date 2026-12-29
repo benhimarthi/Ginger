@@ -68,6 +68,8 @@ for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click',
   for (const k of Object.keys(PLACES) as Place[]) $(k).textContent = k === at ? 'Back to the start' : PLACES[k].name;
 });
 
+$('mend').addEventListener('click', () => puppet.mend());
+
 // ---------- grenades ----------
 /** One drops in front of the character, or wherever the scene is tapped. */
 const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: course(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
@@ -84,7 +86,7 @@ function report() {
     : 'Got a controller? Connect it and press any of its buttons.');
   put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   const b = puppet.blasted;
-  put('hurt', !b ? '' : puppet.health <= 0 ? `The blast did ${b.damage} damage: out.` : `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : b.result === 'thrown' ? ', thrown.' : '.'));
+  put('hurt', !b ? '' : puppet.health <= 0 ? `The blast did ${b.damage} damage: out.` + (b.lost ? ` He lost ${b.lost === 'arm' ? 'an arm' : 'a leg'}.` : '') : `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : b.lost ? `. He lost ${b.lost === 'arm' ? 'an arm' : 'a leg'}.` : b.result === 'thrown' ? ', thrown.' : '.'));
   put('speed', Math.abs(brain.vx).toFixed(1));
 }
 
@@ -103,7 +105,7 @@ shapes.engine.runRenderLoop(() => {
   blasts.draw(puppet.grenadeList(), puppet.blasts);
   ropes.draw(puppet.ropes); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);
-  character.draw(puppet.pose());
+  character.draw(puppet.pose(), puppet.wounds.of);
   screen.show(controls.held); $('pads').classList.toggle('left', brain.facing < 0);
   report();
   shapes.scene.render();

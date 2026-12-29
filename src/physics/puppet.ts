@@ -15,8 +15,9 @@ import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math'
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
 import { EDGE, outline, surface, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { LIMBS, Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
-import { HEAD, HOPS, isFoot, isLeg, LIMB, MASS, PARTS } from './parts';
+import { HEAD, HOPS, isFoot, isLeg, LIMB, limbOf, LIMB_PARTS, MASS, PARTS } from './parts';
 
 const F = SIZE.foot;
 export interface Collider { points: Vec[]; strength: number | null }
@@ -46,6 +47,10 @@ export class Puppet {
   /** Explosions still to be seen. */
   blasts: { at: Vec; age: number; size: number }[] = [];
   private unhurt = 0;
+  /** What each limb has been through, and which have come off: 0 = on, otherwise the way the body faced. The same rigidbodies go on as loose pieces. */
+  readonly wounds = new Wounds();
+  readonly torn = Array<Facing | 0>(LIMBS).fill(0);
+  private roots: { a: Vec; b: Vec }[] = [];
 
   private joints: RevoluteJoint[] = [];
   private goals: Goal[] = [];
@@ -94,7 +99,7 @@ export class Puppet {
     this.world.on('post-solve', (c, imp) => {
       const hit = this.partOf(c), speed = this.incoming.get(c);
       this.incoming.delete(c);
-      if (!hit || speed === undefined) return;
+      if (!hit || speed === undefined || this.off(hit.part)) return;
       const n = c.getWorldManifold(null)!.normal, k = imp.normalImpulses.reduce((s, v) => s + (v || 0), 0) * (hit.first ? -1 : 1);
       if (Math.abs(k) > 1.5) this.queue.push({ part: hit.part, j: { x: n.x * k, y: n.y * k } });
     });
@@ -111,13 +116,38 @@ export class Puppet {
     if (i === 0) add(new Circle(p.width / 2), Math.PI * (p.width / 2) ** 2);
     else if (i === HEAD) add(new Circle({ x: 0, y: p.len }, SIZE.head), Math.PI * SIZE.head ** 2);
     else if (isFoot(i)) {
-      const f = this.facing;
+      const f = this.side(i);
       add(new Polygon([{ x: -f * F.heel, y: -F.height }, { x: f * F.toe, y: -F.height }, { x: f * .1, y: -.02 }, { x: -f * F.heel, y: -.02 }]), .013);
     } else add(new Box(p.width / 2, p.len / 2, { x: 0, y: (p.up ? 1 : -1) * p.len / 2 }), p.width * p.len);
   }
+  /** Has this part come off with its limb? */
+  private off(i: number) { const l = limbOf(i); return l >= 0 && this.torn[l] !== 0; }
+  /** The way a part faces: a lost one keeps what it had. */
+  private side(i: number): Facing { const l = limbOf(i); return l >= 0 && this.torn[l] || this.facing; }
+  /** Break the joint a limb hangs on. */
+  private tear(l: number) {
+    const root = LIMB_PARTS[l][0], j = this.joints[root] as any; if (this.torn[l]) return;
+    this.roots[l] = { a: { x: j.m_localAnchorA.x, y: j.m_localAnchorA.y }, b: { x: j.m_localAnchorB.x, y: j.m_localAnchorB.y } };
+    this.world.destroyJoint(j); this.joints[root] = null!; this.torn[l] = this.facing; this.brain.missing[l] = true; if (this.clutch) { delete this.brain.targets.hand0; this.clutch = null; }
+    for (const i of LIMB_PARTS[l].slice(1)) { this.joints[i].setMaxMotorTorque(1.5); this.joints[i].setMotorSpeed(0); this.joints[i].enableLimit(true); }
+  }
+  /** Every limb back on, as new. */
+  mend() {
+    this.wounds.heal(); if (!this.torn.some(Boolean)) return;
+    const at = this.parts[0].getPosition(), f = this.brain.facing;
+    this.torn.forEach((t, l) => {
+      if (!t) return; const root = LIMB_PARTS[l][0], { a, b } = this.roots[l]; this.torn[l] = 0; this.brain.missing[l] = false;
+      const j = new RevoluteJoint({ enableMotor: true, enableLimit: true, maxMotorTorque: PARTS[root].torque, localAnchorA: a, localAnchorB: b } as any, this.parts[PARTS[root].parent], this.parts[root]); (j as any).m_referenceAngle = 0; this.world.createJoint(j); this.joints[root] = j;
+      for (const i of LIMB_PARTS[l]) if (isFoot(i)) this.shape(i);
+    });
+    // Set down whole, in a crouch.
+    this.brain.place(at.x, f, .6); this.brain.step(1 / 120); this.aim(this.brain.pose); this.turnTo(f); this.setRanges();
+    this.parts.forEach((q, i) => { const g = this.goals[i]; q.setTransform(g.pos, g.ang); q.setLinearVelocity({ x: 0, y: 0 }); q.setAngularVelocity(0); });
+    this.strength = PARTS.map(() => 1); this.state = 'up'; this.lost = this.timer = 0; this.health = 100;
+  }
   private range(i: number): [number, number] {
     const [a, b] = PARTS[i].range;
-    return this.facing > 0 ? [a * RAD, b * RAD] : [-b * RAD, -a * RAD];
+    return this.side(i) > 0 ? [a * RAD, b * RAD] : [-b * RAD, -a * RAD];
   }
   private setRanges() { this.joints.forEach((j, i) => { if (j) j.setLimits(...this.range(i)); }); }
 
@@ -134,8 +164,9 @@ export class Puppet {
     const a = c.getFixtureA().getBody(), b = c.getFixtureB().getBody();
     const part = [a, b].find(q => typeof q.getUserData() === 'number'), other = part === a ? b : a;
     if (part && other.isStatic()) {
+      if (this.off(part.getUserData() as number)) return; // a loose piece
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.flipping || this.brain.dashing || this.brain.hanging) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.rolling || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.hanging) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -167,7 +198,8 @@ export class Puppet {
   }
   /** j is what arrived now, mag the size of the whole hit so far. */
   private react(part: number, j: Vec, mag = Math.hypot(j.x, j.y)) {
-    const heavy = this.brain.heavy;
+    const heavy = this.brain.heavy, limb = limbOf(part); if (this.off(part)) return;
+    if (limb >= 0) this.wounds.knock(limb, Math.hypot(j.x, j.y));
     const sev = clamp(mag / 90 / heavy, 0, 1.4);
     this.last = { part, impulse: mag, result: sev < .18 ? 'absorbed' : sev < .5 ? 'flinch' : 'stagger' };
     // Shock: full at the hit, fading joint by joint.
@@ -191,13 +223,14 @@ export class Puppet {
   private fall(dv: number) {
     this.state = 'down'; this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope();
     this.last.result = 'knocked down';
-    for (const b of this.parts) { const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); }
+    this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); });
   }
   /** Flew into a wall: limp at once, thrown back off it, the legs and arms still carried on a little. */
   private smash(v: number) {
     this.last = { part: 3, impulse: MASS * Math.abs(v), result: '' };
     this.fall(0); this.last.result = 'hit a wall';
     this.parts.forEach((b, i) => {
+      if (this.off(i)) return;
       const own = b.getLinearVelocity(), back = i <= HEAD ? .42 : isLeg(i) ? .22 : .3;
       b.setLinearVelocity({ x: -v * back, y: own.y * .6 + (i <= HEAD ? .6 : .2) });
       b.setAngularVelocity(b.getAngularVelocity() * .3 + Math.sign(v) * (i <= HEAD ? .8 : 0));
@@ -230,15 +263,18 @@ export class Puppet {
     const b = this.brain, c = this.parts[1].getWorldCenter(), force = blastForce(this.ground, at, c, size), alive = this.health > 0;
     const o = outcome(force, b.control, alive && this.state === 'up' && b.canRetreat(at.x));
     if (o.result === 'nothing') return;
-    this.blasted = o; this.unhurt = 0; this.health = Math.max(0, this.health - o.damage);
+    const lost = this.wounds.blast(this.ground, at, this.torn.map((t, l) => (t ? null : this.centre(LIMB_PARTS[l][1]))), size, o.damage / Math.max(1, o.damage + o.saved));
+    if (lost >= 0) o.result = 'thrown';
+    this.blasted = lost >= 0 ? { ...o, lost: lost < 2 ? 'leg' : 'arm' } : o; this.unhurt = 0; this.health = Math.max(0, this.health - o.damage);
     const way = Math.sign(c.x - at.x) || -b.facing;
     if (this.health > 0 && this.state === 'up' && o.result === 'recover') { b.retreat(at.x, force); return; }
     if (this.health > 0 && this.state === 'up' && o.result === 'stagger') { b.shove(way * force * 7, force * 2); return; }
     if (this.state !== 'down') this.fall(0);
     this.timer = 0; this.last.result = this.health > 0 ? 'thrown by a blast' : 'out';
+    if (lost >= 0) this.tear(lost);
     // Thrown: the shock wave pushes every part away from it, and off the ground.
-    for (const q of this.parts) {
-      const p = q.getWorldCenter(), d = Math.hypot(p.x - at.x, p.y - at.y) || 1, v = q.getLinearVelocity(), k = 8 * Math.min(1.3, force);
+    for (const [i, q] of this.parts.entries()) {
+      const far = this.off(i) ? 1.35 : 1, p = q.getWorldCenter(), d = Math.hypot(p.x - at.x, p.y - at.y) || 1, v = q.getLinearVelocity(), k = 8 * Math.min(1.3, force) * far;
       q.setLinearVelocity({ x: v.x * .5 + ((p.x - at.x) / d * .7 + way * .3) * k, y: Math.max(0, v.y) + (Math.max(0, p.y - at.y) / d * .5 + .3) * k });
     }
   }
@@ -254,8 +290,8 @@ export class Puppet {
   partAt(p: Vec, slack = .1): number {
     let best = -1, d = slack;
     const order = [4, 8, 9, 3, 2, 1, 0, 5, 6, 7, 13, 14, 10, 11, 12];
-    for (const i of order) if (this.parts[i].getFixtureList()?.testPoint(p)) return i;
-    for (const i of order) { const c = this.parts[i].getWorldCenter(), e = Math.hypot(c.x - p.x, c.y - p.y) - .1; if (e < d) { d = e; best = i; } }
+    for (const i of order) if (!this.off(i) && this.parts[i].getFixtureList()?.testPoint(p)) return i;
+    for (const i of order) if (!this.off(i)) { const c = this.parts[i].getWorldCenter(), e = Math.hypot(c.x - p.x, c.y - p.y) - .1; if (e < d) { d = e; best = i; } }
     return best;
   }
 
@@ -279,6 +315,7 @@ export class Puppet {
       b.step(dt); this.struck = b.struck;
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash);
+      if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
       const old = this.goals;
       this.aim(b.pose);
       if (b.facing !== this.facing) this.turnTo(b.facing);
@@ -298,7 +335,7 @@ export class Puppet {
     this.feelLanding();
     // Safety: a part torn away by a snag is put straight back on its joint.
     this.parts.forEach((q, i) => {
-      if (this.split(i) < .05) { if (i > HEAD) this.unbury(q, i); return; }
+      if (this.split(i) < .05) { if (i > HEAD && !this.off(i)) this.unbury(q, i); return; }
       const a = this.joints[i].getAnchorA(), b = this.joints[i].getAnchorB(), c = q.getPosition();
       const at = { x: c.x + a.x - b.x, y: c.y + a.y - b.y };
       q.setTransform(at, this.clearAngle(i, at, q.getAngle()));
@@ -347,10 +384,12 @@ export class Puppet {
     const rising = this.state === 'rising', goalAng: number[] = [], haveAng: number[] = [];
     // The hips and shoulders slide a little as the trunk twists; move the joints with them.
     for (const i of [0, 1]) for (const [part, base] of [[LIMB(i), 0], [LIMB(i) + 3, 3]] as const) {
+      if (this.off(part)) continue;
       const g = this.goals[part].pos, o = this.goals[base], a = rotate(g.x - o.pos.x, g.y - o.pos.y, -o.ang);
       const m = (this.joints[part] as any).m_localAnchorA; m.x = a.x; m.y = a.y;
     }
     PARTS.forEach((p, i) => {
+      if (this.off(i)) return;
       const b = this.parts[i], g = this.goals[i], s = this.strength[i];
       const near = (a: number, ref: number) => ref + wrap(a - ref);
       if (i === 0) { haveAng[0] = b.getAngle(); goalAng[0] = near(g.ang, haveAng[0]); }
@@ -384,7 +423,7 @@ export class Puppet {
   }
   /** The nearest angle at which a part hanging from `at` does not point into the ground. */
   private clearAngle(i: number, at: Vec, ang: number) {
-    const tip = isFoot(i) ? { x: F.toe * this.facing, y: -F.height } : { x: 0, y: PARTS[i].len * (PARTS[i].up ? 1 : -1) };
+    const tip = isFoot(i) ? { x: F.toe * this.side(i), y: -F.height } : { x: 0, y: PARTS[i].len * (PARTS[i].up ? 1 : -1) };
     for (let d = 0; d < 3; d += .1) for (const a of [ang + d, ang - d]) {
       const t = rotate(tip.x, tip.y, a);
       if (at.y + t.y > this.top({ x: at.x + t.x, y: at.y }) - .02) return a;
@@ -401,7 +440,7 @@ export class Puppet {
   /** Loose limbs do not always collide with the ground: stop any about to go through it, and bring back any that did. */
   private floor(dt: number) {
     this.parts.forEach((b, i) => {
-      const len = PARTS[i].len * (PARTS[i].up ? 1 : -1), pts = isFoot(i) ? [[-F.heel * this.facing, -F.height], [F.toe * this.facing, -F.height]] : [[0, 0], [0, len]];
+      const len = PARTS[i].len * (PARTS[i].up ? 1 : -1), pts = isFoot(i) ? [[-F.heel * this.side(i), -F.height], [F.toe * this.side(i), -F.height]] : [[0, 0], [0, len]];
       const thick = i === HEAD ? SIZE.head : i < HEAD ? PARTS[i].width * .45 : 0;
       let deep = 0, side = 0, soon = 0;
       for (const [x, y] of pts) {
@@ -435,7 +474,7 @@ export class Puppet {
     const curl: Record<number, number> = { 1: -.12, 2: -.15, 3: -.15, 4: -.2, 5: .5, 6: -.7, 7: 0, 8: .7, 9: 1, 10: .3, 11: -.5, 12: 0, 13: .4, 14: .9 };
     this.strength = this.strength.map(() => stiff);
     this.joints.forEach((j, i) => {
-      if (!j) return;
+      if (!j || this.off(i)) return;
       j.enableLimit(true);
       j.setMaxMotorTorque(PARTS[i].torque * stiff);
       j.setMotorSpeed(clamp((curl[i] * f - this.bend(i)) * 6, -8, 8));
@@ -444,7 +483,7 @@ export class Puppet {
   private lie(dt: number) {
     if (this.health <= 0) { if (this.timer < OUT) return; this.health = 100; }
     let e = 0;
-    this.parts.forEach((b, i) => { const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
+    this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
     this.quiet = e < .35 && !this.tug ? this.quiet + dt : 0;
     if (this.tug) this.timer = Math.min(this.timer, 1);
     if (this.quiet > .45 && this.timer > 1 || this.timer > 5) this.rise();
@@ -452,14 +491,25 @@ export class Puppet {
   /** Get up from exactly how it lies: the brain plans the way up, the muscles come back and follow it. */
   private rise() {
     const b = this.brain, keep = { ...b.input };
-    b.getUp(this.pose());
+    b.getUp(this.whole());
     Object.assign(b.input, keep, { move: 0, jump: false });
     this.aim(b.pose);
     this.state = 'rising'; this.timer = 0; this.lost = 0; this.hold = 0; this.recover = 2;
   }
   private turnTo(f: Facing) {
     this.facing = f; this.turning = .3;
-    this.setRanges(); this.shape(7); this.shape(12);
+    this.setRanges(); for (const i of [7, 12]) if (!this.off(i)) this.shape(i);
+  }
+
+  /** The pose with limbs that are gone put where they would be, stretched out from the body: the brain plans with all four. */
+  private whole(): Pose {
+    const p = this.pose(), out = (from: Vec, a: Vec, b: Vec, l1: number, l2: number) => { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; return [l1, l1 + l2].map(l => ({ x: from.x + u.x * l, y: from.y + u.y * l })); };
+    const sh = this.parts[3].getWorldPoint({ x: 0, y: SIZE.spine[2] * .8 }), s = { x: sh.x, y: sh.y };
+    for (const i of [0, 1]) {
+      if (this.torn[i]) { p.hips[i] = { ...p.pelvis }; [p.knees[i], p.ankles[i]] = out(p.pelvis, p.spine[2], p.pelvis, SIZE.thigh, SIZE.shin); p.soles[i] = p.tilt; }
+      if (this.torn[i + 2]) { p.shoulders[i] = s; [p.elbows[i], p.hands[i]] = out(s, p.spine[3], p.pelvis, SIZE.upper, SIZE.fore); }
+    }
+    return { ...p, torn: undefined };
   }
 
   // ---------- what to draw ----------
@@ -468,12 +518,13 @@ export class Puppet {
     const o = (i: number) => at(i, 0, 0), g = this.brain.pose, f = this.facing;
     const head = at(HEAD, 0, PARTS[HEAD].len), both = (fn: (l: number) => Vec) => [fn(LIMB(0)), fn(LIMB(1))];
     let cx = 0, cy = 0;
-    P.forEach((b, i) => { const c = b.getWorldCenter(); cx += c.x * PARTS[i].mass / MASS; cy += c.y * PARTS[i].mass / MASS; });
+    let m = 0; P.forEach((b, i) => { if (this.off(i)) return; const c = b.getWorldCenter(), w = PARTS[i].mass; m += w; cx += c.x * w; cy += c.y * w; }); cx /= m; cy /= m;
     return {
       facing: f, pelvis: o(0), tilt: -P[0].getAngle() * f, spine: [o(1), o(2), o(3), at(3, 0, SIZE.spine[2])],
       head: { x: head.x + f * .02, y: head.y }, headAngle: -(P[HEAD].getAngle() + (this.state === 'down' ? 0 : this.headTurn)) * f,
-      hips: both(l => o(l)), knees: both(l => o(l + 1)), ankles: both(l => o(l + 2)), soles: [P[7].getAngle() * f, P[12].getAngle() * f],
+      hips: both(l => o(l)), knees: both(l => o(l + 1)), ankles: both(l => o(l + 2)), soles: [P[7].getAngle() * this.side(7), P[12].getAngle() * this.side(12)],
       shoulders: both(l => o(l + 3)), elbows: both(l => o(l + 4)), hands: both(l => at(l + 4, 0, -SIZE.fore)),
+      torn: this.torn.some(Boolean) ? this.torn : undefined,
       com: { x: cx, y: cy }, support: this.state === 'up' ? g.support : null,
     };
   }

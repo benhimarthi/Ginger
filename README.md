@@ -74,6 +74,8 @@ A rope is climbed with the legs below 40% mastery (knees up, push, reach) and wi
 
 Running raises dust where each foot comes down, more at a sprint (`src/domain/dust.ts`, drawn by `src/render/dust-view.ts`). It is made of circles that swell and shrink, and lies just behind the ground, which cuts it off level. A landing at 4 m/s or more throws a cloud out to each side, bigger the harder it is; `Puppet.landed` tells how hard, for a loose body too. A dash, or sliding down a slope, leaves a low trail behind the feet. Flying into a wall throws off sparks, and a grenade near the ground drives a row of spikes out of it (`src/domain/shards.ts`, `src/render/shard-view.ts`). `src/app/play/debris.ts` tells them all what just happened.
 
+Each arm and leg has its own damage, 0 to 100 (`src/domain/wounds.ts`). A blast adds to all four by their own distance, less when it handsprings away; hits by hand add a little but never tear a limb off. At 100 the joint breaks (`Puppet.tear`) and the limb goes on as loose rigidbodies; at most one comes off per blast. With one arm it moves as before, without arms it cannot climb, hang or handspring, on one leg it hops (`src/domain/body/hop.ts`), without legs it crawls (`src/domain/body/crawl.ts`). Limb damage does not heal by itself: `Puppet.mend` puts everything back.
+
 A ladder (`src/domain/ladder.ts`) is climbed by one number, the height of the hips: hands and feet follow from it, each on its own rung, a hand moving with the opposite foot (`src/domain/body/rungs.ts`). So climbing down is climbing up backwards, and it can stop and turn round anywhere. More mastery climbs faster.
 
 Jump poses are in `src/domain/body/air.ts`. After five reference videos:

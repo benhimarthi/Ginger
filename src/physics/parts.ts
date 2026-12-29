@@ -26,6 +26,9 @@ export const PARTS: Spec[] = [
 export const HEAD = 4;
 /** First part of a side: thigh, shin, foot, upper arm, forearm follow each other. */
 export const LIMB = (i: number) => 5 + i * 5;
+/** The parts of each limb, from the body outwards: near and far leg, near and far arm. */
+export const LIMB_PARTS = [[5, 6, 7], [10, 11, 12], [8, 9], [13, 14]];
+export const limbOf = (i: number) => LIMB_PARTS.findIndex(p => p.includes(i));
 export const MASS = PARTS.reduce((s, p) => s + p.mass, 0);
 export const isFoot = (i: number) => i === 7 || i === 12;
 export const isLeg = (i: number) => (i >= 5 && i <= 7) || (i >= 10 && i <= 12);

@@ -11,7 +11,7 @@ export function blastForce(ground: Ground, at: Vec, body: Vec, size: number): nu
   for (let k = 1; k < 20; k++) hidden ||= ground(at.x + (body.x - at.x) * k / 20) > at.y + .15 + (body.y - at.y) * k / 20;
   return size * Math.max(0, 1 - d / RANGE) * (hidden ? .15 : 1);
 }
-export interface Outcome { result: 'nothing' | 'stagger' | 'recover' | 'thrown'; damage: number; /** Damage the recovery took off. */ saved: number }
+export interface Outcome { result: 'nothing' | 'stagger' | 'recover' | 'thrown'; damage: number; /** Damage the recovery took off. */ saved: number; /** What it tore off. */ lost?: 'leg' | 'arm' }
 /** `mastery` 0 to 1 is how well it controls its movement: the more, the bigger the blast it can ride out, and the less it hurts. */
 export function outcome(force: number, mastery: number, able: boolean): Outcome {
   if (force < .05) return { result: 'nothing', damage: 0, saved: 0 };

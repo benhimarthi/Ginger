@@ -11,6 +11,8 @@ export interface Pose {
   hips: Vec[]; knees: Vec[]; ankles: Vec[]; soles: number[];
   shoulders: Vec[]; elbows: Vec[]; hands: Vec[];
   com: Vec; support: [number, number] | null;
+  /** Limbs that have come off, near and far leg, near and far arm: 0 = still on, otherwise the way the body faced when it lost it. Their joints are where they lie. */
+  torn?: readonly number[];
 }
 export interface Commands {
   /** -1 (left) to 1 (right), as a share of walking speed. */

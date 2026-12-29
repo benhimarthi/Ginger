@@ -29,13 +29,24 @@ export function characterView(shapes: Shapes, flat?: { hex: string; z: number })
   const neck = S.box(COLOR.far, 2.1), skull = S.circle(COLOR.skin, 1.9, SIZE.head), nose = S.triangle(COLOR.skin, 1.9), eye = S.circle(COLOR.white, 1.8, .02);
 
   const bodyMeshes: Mesh[] = [...[...legs, ...arms].flatMap(l => [l.a, l.b, l.root, l.mid, l.end]), ...palms, ...feet.flatMap(q => [q.sole, q.toe]), ...trunk, ...trunkJ, chest, neck, skull, nose, eye];
-  const draw = (p: Pose) => {
+  const stumps = flat ? [] : [1.35, 2.05, .55, 2.05].map(z => S.circle(COLOR.accent, z, .05)), ends = flat ? [] : [1.35, 2.55, .55, 2.95].map(z => S.circle(COLOR.accent, z, .045)), shade = [0, 0, 0, 0];
+  [...stumps, ...ends].forEach(m => m.setEnabled(false));
+  /** `wounds`: 0 to 100 for near and far leg, near and far arm. */
+  const draw = (p: Pose, wounds?: readonly number[]) => {
     const f = p.facing;
+    wounds?.forEach((w, i) => { // the more a limb has been through, the redder
+      const k = Math.min(4, Math.floor(w / 25 + .4)); if (k === shade[i]) return; shade[i] = k; const l = (i < 2 ? legs : arms)[i % 2];
+      for (const m of [l.a, l.b, l.root, l.mid, l.end]) shapes.tint(m, COLOR.hurt[i % 2][k]);
+    });
+    stumps.forEach((m, i) => { // where one came off: a mark on the body and one on the limb
+      const on = !!p.torn?.[i]; m.setEnabled(on); ends[i].setEnabled(on); if (!on) return;
+      const a = p.spine[2], b = p.spine[3]; put(m, i < 2 ? { x: p.pelvis.x, y: p.pelvis.y - .05 } : { x: a.x + (b.x - a.x) * .8, y: a.y + (b.y - a.y) * .8 }); put(ends[i], i < 2 ? p.hips[i] : p.shoulders[i - 2]);
+    });
     for (const i of [0, 1]) {
       drawLimb(legs[i], p.hips[i], p.knees[i], p.ankles[i]);
       drawLimb(arms[i], p.shoulders[i], p.elbows[i], p.hands[i]);
       put(palms[i], p.hands[i]);
-      const a = p.soles[i] * f, k = p.ankles[i], F = SIZE.foot;
+      const f = p.torn?.[i] || p.facing, a = p.soles[i] * f, k = p.ankles[i], F = SIZE.foot;
       const at = (x: number, y: number): Vec => ({ x: k.x + f * x * Math.cos(a) - y * Math.sin(a), y: k.y + f * x * Math.sin(a) + y * Math.cos(a) });
       const front = .1;
       put(feet[i].sole, at((front - F.heel) / 2, -.0475), a); feet[i].sole.scaling.set(front + F.heel, .065, 1);
