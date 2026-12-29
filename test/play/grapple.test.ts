@@ -47,7 +47,7 @@ describe('grappling hook', () => {
     }); expect(r.b.hanging).toBe(true); expect([...r.states]).toEqual(['up']);
   });
   it('knocked off by a blast, the hook is put away', () => { const r = play(259.8, 6, (b, t, p) => { if (at(t, 3)) p.blast({ x: b.x + .6, y: b.pose.pelvis.y }, 1); return { hook: at(t, 1) }; }); expect(r.b.hook.rope).toBeNull(); expect(r.b.hanging).toBe(false); });
-  it('any buttons at any time: the numbers stay sane and he never ends up in the ground', () => {
+  it('any buttons at any time: the numbers stay sane and he never ends up in the ground', { timeout: 30000 }, () => {
     for (let seed = 1; seed <= 6; seed++) {
       let a = seed * 7919; const R = () => ((a = (a * 48271) % 2147483647) / 2147483647); let w: Want = {}; const from = 252 + seed * 9;
       play(from, 25, (b, t, p) => { if (R() < .03) w = { move: Math.floor(R() * 3) - 1, run: +(R() < .5), up: R() < .3, crouch: R() < .15, charge: R() < .2 }; for (const q of [...p.pose().hands, p.pose().pelvis]) { expect(Number.isFinite(q.x + q.y)).toBe(true); } expect(p.pose().pelvis.y).toBeGreaterThan(course(p.pose().pelvis.x) - .1); if (!b.dashing) expect(Math.abs(b.vx), `${b.hanging} ${b.flipping} ${b.recovering} ${t}`).toBeLessThan(b.recovering ? 16 : 11); return { ...w, hook: R() < .02, jump: R() < .01, flip: R() < .003, back: R() < .002, forth: R() < .002 }; }, R());

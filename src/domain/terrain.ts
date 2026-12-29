@@ -41,6 +41,8 @@ const gap = (from: number, to: number, high: number): LowGap => ({ from, to, und
 export const GAPS: LowGap[] = [gap(43.5, 44.7, .9), gap(48, 51, .9), gap(54, 55.4, 1.5)];
 /** What a point at x, y would come down on: a platform it is above or in the upper half of, otherwise the ground. */
 export const surface = (ground: Ground, slabs: readonly Slab[], x: number, y: number) => slabs.reduce((g, s) => (x >= s.from && x <= s.to && y > s.y - s.thick / 2 ? Math.max(g, s.y) : g), ground(x));
+/** An edge to hang from; `way` leads into the wall or platform. */
+export interface Edge { edge: number; top: number; way: 1 | -1; hollow: boolean; floor: number; anchor: Vec & { corner: { edge: number; top: number; way: 1 | -1; hollow: boolean; floor: number } } }
 /** The ground as one body meets it: a platform counts from the moment the hips are well above it until they have sunk below. */
 export class Decks {
   private on = new Set<Slab>();
@@ -78,6 +80,26 @@ export class Decks {
   raised(x: number) { return this.ground(x) - this.base(x); }
   /** The lowest underside over x. */
   ceiling(x: number, margin = 0) { return this.slabs.reduce((c, s) => (!this.on.has(s) && x > s.from - margin && x < s.to + margin ? Math.min(c, s.y - s.thick) : c), Infinity); }
+  /** What is there whoever stands where: the ground, and the walls above the low gaps. */
+  private always(x: number) { for (const g of this.gaps) if (x >= g.from && x <= g.to) return g.top; return this.base(x); }
+  private found = new Map<number, Edge[]>();
+  /** All the edges up to `far` from x that are high enough to hang from. */
+  corners(x: number, far: number): Edge[] {
+    const list: Edge[] = []; for (let n = Math.floor(x - far); n <= x + far; n++) { let here = this.found.get(n); if (!here) this.found.set(n, here = this.search(n)); list.push(...here); }
+    return list;
+  }
+  private search(n: number) {
+    const list: Edge[] = [], add = (edge: number, top: number, way: 1 | -1, hollow: boolean) => { const floor = this.base(edge - way * .4); if (top - floor >= 2) { const c = { edge, top, way, hollow, floor }; list.push({ ...c, anchor: { x: edge, y: top, corner: c } }); } };
+    for (const s of this.slabs) { if (Math.floor(s.from) === n) add(s.from, s.y, 1, true); if (Math.floor(s.to) === n) add(s.to, s.y, -1, true); }
+    for (let k = 0; k < 20; k++) {
+      let lo = n + k / 20, hi = n + (k + 1) / 20; const a = this.always(lo), b = this.always(hi); if (Math.abs(b - a) < 1) continue;
+      for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (Math.abs(this.always(m) - a) < Math.abs(b - a) / 2) lo = m; else hi = m; }
+      add(b > a ? hi : lo, Math.max(a, b), b > a ? 1 : -1, false);
+    }
+    return list;
+  }
+  /** The first thing below a point: ground or platform. */
+  under(p: Vec) { return this.slabs.reduce((y, s) => (p.x > s.from && p.x < s.to && s.y < p.y ? Math.max(y, s.y) : y), this.base(p.x)); }
   /** The next platform edge going this way with its top between these heights, as something to climb. */
   ahead(x: number, way: number, reach: number, least: number, most: number): Obstacle | null {
     let best: Obstacle | null = null;

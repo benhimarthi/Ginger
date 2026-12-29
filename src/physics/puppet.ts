@@ -340,7 +340,7 @@ export class Puppet {
     if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        Object.assign(b.input, { move: 0, jump: false, flip: false, forth: false, back: false, hook: false });
+        Object.assign(b.input, { move: 0, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null });
         if (!b.gettingUp) this.state = 'up';
       }
       if (this.clutch) {

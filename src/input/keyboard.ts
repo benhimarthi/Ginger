@@ -27,6 +27,6 @@ export class Keyboard implements Source {
   read(): Held {
     const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), hit = (k: Key) => on(k) || this.tapped.has(k), jump = hit('jump'), up = hit('up'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), crouch = hit('crouch'), hook = hit('hook');
     this.tapped.clear();
-    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch, duck: crouch, jump, up, hop: up, flip, forth, back, hook };
+    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch, duck: crouch, jump, up, hop: up, flip, forth, back, hook, aim: null };
   }
 }

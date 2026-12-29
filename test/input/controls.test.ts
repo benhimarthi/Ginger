@@ -26,3 +26,9 @@ it('one press is one jump, and devices mix', () => {
   a = { ...NOTHING, forth: true }; expect(c.read().forth).toBe(true); expect(c.read().forth).toBe(false); a = pad(0, 0, 4); expect(c.read()).toMatchObject({ back: true, forth: false }); expect(pad(0, 0, 5).forth).toBe(true);
   a = NOTHING; expect(c.read()).toMatchObject({ move: -.4, charge: false });
 });
+it('the button of the hook aims while it is held and throws when it is let go, where it pointed last', () => {
+  let a: Held = NOTHING; const c = new Controls([{ read: () => a }]); expect(c.read()).toMatchObject({ hook: false, aiming: false, aim: null });
+  a = { ...NOTHING, hook: true }; expect(c.read()).toMatchObject({ hook: false, aiming: true, aim: null }); a = { ...a, aim: { x: 1, y: 2 } }; expect(c.read()).toMatchObject({ hook: false, aiming: true, aim: { x: 1, y: 2 } });
+  a = { ...NOTHING, hook: true }; expect(c.read().aim).toEqual({ x: 1, y: 2 }); a = NOTHING; expect(c.read()).toMatchObject({ hook: true, aiming: false, aim: { x: 1, y: 2 } }); expect(c.read()).toMatchObject({ hook: false, aim: null });
+});
+it('the right stick points, y upwards', () => { const p = readPad({ id: '', axes: [0, 0, .6, -.8], buttons: [] }); expect(p.aim).toEqual({ x: .6, y: .8 }); expect(p.move).toBe(0); });

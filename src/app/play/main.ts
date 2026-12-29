@@ -5,6 +5,7 @@ import { LADDERS } from '../../domain/ladder';
 import { Controls } from '../../input/controls';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
 import { Keyboard } from '../../input/keyboard';
+import { Pointer } from '../../input/pointer';
 import { ScreenPad } from '../../input/screen-pad';
 import { MAX_GRENADES, Puppet } from '../../physics/puppet';
 import { characterView } from '../../render/character-view';
@@ -44,7 +45,8 @@ document.addEventListener('visibilitychange', () => (document.hidden || menu.ope
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back'), hook: $('hook') });
 const menu = new Menu($<HTMLDialogElement>('menu'), $('open'), open => (open ? player.sleep() : player.wake())); $('resume').addEventListener('click', () => menu.hide());
-const controls = new Controls([gamepad, new Keyboard(), screen]), stay = new StayLow();
+const pointer = new Pointer(canvas, () => controls.held.hook, (x, y) => { const p = view.toWorld(x, y), s = brain.pose.shoulders[0]; return { x: p.x - s.x, y: p.y - s.y }; });
+const controls: Controls = new Controls([gamepad, new Keyboard(), screen, pointer]), stay = new StayLow();
 
 // ---------- feel ----------
 const SLIDERS = ['agility', 'runspeed', 'sprintspeed', 'style', 'jumpheight', 'control', 'blast', 'weight', 'sound'];
@@ -92,7 +94,7 @@ $('mend').addEventListener('click', () => { puppet.mend(); menu.hide(); });
 const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: course(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
 $('grenade').addEventListener('click', drop);
 addEventListener('keydown', e => { if (e.code === 'KeyG' && !menu.open && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) drop(); });
-canvas.addEventListener('pointerdown', e => puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
+canvas.addEventListener('pointerdown', e => controls.held.hook || puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
 
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
 /** A dash button counts down the seconds until it works again. */
@@ -122,20 +124,21 @@ let bank = 0;
 shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read(); menu.read(gamepad.pad, real);
   if (menu.open) { report(); shapes.scene.render(); return; }
-  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; want.hook ||= brain.input.hook; // not used yet: a frame can pass without a tick
+  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up');
   Object.assign(brain.input, want);
   for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); debris.step(STEP, puppet); foley.step(STEP, puppet); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - course(limp.x)) : 0; // limp in the water he floats up
-  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? brain.hanging || brain.clinging ? 0 : brain.hook.aim ? clamp((brain.hook.aim.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hook.state === 'held' ? 1.15 : brain.hook.aim ? 1.45 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
-  power.draw(up ? brain.charge : 0, puppet.pose().head);
+  const ring = brain.hook.aim && !brain.hook.aim.corner && !brain.hook.aim.surface ? brain.hook.aim : null;
+  view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? brain.hook.sight ? clamp((brain.hook.sight.x - brain.x) * .5, -4, 4) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hook.state === 'held' ? 1.15 : ring || brain.hook.marks.length || brain.hook.sight ? 1.45 : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
+  power.draw(up ? brain.strength ?? brain.charge : 0, puppet.pose().head);
   const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : shown.head; // above all of him, head down too
   breath.draw(puppet.breath, over, puppet.breath < 1 && !puppet.dead);
   health.draw(puppet.health / 100, over, puppet.health < 100 && !puppet.dead);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
-  const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null);
+  const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null, up ? hook.marks : [], up && hook.sight ? [shown.shoulders[one], hook.sight] : null);
   ropes.draw(puppet.ropes); waters.draw(brain.waters); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);
   character.draw(puppet.pose(), puppet.wounds.of);
