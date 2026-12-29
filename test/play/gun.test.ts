@@ -173,9 +173,9 @@ it.each([[0, 1], [0, 0], [1, 1], [2, 1], [3, 1], [3, 0]])('not aiming, the pisto
 it('he keeps it while he runs, jumps, crouches and dashes', () => {
   const r = range(.7, 1, []); r.b.gun = r.b.guns[3]; r.b.gun.ready(); r.run(1, () => ({ move: 1, run: 1 })); let least = 1; r.run(6, t => ({ move: 1, run: t < 2.6 || t > 5 ? 1 : 0, jump: once(t, 1.5), crouch: t > 3.7 && t < 5, forth: once(t, 6) }), () => { least = Math.min(least, r.b.gun.out); }); expect(least).toBe(1); expect(r.p.state).toBe('up');
 });
-it.each([['a flip', { flip: true }], ['the hook', { aiming: true }]])('for %s he needs his hands: it goes away and stays there', (_, does) => {
+it('for the hook he needs his hands: it goes away and stays there', () => {
   const r = range(.8, 1, []); r.b.gun = r.b.guns[1]; r.b.gun.ready(); r.run(1, () => ({})); expect(r.b.gun.out).toBe(1);
-  r.run(1, t => 'flip' in does ? { flip: once(t, 1.1) } : t < 1.5 ? does : {}); expect(r.b.gun.drawn).toBe(false); r.run(3, () => ({})); expect(r.b.gun.drawn).toBe(false); expect(r.b.gun.raised).toBe(false);
+  r.run(1, t => ({ aiming: t < 1.5 })); expect(r.b.gun.drawn).toBe(false); r.run(3, () => ({})); expect(r.b.gun.drawn).toBe(false); expect(r.b.gun.raised).toBe(false);
 });
 it('holstered while he loads, he goes on with it when it is out again', () => {
   const r = range(1, -1, []); r.b.gun = r.b.guns[3]; r.b.gun.rounds = 1; r.run(1, t => ({ pointing: t < .6 })); expect(r.b.gun.loading).not.toBeNull(); r.run(1, t => ({ stow: once(t, 1.05) })); expect(r.b.gun.drawn).toBe(false); expect(r.b.gun.rounds).toBe(0); r.run(3, t => ({ stow: once(t, 2.1) })); expect(r.b.gun.rounds).toBe(AK47.rounds);
@@ -185,5 +185,12 @@ it.each([1, 3])('the muzzle stays off the ground up and down the hills (gun %s)'
   for (const [x, way] of [[0, 1], [40, 1], [40, -1]] as const) {
     const p = new Puppet(course, x, [], SLABS), b = p.brain; b.control = .5; b.place(x, way, .95); b.gun = b.guns[n]; b.gun.ready(); let deep = -9;
     for (let k = 0; k < 6 / DT; k++) { Object.assign(b.input, IDLE, { move: way, run: 1 }); p.step(DT); if (b.gun.out < 1 || !b.grounded) continue; const m = b.gun.muzzle(b.facing); deep = Math.max(deep, course(m.x) - m.y); } expect(deep).toBeLessThan(0);
+  }
+});
+
+it.each([['a flip', { move: 0, run: 0 }, { flip: true }], ['a roll', { move: 1, run: 1 }, { crouch: true }]] as const)('after %s he draws it again by himself, unless told to holster it', (_, goes, does) => {
+  for (const told of [false, true]) {
+    const r = range(1, 1, []); r.b.gun = r.b.guns[3]; r.b.gun.ready(); r.run(1.5, () => goes); expect(r.b.gun.out).toBe(1); let least = 1;
+    r.run(4, t => ({ ...goes, ...(once(t, 1.6) ? does : {}), stow: told && once(t, 1.9) }), () => { least = Math.min(least, r.b.gun.out); }); expect(least, 'his hands were free for it').toBe(0); expect(r.b.gun.out).toBe(told ? 0 : 1); expect(r.b.armed).toBe(!told); expect(r.b.gun.kind).toBe(AK47);
   }
 });

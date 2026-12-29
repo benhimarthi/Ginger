@@ -472,6 +472,7 @@ export class Body {
   private get behind() { return this.shootAsk > 0 && !!this.mark && this.mark.x * this.facing < -.2 && this.grounded && this.mayShoot; }
   private gunOn(dt: number) {
     const { input, gun, pose: p } = this, s = mix(p.shoulders[0], p.shoulders[1], .5), dash = this.turn_ instanceof Dash && gun.raised /* it stays in his hand, but he shoots only afterwards */, able = this.mayShoot || dash;
+    if (!able && gun.raised) this.again = true; if (this.handsFull) this.again = false;
     if (dash && input.shoot) { this.later = true; input.shoot = false; }
     const points = input.pointing && !dash;
     if (points || input.shoot) {
@@ -483,7 +484,8 @@ export class Body {
     if (input.swap) { input.swap = false; const { guns } = this; this.next = guns[(guns.indexOf(this.next ?? gun) + 1) % guns.length]; }
     if (this.next === gun) { this.next = null; gun.ready(); }
     if (this.next && !gun.drawn) { this.gun = this.next; this.next = null; if (able) this.gun.ready(); gun.fired = null; this.gunOn(dt); return; }
-    if (input.stow) { input.stow = false; if (gun.raised || this.next) { gun.holster(); this.next = null; this.shootAsk = 0; this.later = false; } else if (able) gun.ready(); }
+    if (input.stow) { input.stow = false; if (this.armed || this.next) { gun.holster(); this.again = false; this.next = null; this.shootAsk = 0; this.later = false; } else if (able) gun.ready(); }
+    if (this.again && able && !this.next) { this.again = false; gun.ready(); }
     const away = !!this.next; if (away && input.shoot) { this.later = true; input.shoot = false; } // as soon as he has the other one
     const wrong = this.behind; if (wrong && Math.abs(this.vx) < 1.1) this.turnBack(); else if (wrong && input.shoot) this.later = true;
     const fire = !away && !wrong && !dash && (input.shoot || this.later); if (!away && !wrong && !dash || !this.shootAsk && !dash) this.later = false; input.shoot = false;
@@ -494,6 +496,12 @@ export class Body {
   }
   /** Asked for while he still turns round. */
   private later = false;
+  /** He had it in his hand when a short move, such as a roll or a flip, took his hands: then he draws it again. */
+  private again = false;
+  /** He has a gun in his hand, or will have it back in a moment. */
+  get armed() { return this.gun.raised || this.again; }
+  /** What keeps his hands for longer; after that it stays away. */
+  private get handsFull() { return !this.hook.free || this.input.aiming || this.line.wanted || !!(this.taut || this.swing || this.cling || this.along || this.glide || this.zip || this.rungs || this.creep || this.hang || this.swim) || !this.arms; }
   private act(dt: number) {
     this.footwork.wide = this.gun.raised && this.gun.drawn && this.gun.carried < .5 && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
     this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = this.slammed = 0; this.torn = this.slipped = null; this.skids = false;
