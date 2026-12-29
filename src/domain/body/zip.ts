@@ -13,17 +13,17 @@ const PULL = 26, ARRIVE = 2.6, BRAKE = 34;
 export class Zip {
   t = 0; v: Vec;
   private speed: number; private at: Vec; private side: Vec; private from: Shape; private hands: Vec[]; private to: Vec; private long: number;
-  constructor(pose: Pose, v: Vec, readonly anchor: Anchor, private fastest: number) {
+  constructor(pose: Pose, v: Vec, readonly anchor: Anchor, private fastest: number, /** Tension on the line as he let it go, 0 to 1. */ private force = 0, /** Too much for him: he does not slow down in time. */ readonly wild = false) {
     const s = this.at = mix(pose.shoulders[0], pose.shoulders[1], .5); this.to = pulledTo(anchor);
     const d = this.long = Math.max(.01, Math.hypot(this.to.x - s.x, this.to.y - s.y)), u = { x: (this.to.x - s.x) / d, y: (this.to.y - s.y) / d }, along = v.x * u.x + v.y * u.y;
     this.speed = Math.max(0, along); this.side = { x: v.x - along * u.x, y: v.y - along * u.y }; this.v = v; this.from = shapeOf(pose, 0); this.hands = pose.hands.map(h => ({ ...h }));
   }
   /** Metres left to go. */
   get left() { return Math.hypot(this.to.x - this.at.x, this.to.y - this.at.y); }
-  get done() { return this.left < .12; }
+  get done() { return this.left < (this.wild ? .3 : .12); }
   step(dt: number, f: Pose['facing'], heavy: number): Pose {
     this.t += dt; const { at, to } = this, d = Math.max(.001, this.left), u = { x: (to.x - at.x) / d, y: (to.y - at.y) / d };
-    this.speed = Math.min(this.fastest, Math.sqrt(ARRIVE ** 2 + 2 * BRAKE * Math.max(0, d - .12)), this.speed + PULL / heavy * dt);
+    this.speed = Math.min(this.fastest, this.wild ? Infinity : Math.sqrt(ARRIVE ** 2 + 2 * BRAKE * (1 + this.force) * Math.max(0, d - .12)), this.speed + PULL * (1 + 2 * this.force) / heavy * dt);
     const fade = Math.exp(-dt * 9); this.side = { x: this.side.x * fade, y: this.side.y * fade }; // what he had across the line dies down
     this.v = { x: u.x * this.speed + this.side.x, y: u.y * this.speed + this.side.y }; at.x += this.v.x * dt; at.y += this.v.y * dt;
     const k = smooth(this.t / .2), near = smooth(1 - (d - .2) / Math.min(1.8, this.long * .6)), s = blend(this.from, blend(FLY, MEET, near), k); s.tilt = 0;

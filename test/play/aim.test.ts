@@ -10,7 +10,7 @@ function play(x: number, facing: 1 | -1, seconds: number, each: (b: B, t: number
   const p = new Puppet(course, x, [], SLABS, [], GAPS, [], [], POOLS, RINGS), b = p.brain; b.agility = 1.6; b.control = control; b.place(x, facing, .95);
   const r = { p, b, states: new Set<string>(), gap: 0, high: 0, held: 0, deep: 0 };
   for (let k = 0; k * DT < seconds; k++) {
-    Object.assign(b.input, IDLE, each(b, k * DT, p)); p.step(DT); r.states.add(p.state); r.high = Math.max(r.high, b.pose.pelvis.y); if (b.strength) r.held += DT;
+    Object.assign(b.input, IDLE, each(b, k * DT, p)); if (b.tension !== null) b.input.hook = true; /* off at once */ p.step(DT); r.states.add(p.state); r.high = Math.max(r.high, b.pose.pelvis.y); if (b.strength) r.held += DT;
     if (b.clinging) { r.gap = Math.max(r.gap, Math.hypot(p.pose().pelvis.x - b.pose.pelvis.x, p.pose().pelvis.y - b.pose.pelvis.y)); for (const v of [b.pose.head, b.pose.pelvis, ...b.pose.knees, ...b.pose.ankles]) r.deep = Math.max(r.deep, course(v.x) - v.y); }
   }
   return r;

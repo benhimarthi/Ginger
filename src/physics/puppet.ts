@@ -27,6 +27,8 @@ export const MAX_BALLS = 10, MAX_GRENADES = 6;
 const HEAL = 5;
 /** How fast the hook drags a body that lies on the ground, m/s, and the health a metre of that costs. */
 const HAULS = 6.5, SCRAPES = 4;
+/** Health lost per m/s when it pulls him into something. */
+const SLAMS = 2.4;
 /** Seconds a beginner and a master can hold their breath, how much sooner it is gone in a hurry, seconds to get it back, and what drowning costs, health per second. */
 const HOLDS = [14, 24], PUFFED = 1.5, CATCHES = 2.5, DROWNS = 12;
 export type State = 'up' | 'down' | 'rising';
@@ -159,7 +161,7 @@ export class Puppet {
   }
   /** Everything back on, as new. */
   mend() {
-    this.wounds.heal(); this.scraped = null; this.blasted = this.fell = null; if (!this.broken.size && !this.dead) { this.health = 100; this.breath = 1; this.drowned = false; return; }
+    this.wounds.heal(); this.scraped = this.slammed = null; this.blasted = this.fell = null; if (!this.broken.size && !this.dead) { this.health = 100; this.breath = 1; this.drowned = false; return; }
     const at = this.parts[0].getPosition(), f = this.brain.facing;
     for (const i of this.broken) {
       const { a, b } = this.roots[i], j = new RevoluteJoint({ enableMotor: true, enableLimit: true, maxMotorTorque: PARTS[i].torque, localAnchorA: a, localAnchorB: b } as any, this.parts[PARTS[i].parent], this.parts[i]);
@@ -260,7 +262,7 @@ export class Puppet {
   /** The line is still pulling. */
   get roped() { return !!this.haul && !this.haul.loose; }
   private trip() {
-    const b = this.brain, hook = b.hook, way = Math.sign(b.vx) || b.facing; this.fall(0); this.last.result = 'tripped on the line'; this.blasted = this.fell = null; this.scraped = { far: 0, damage: 0 };
+    const b = this.brain, hook = b.hook, way = Math.sign(b.vx) || b.facing; this.fall(0); this.last.result = 'tripped on the line'; this.blasted = this.fell = null; this.scraped = { far: 0, damage: 0 }; this.slammed = null;
     // The feet stay behind, the chest is pulled on.
     this.parts.forEach((q, i) => { if (this.off(i)) return; const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x * (isLeg(i) ? .55 : 1.05), y: v.y + (i === 0 ? .8 : 0) }); });
     hook.haul(); this.haul = { to: { ...hook.head }, way, t: 0, from: this.centre(3).x, loose: false };
@@ -275,6 +277,11 @@ export class Puppet {
     // The ground takes the skin off whatever lies on it.
     const low = this.parts.map((_, i) => !this.off(i) && this.centre(i).y - this.top(this.centre(i)) < .22), hurt = SCRAPES * speed * dt * Math.min(1, low.filter(Boolean).length / 4);
     this.unhurt = 0; this.health = Math.max(0, this.health - hurt); const s = this.scraped!; s.damage += hurt; s.far = Math.abs(chest.getPosition().x - o.from);
+  }
+  /** The line pulled him right into what he had aimed at. */
+  slammed: { speed: number; damage: number } | null = null;
+  private slam(speed: number) {
+    const damage = Math.round(Math.max(3, (speed - 4) * SLAMS)); this.scraped = this.fell = this.blasted = null; this.slammed = { speed, damage }; this.unhurt = 0; this.health = Math.max(0, this.health - damage); this.last.result = 'pulled into the wall';
   }
   /** Flew into a wall: limp at once, thrown back off it, the legs and arms still carried on a little. */
   private smash(v: number) {
@@ -317,7 +324,7 @@ export class Puppet {
     const dead = this.dead, whole = PARTS.map((_, i) => (!i || this.broken.has(i) || this.off(i) && !dead ? null : this.centre(i)));
     const lost = this.wounds.blast(this.ground, at, whole, size, o.damage / Math.max(1, o.damage + o.saved), dead ? 3 : force > HUGE ? 2 : 1);
     if (lost.length) o.result = 'thrown';
-    this.scraped = null; this.blasted = lost.length ? { ...o, lost: PARTS[lost[0]].name } : o; this.fell = null; this.unhurt = 0; this.health = Math.max(0, this.health - o.damage);
+    this.scraped = this.slammed = null; this.blasted = lost.length ? { ...o, lost: PARTS[lost[0]].name } : o; this.fell = null; this.unhurt = 0; this.health = Math.max(0, this.health - o.damage);
     const way = Math.sign(c.x - at.x) || -b.facing;
     if (this.health > 0 && this.state === 'up' && o.result === 'recover') { b.retreat(at.x, force); return; }
     if (this.health > 0 && this.state === 'up' && o.result === 'stagger') { b.shove(way * force * 7, force * 2); return; }
@@ -377,7 +384,7 @@ export class Puppet {
       }
       b.step(dt); this.struck = b.struck;
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
-      if (b.crash && this.state === 'up') this.smash(b.crash);
+      if (b.crash && this.state === 'up') this.smash(b.crash); if (b.slammed) this.slam(b.slammed);
       if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
       if (b.tripped && this.state === 'up') this.trip();
       if (b.spilled && this.state === 'up') { this.fall(0); this.last.result = 'came down in the middle of a flip'; this.crunch(b.spilled, true, true); }
@@ -437,7 +444,8 @@ export class Puppet {
       const c = this.centre(i); return clamp(1.2 - (c.y - this.top(c)) * 2.5, 0, 1);
     });
     const lost = this.wounds.land(speed, share, how), damage = Wounds.cost(speed, how); this.fell = { speed, damage, badly, lost: lost.length ? PARTS[lost[0]].name : undefined }; this.blasted = null;
-    this.scraped = null; this.unhurt = 0; this.health = Math.max(0, this.health - damage);
+    const same = this.slammed && limp && this.timer < 3 ? this.slammed : null; if (same) { same.damage += damage; this.fell = null; } // dropping off what it was pulled into is part of it
+    this.scraped = null; this.slammed = same; this.unhurt = 0; this.health = Math.max(0, this.health - damage);
     if (!limp && (this.dead || lost.length || speed > Wounds.harmless(how) + 1.5)) { this.fall(0); this.last.result = 'landed too hard'; }
     lost.forEach(i => this.sever(i));
   }

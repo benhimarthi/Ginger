@@ -86,9 +86,13 @@ const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = {
 /** Holding the button of the hook longer than this is aiming, s. */
 /** From this mastery on he keeps his feet, however far the hook drags him. */
 const SURE = .5;
+/** With all the tension on the line: how many times faster it pulls, and the mastery that takes. And how long he waits before it pulls him anyway, s. */
+const FIERCE = 2, NEEDS = .75, WAITS = 5;
 const CHOOSE = .16;
 /** Ready to throw the hook and go with it. */
 const READY: Shape = { tilt: 13, rel: [7, 6, 5], head: -26, thigh: [57, -8], knee: [46, 24], foot: [0, 0], arm: [70, 62], elbow: [16, 26] };
+/** Leaning back with all his weight on the line. */
+const BRACED: Shape = { tilt: -24, rel: [6, 7, 8], head: 6, thigh: [46, 34], knee: [30, 88], foot: [0, 0], arm: [84, 78], elbow: [12, 24] };
 /** Speed of the slide at which the roll takes over, and which it starts with, m/s. */
 const OUT = 5.2;
 /** Flying into something upright faster than this is a crash: no pose can catch it. */
@@ -430,9 +434,9 @@ export class Body {
     return { head: p.head, chest: shoulderOf(p.spine), pelvis: p.pelvis, hand0: p.hands[0], hand1: p.hands[1], foot0: p.ankles[0], foot1: p.ankles[1] };
   }
 
-  step(dt: number) { this.act(dt); this.hookOn(dt); }
+  step(dt: number) { if (this.taut) this.input.move = 0; this.act(dt); this.hookOn(dt); }
   private act(dt: number) {
-    this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = 0;
+    this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = this.slammed = 0;
     this.time += dt; this.decks.settle(this.height.x); this.squeeze();
     this.followTargets(dt);
     this.breakOut(dt); this.keepLow(); this.meetGap();
@@ -599,16 +603,22 @@ export class Body {
   /** Seconds the button has been held, and which way he points. */
   private choosing = 0; private looks = 0; private toward: Vec | null = null;
   /** How far he is in the stance, 0 to 1. */
-  private ready = 0;
+  private ready = 0; private braced = 0;
   /** Taking aim on his feet: one foot forward and one back, knees bent, looking where the hook is to go. */
   private takeAim(dt: number) {
-    const { hook, input, facing: f } = this, busy = hook.state === 'throw' || hook.state === 'out', choosing = this.choosing > CHOOSE && hook.free, still = this.grounded && this.mayHook && !this.turn_ && !this.swing && !this.cling && !this.along && !this.sliding && this.jumpT < 0 && Math.abs(this.vx) < .7 && !input.move && this.duck.x < .2 && Math.abs(slopeOf(this.ground, this.x)) < HOLD;
+    const { hook, input, facing: f } = this, busy = hook.state === 'throw' || hook.state === 'out' || !!this.taut, choosing = this.choosing > CHOOSE && hook.free, still = this.grounded && this.mayHook && !this.turn_ && !this.swing && !this.cling && !this.along && !this.sliding && this.jumpT < 0 && Math.abs(this.vx) < .7 && !input.move && this.duck.x < .2 && Math.abs(slopeOf(this.ground, this.x)) < HOLD;
     if (still && choosing && this.toward && this.toward.x * f < -.35) this.turnBack();
     this.ready = clamp(this.ready + (still && (choosing || busy) ? dt / .2 : -dt / (still ? .3 : .14)), 0, 1); if (!this.ready || this.turn_ || !this.grounded) { if (!this.grounded || this.turn_) this.ready = 0; return; }
     const p = this.pose, lead = this.footwork.foremost, k = smooth(this.ready), to = hook.sight ?? hook.caught ?? hook.aim, s = p.shoulders[0], up = to ? clamp(Math.atan2(to.y - s.y, Math.abs(to.x - s.x)) / RAD, -40, 70) : 0;
-    const shape = blend(shapeOf(p, lead), { ...READY, tilt: READY.tilt - up * .14, head: READY.head - up * .45 }, k), own = build(shape, lead, 0, this.facing), rest = moved(own, p.pelvis.x, 0);
+    const { taut } = this, back = this.braced = clamp(this.braced + clamp((taut ? .3 + .7 * taut.pull : 0) - this.braced, -5 * dt, 5 * dt), 0, 1);
+    const stand = blend(READY, BRACED, back), shape = blend(shapeOf(p, lead), { ...stand, tilt: stand.tilt - up * .14 * (1 - back), head: stand.head - up * .45 }, k), own = build(shape, lead, 0, this.facing), shake = taut && taut.pull > .8 ? Math.sin(this.time * 70) * .004 : 0;
+    const rest = moved(own, taut ? taut.feet - (own.ankles[0].x + own.ankles[1].x) / 2 + shake : p.pelvis.x, 0); // his feet stay, the weight goes back
     const foot = rest.ankles.map(a => this.ground(a.x) + SIZE.foot.height), y = Math.max(...rest.ankles.map((a, i) => foot[i] - a.y)), q = moved(rest, 0, lerp(p.pelvis.y, y, k)), step = (i: number) => .05 * Math.max(0, Math.sin(Math.PI * clamp(this.ready * 1.6 - (i === lead ? 0 : .6), 0, 1))); // one foot after the other
     for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: q.ankles[i].x, y: Math.max(foot[i], lerp(q.ankles[i].y, foot[i], k)) + step(i) }, SIZE.thigh, SIZE.shin, 1, this.facing); q.soles[i] = lerp(p.soles[i], Math.atan(slopeOf(this.ground, q.ankles[i].x)), k); }
+    if (taut) for (const i of [0, 1]) { // both hands on the line, drawn in to the chest
+      const sh = q.shoulders[i], h = hook.head, d = Math.hypot(h.x - sh.x, h.y - sh.y) || 1, r = Math.min(d, lerp(.55, .36, taut.pull) - i * .1), to = { x: sh.x + (h.x - sh.x) * r / d, y: sh.y + (h.y - sh.y) * r / d - .1 * taut.pull };
+      [q.elbows[i], q.hands[i]] = bend(sh, mix(q.hands[i], to, smooth(back / .3)), SIZE.upper, SIZE.fore, -1, this.facing);
+    }
     this.pose = q;
   }
   private hookOn(dt: number) {
@@ -616,15 +626,35 @@ export class Body {
     const { hook, input, pose: p } = this, on = this.swing, s = mix(p.shoulders[0], p.shoulders[1], .5), ready = this.mayHook;
     // A tap goes for the nearest target; held, he points and it goes there when the button is let go.
     if (input.aiming || input.hook) this.toward = this.choosing > CHOOSE ? input.aim : null; else if (!this.hookAsk) this.toward = null;
+    if (this.taut) { this.strain(this.taut, dt, ready); if (this.taut || hook.state === 'held') { hook.step(dt, p, 0, false, 1); return; } }
     if (input.hook && !this.toward && this.choosing > CHOOSE && hook.aim) this.toward = { x: hook.aim.x - s.x, y: hook.aim.y - s.y }; // what was marked when he let go
     this.choosing = input.aiming ? this.choosing + dt : 0;
     this.hookAsk = input.hook ? .3 : Math.max(0, this.hookAsk - dt); input.hook = false;
-    if (hook.state === 'held' && (hook.rope ? on?.rope !== hook.rope : !this.zip && !this.towed)) hook.back();
+    if (hook.state === 'held' && (hook.rope ? on?.rope !== hook.rope : !this.zip && !this.towed && !this.taut)) hook.back();
     if (this.turn_ instanceof Tow) { this.turn_.held = hook.state === 'held' && !(this.choosing > CHOOSE); this.turn_.line = hook.state === 'held' || hook.state === 'throw' || hook.state === 'out'; }
     if (hook.last && on?.rope !== hook.last) hook.last = null;
     if (hook.free && ready) { if (this.choosing > CHOOSE || this.hookAsk || !(this.looks = (this.looks + 1) % 8)) hook.look(this.decks, s, Math.abs(input.move) > .2 ? Math.sign(input.move) : on && Math.abs(on.v.x) > .8 ? Math.sign(on.v.x) : this.facing, !!on, this.choosing > CHOOSE, this.toward, this.grounded && !this.sliding); if (hook.aim?.floor && this.sea(hook.aim.x) !== this.ground(hook.aim.x)) hook.aim = null; } else hook.blind();
-    if (this.hookAsk && ready && hook.free) { this.hookAsk = 0; hook.throw(s, this.facing); }
+    if (this.hookAsk && ready && hook.free) { this.hookAsk = 0; this.aimed = !!this.toward; hook.throw(s, this.facing); }
     if (!hook.step(dt, p, this.missing[2] ? 1 : 0, !!on, lerp(1.25, .85, this.control), this.arms > 1 && !on && !this.turn_)) return;
+    // Aimed at it and standing still, he first takes up the line and waits.
+    if (ready && this.aimed && !this.turn_ && !on && !this.cling && !this.along && this.grounded && this.jumpT < 0 && !input.move && Math.abs(this.vx) < 1 && (hook.caught!.floor || hook.caught!.corner || hook.caught!.surface)) { hook.bite(); this.taut = { t: 0, pull: 0, on: false, feet: (p.ankles[0].x + p.ankles[1].x) / 2 }; return; }
+    this.pullIn(0);
+  }
+  /** It was aimed, not just thrown at the nearest thing. */
+  private aimed = false;
+  /** Braced against the line before he lets it pull him: for how long, how hard he pulls on it, 0 to 1, whether he does so now, and where his feet are. */
+  private taut: { t: number; pull: number; on: boolean; feet: number } | null = null;
+  /** How much tension he has put on the line, 0 to 1, while he waits there; otherwise null. */
+  get tension() { return this.taut && this.taut.pull; }
+  private strain(on: NonNullable<Body['taut']>, dt: number, ready: boolean) {
+    const { hook, input } = this, go = input.hook; input.hook = false; this.hookAsk = this.choosing = 0; hook.blind();
+    if (!ready || !this.grounded || this.jumpT >= 0 || this.sliding || input.crouch || this.turn_ || this.swing || this.stun > .25 || hook.state !== 'held') { this.taut = null; if (hook.state === 'held') hook.back(); return; }
+    if (input.aiming) { on.on = true; on.pull = Math.min(1, on.pull + dt / lerp(1.5, .9, this.control)); } else if (!go && !on.on) on.t += dt;
+    if (go || on.on && !input.aiming || on.t > WAITS) { this.taut = null; this.pullIn(on.pull < .12 ? 0 : on.pull); }
+  }
+  /** The line pulls him there, the harder the more tension he has put on it. */
+  private pullIn(force: number) {
+    const { hook, input, pose: p } = this, on = this.swing, s = mix(p.shoulders[0], p.shoulders[1], .5), ready = this.mayHook;
     const to = hook.caught!, { corner } = to; if (!ready || corner && !pullsTo(this.decks, s, corner)) { hook.back(); return; }
     // It caught: whatever speed he has goes with him.
     const v = on ? on.v : this.turn_ instanceof Tow && this.turn_.falling ? this.turn_.v : { x: this.vx, y: this.grounded ? 0 : this.height.v }, stood = this.grounded && this.jumpT < 0;
@@ -632,19 +662,21 @@ export class Body {
     this.letGoOfRope();
     if (spot) {
       hook.bite(); if (spot.way !== this.facing) this.turnBack();
-      this.turn_ = new Tow(this.pose, this.footwork.foremost, Math.max(0, v.x * spot.way), to, spot.at + spot.way * spot.far, lerp(9, 13, this.control) / Math.sqrt(this.heavy), 1 / this.heavy, this.ground, stood ? null : { v: { ...v }, at: spot.at }, this.grip(stood), lerp(1.6, 5, this.control) / Math.sqrt(this.heavy) * (this.arms < 2 ? .4 : 1)); this.onward = false;
+      this.turn_ = new Tow(this.pose, this.footwork.foremost, Math.max(0, v.x * spot.way), to, spot.at + spot.way * spot.far, lerp(9, 13, this.control) / Math.sqrt(this.heavy) * lerp(1, FIERCE, force), 1 / this.heavy, this.ground, stood ? null : { v: { ...v }, at: spot.at }, this.grip(stood, force), lerp(1.6, 5, this.control) / Math.sqrt(this.heavy) * (this.arms < 2 ? .4 : 1), force); this.onward = false;
     }
     else if (corner || to.surface) {
       const goal = pulledTo(to), way = corner?.way ?? to.way ?? (Math.abs(goal.x - s.x) > .3 ? Math.sign(goal.x - s.x) : this.facing);
       hook.bite(); if (way !== this.facing) this.turnBack();
-      this.zip = new Zip(this.pose, v, to, lerp(6.5, 9.5, this.control));
+      this.zip = new Zip(this.pose, v, to, lerp(6.5, 9.5, this.control) * lerp(1, FIERCE, force), force, force > 0 && this.any() < 1.4 * (1 - this.control / Math.max(.01, NEEDS * force)));
     } else { const { rope, s: at } = hook.hold(s); this.swing = new Swing(rope, at, p, v, this.ground, GRAVITY, q => this.decks.inside(q)); this.slid = true; }
     this.upHeld = input.up; this.downT = input.crouch ? 1 : 0; this.ducked0 = input.crouch;
     this.ledge = this.gap = this.footwork.mark = null; this.touch = null; this.jumpT = this.slideT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = this.spread = this.carried = this.burst = 0; this.climbAsk = this.underAsk = this.settling = false; this.grounded = !!spot && stood; this.walled = false;
     this.duck.reset(); this.kneel.reset(); this.skid.reset(); this.scramble.reset();
   }
   /** How many metres he keeps his feet while the hook drags him: all the way with enough mastery, otherwise some luck is in it; less when he comes down out of the air. */
-  private grip(stood: boolean) { return this.control >= SURE ? Infinity : lerp(1.2, 9, this.control / SURE) * lerp(.6, 1.7, this.any()) * (stood ? 1 : .7); }
+  private grip(stood: boolean, force: number) { const sure = Math.max(SURE, NEEDS * force); return this.control >= sure ? Infinity : lerp(1.2, 9, this.control / sure) * lerp(.6, 1.7, this.any()) * (stood ? 1 : .7) * (1 - .4 * force); }
+  /** Pulled into what the hook holds, faster than he could catch himself: at what speed. */
+  slammed = 0;
   /** He has just tripped while the hook drags him. */
   tripped = false;
   /** Faces the other way, just as he is. */
@@ -680,6 +712,7 @@ export class Body {
     const { input, facing: f } = this; if (!input.crouch) this.ducked0 = false; const drop = input.crouch && !this.ducked0 || on.t > 3, jump = input.jump && on.t > .15; input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
     const p = this.pose = on.step(dt, f, this.heavy); this.x = p.pelvis.x; this.vx = this.lastVx = on.v.x; this.height.x = p.pelvis.y; this.height.v = on.v.y; this.offX.reset(); this.lean.reset(.05);
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); }); this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
+    if (on.done && on.wild) { this.zip = null; this.slammed = Math.hypot(on.v.x, on.v.y); this.crash = on.v.x || f; this.struck = { at: { ...on.anchor }, v: this.slammed }; return; }
     if (on.done) { this.zip = null; this.arrive(on.anchor, on.v); return; }
     if (!drop && !jump) return;
     this.zip = null; this.offEdge = .3; this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0; this.rising = -1; this.lean.reset(.1); if (drop) { this.vx *= .5; this.height.v = Math.min(1, this.height.v); }
@@ -690,6 +723,7 @@ export class Body {
   drift(dx: number) { if (this.swim) this.swim.x += dx; if (!this.swing && !this.hang && !this.zip && !this.cling) this.x += dx; }
   /** Let go of the rope or the ladder. */
   letGoOfRope() {
+    this.taut = null; this.braced = 0;
     if (this.hang) this.offEdge = .5;
     this.rungs = this.along = this.hang = this.swim = this.zip = this.cling = null;
     if (!this.swing) return;

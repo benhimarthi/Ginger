@@ -7,11 +7,11 @@ import { Puppet } from '../../src/physics/puppet';
 const DT = 1 / 120, FLAT = () => 0; type B = Puppet['brain']; type Want = Partial<typeof IDLE>;
 const at = (t: number, when: number) => Math.abs(t - when) < DT / 2;
 /** Points at a spot `far` metres ahead (or that way), from half a second to one second, then throws. */
-function play(seconds: number, aim: Vec, more: (t: number, b: B, p: Puppet) => Want = () => ({}), { ground = FLAT as (x: number) => number, x = 0, way = 1 as 1 | -1, control = .5, heavy = 1, luck = 23, gaps = [] as LowGap[] } = {}) {
+function play(seconds: number, aim: Vec, more: (t: number, b: B, p: Puppet) => Want = () => ({}), { ground = FLAT as (x: number) => number, x = 0, way = 1 as 1 | -1, control = .5, heavy = 1, luck = 23, waits = false, gaps = [] as LowGap[] } = {}) {
   const p = new Puppet(ground, x, [], ground === course ? SLABS : [], [], gaps), b = p.brain; b.agility = 1.6; b.control = control; b.heavy = heavy; b.luck = luck; b.place(x, way, .95);
   const r = { p, b, states: new Set<string>(), top: 0, time: 0, deep: 0, lag: 0, high: 0, fast: 0, aim: null as Vec | null, jerk: 0, where: '' }; let towing = 0; let last: Vec[] | null = null, speeds: number[] = [];
   for (let k = 0; k * DT < seconds; k++) {
-    const t = k * DT; Object.assign(b.input, IDLE, { aiming: t > .5 && t < 1, aim, hook: at(t, 1), ...more(t, b, p) }); p.step(DT); r.states.add(p.state); if (at(t, .95)) r.aim = b.hook.aim; r.high = Math.max(r.high, b.pose.pelvis.y);
+    const t = k * DT; Object.assign(b.input, IDLE, { aiming: t > .5 && t < 1, aim, hook: at(t, 1), ...more(t, b, p) }); if (!waits && b.tension !== null) b.input.hook = true; /* off at once */ p.step(DT); r.states.add(p.state); if (at(t, .95)) r.aim = b.hook.aim; r.high = Math.max(r.high, b.pose.pelvis.y);
     const q = b.pose, all = [q.pelvis, q.head, ...q.knees, ...q.ankles, ...q.hands];
     if (b.towed) { r.time += DT; r.top = Math.max(r.top, Math.abs(b.vx)); r.fast += +b.streaking * DT; r.lag = Math.max(r.lag, Math.hypot(p.pose().pelvis.x - q.pelvis.x, p.pose().pelvis.y - q.pelvis.y)); for (const v of all) r.deep = Math.max(r.deep, ground(v.x) - v.y); }
     if (b.towed || towing) towing++;
@@ -95,4 +95,26 @@ describe('taking aim', () => {
   });
   it('he turns to where he points', () => { expect(stance({ x: -1, y: .2 }).f).toBe(-1); expect(stance({ x: 1, y: .2 }, -1).f).toBe(1); });
   it('held without pointing, and with nothing else to catch, it goes for the ground ahead', () => { const r = play(5, null as unknown as Vec); expect(r.aim).toMatchObject({ floor: true }); expect(r.b.x).toBeGreaterThan(6); });
+});
+describe('tension on the line before he goes', () => {
+  /** Aims, waits for the hook to hold, presses again for `hold` seconds a little later, and lets go. */
+  const pull = (hold: number, aim: Vec, o: Parameters<typeof play>[3] = {}, seconds = 8) => {
+    let caught = 0, off = 0, most = 0, low = 9, back = 9, top = 0; const x0 = o.x ?? 0, r = play(seconds, aim, (t, b, p) => {
+      if (b.tension !== null) { caught ||= t; most = Math.max(most, b.tension); low = Math.min(low, b.pose.pelvis.y); back = Math.min(back, (b.pose.shoulders[0].x - x0) * (aim.x > 0 ? 1 : -1)); } else if (caught && !off) off = t;
+      top = Math.max(top, Math.abs(b.vx)); const u = caught ? t - caught : -1; return u > .4 ? { aiming: u < .4 + hold, hook: Math.abs(u - .4 - hold) < DT / 2 } : {};
+    }, { waits: true, ...o }); return { ...r, caught, off, most, low, back, wait: off - caught };
+  };
+  it('left alone he waits braced for five seconds, then it pulls him', () => { const r = play(10, spot(7), undefined, { waits: true }); let n = 0; const q = play(10, spot(7), (_, b) => { if (b.tension !== null) n += DT; return {}; }, { waits: true }); expect(n).toBeGreaterThan(4.8); expect(n).toBeLessThan(5.2); expect(r.b.x).toBeGreaterThan(5.5); expect([...q.states]).toEqual(['up']); });
+  it('a tap goes at once, and the longer it is held the faster he goes', () => {
+    const [tap, half, full] = [.05, .5, 1.6].map(h => pull(h, spot(8.5), { control: .9 })); expect(tap.wait).toBeLessThan(.6); expect(tap.most).toBeLessThan(.12); expect(half.top).toBeGreaterThan(tap.top + 2); expect(full.top).toBeGreaterThan(half.top + 2); expect(full.most).toBe(1); expect(full.time).toBeLessThan(tap.time);
+    for (const r of [tap, half, full]) { expect([...r.states]).toEqual(['up']); expect(Math.abs(r.b.x - r.aim!.x)).toBeLessThan(.6); expect(r.deep).toBeLessThan(.05); expect(r.lag).toBeLessThan(.4); }
+  });
+  it('he leans back and sinks the more he pulls, with his feet in place', () => { const [a, b] = [.05, 1.6].map(h => pull(h, spot(7), { control: .9 })); expect(b.back).toBeLessThan(a.back - .15); expect(b.low).toBeLessThan(a.low); });
+  it('crouch or a jump lets go of it', () => { for (const no of [{ crouch: true }, { jump: true }]) { let n = 0; const r = play(4, spot(7), (_, b) => { if (b.tension !== null) n++; return n > 30 && n < 40 ? no : {}; }, { waits: true }); expect(r.time).toBe(0); expect(r.b.hook.state).toBe('in'); expect(Math.abs(r.b.x)).toBeLessThan(.6); } });
+  it('running he does not wait', () => { let n = 0; const r = play(3, spot(7), (_, b) => { if (b.tension !== null) n++; return { move: 1, run: 1 }; }, { waits: true }); expect(n).toBe(0); expect(r.time).toBeGreaterThan(.1); });
+  it('more tension than he has mastered: over the ground he trips more often', { timeout: 30000 }, () => { const falls = (control: number, hold: number) => Array.from({ length: 6 }, (_, k) => pull(hold, spot(8.5), { control, luck: 1e8 + k * 3e8 }, 5)).filter(r => r.states.has('down')).length; expect(falls(.55, .05)).toBe(0); expect(falls(.55, 1.6)).toBeGreaterThan(0); expect(falls(.8, 1.6)).toBe(0); expect(falls(.1, 1.6)).toBe(6); });
+  it('and against a wall he is pulled right into it, which hurts', { timeout: 30000 }, () => {
+    const wall = (x: number) => (x > 5 ? 9 : 0), go = (control: number, hold: number) => pull(hold, { x: 5, y: 2.5 }, { control, ground: wall }, 7);
+    const no = go(0, 1.6), calm = go(0, .05), good = go(.9, 1.6); expect(no.p.slammed!.damage).toBeGreaterThan(8); expect(no.p.slammed!.damage).toBeLessThan(45); expect(no.states.has('down')).toBe(true); expect(no.p.dead).toBe(false); expect(calm.p.slammed).toBeNull(); expect(good.p.slammed).toBeNull(); expect([...good.states]).toEqual(['up']);
+  });
 });
