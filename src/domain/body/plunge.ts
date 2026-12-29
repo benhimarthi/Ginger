@@ -56,6 +56,8 @@ export class Plunge {
   get done() { return this.s >= this.air + OVER; }
   /** Hands or back on the ground. */
   get down() { return this.s >= this.air; }
+  /** Speed downwards at which it comes down. */
+  get hit() { return Math.max(0, this.g * this.air - this.up); }
   private get leave() { return Math.min(this.run, Math.max(LEAST, this.run * KEEP)); }
   step(dt: number, f: Facing): Pose {
     this.s = Math.min(this.air + OVER, this.s + dt);

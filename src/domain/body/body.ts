@@ -154,6 +154,8 @@ export class Body {
   grounded = true;
   /** Speed at which the body just flew into a wall, with its direction. 0 = it did not. */
   crash = 0;
+  /** Speed at which it just came down on the ground, m/s. 0 = it did not. */
+  landed = 0;
   /** Mastery of movement, 0 to 1: the more, the faster it can fly at a wall and still land on it, and the bigger the blast it can ride out. */
   control = 0;
   /** 0 = in control, 1 = legs only just keeping up. Fades by itself. */
@@ -298,7 +300,7 @@ export class Body {
   }
 
   step(dt: number) {
-    this.crash = 0;
+    this.crash = this.landed = 0;
     this.time += dt; this.decks.settle(this.height.x);
     this.followTargets(dt);
     this.rollAsk = this.input.crouch && !this.ducking ? .15 : Math.max(0, this.rollAsk - dt);
@@ -839,7 +841,7 @@ export class Body {
     // Flying into a steep slope: too hard is a crash, otherwise only the speed along it is left.
     if (slope * this.vx > 0 && Math.abs(slope) > HOLD && hit / Math.hypot(1, slope) > HARD * give + this.control * MASTERY) this.crash = this.vx;
     if (slope * this.vx > 0 && Math.abs(slope) > .5) { const left = (this.vx + slope * this.height.v) / (1 + slope * slope); this.vx = left * this.vx > 0 ? left : 0; }
-    this.grounded = c.grounded = true;
+    this.grounded = c.grounded = true; this.landed = Math.max(0, hit);
     this.floor.x = this.ground(x);
     const load = Math.hypot(hit, FORWARD * this.vx), over = this.flight.over && hit < HARD + 2.4;
     if ((over ? load > ROLL_OUT : hit > HARD || load > ROLL_OUT) && c.speed > ROLLING && this.roomToRoll()) {
@@ -921,7 +923,8 @@ export class Body {
   }
   private flipOn(flip: Flip | Dismount | Plunge | Handspring | Dash | GetUp, dt: number) {
     const f = this.facing; this.input.jump = false; this.jumpAsk = this.rollAsk = 0;
-    const p = this.pose = flip.step(dt, f);
+    const flying = flip instanceof Plunge && !flip.down, p = this.pose = flip.step(dt, f);
+    if (flying && flip.down) this.landed = flip.hit;
     this.x = p.com.x; this.vx = this.lastVx = f * flip.speed;
     this.height.reset(p.pelvis.y); this.floor.reset(this.ground(this.x));
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
@@ -940,6 +943,7 @@ export class Body {
   }
   /** Down from the rope: deep into the legs, a hand on the ground when it came fast, a roll when it was too much. */
   private stick(hit: number) {
+    this.landed = Math.max(0, hit);
     const f = this.facing, load = Math.hypot(hit, FORWARD * this.vx), stick = lerp(STICK[0], STICK[1], this.control), k = clamp((load - HAND_DOWN) / (stick - HAND_DOWN), 0, 1);
     if (load > stick && this.vx * f > ROLLING && this.roomToRoll()) { this.rising = -1; this.dive(0, 2.5); return; }
     this.vx *= lerp(.9, .7, k); this.lastVx = this.vx; this.absorb = lerp(.75, .85, k); this.spread = 1.3;

@@ -63,6 +63,9 @@ export class Puppet {
   /** A ball presses for several ticks: they add up to one hit. */
   private impact = { part: -1, x: 0, y: 0, age: 9 };
 
+  /** The body just came down on the ground, on its feet or not: how fast, m/s, and where. */
+  landed = { hit: 0, x: 0, y: 0, vx: 0 };
+  private falling = 0;
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
@@ -290,6 +293,7 @@ export class Puppet {
     this.incoming.clear();
     this.unwind();
     this.world.step(dt, 10, 6);
+    this.feelLanding();
     // Safety: a part torn away by a snag is put straight back on its joint.
     this.parts.forEach((q, i) => {
       if (this.split(i) < .05) { if (i > HEAD) this.unbury(q, i); return; }
@@ -311,6 +315,14 @@ export class Puppet {
     if (this.state === 'up') this.check(dt);
   }
 
+  /** On its feet the brain knows; a loose body has landed when the ground has taken most of the speed it fell with. */
+  private feelLanding() {
+    const l = this.landed, b = this.brain; l.hit = 0;
+    if (this.state !== 'down') { this.falling = 0; if (b.landed) Object.assign(l, { hit: b.landed, x: b.x, y: b.pose.pelvis.y, vx: b.vx }); return; }
+    const v = this.parts[0].getLinearVelocity(), at = this.parts[0].getWorldCenter(), down = -v.y;
+    if (down > this.falling) { this.falling = down; return; }
+    if (down < this.falling * .5) { if (this.falling > 1) Object.assign(l, { hit: this.falling, x: at.x, y: at.y, vx: v.x }); this.falling = 0; }
+  }
   private regain(dt: number) {
     this.hold -= dt; this.turning -= dt;
     if (this.state === 'rising') {

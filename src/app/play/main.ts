@@ -93,7 +93,7 @@ shapes.engine.runRenderLoop(() => {
   const real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read();
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; // not used yet: a frame can pass without a tick
   Object.assign(brain.input, want);
-  for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); dust.step(STEP, puppet.state === 'up' ? brain.feet : [], brain.vx, brain.heavy); }
+  for (bank += real; bank >= STEP; bank -= STEP) { puppet.step(STEP); dust.step(STEP, puppet.state === 'up' ? brain.feet : [], brain.vx, brain.heavy); const l = puppet.landed; if (l.hit) dust.land(l.x, l.y, l.hit, l.vx, brain.heavy); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : 0, up ? brain.hanging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hanging ? .7 : brain.raised ? .45 : 0);
