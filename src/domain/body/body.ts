@@ -367,11 +367,12 @@ export class Body {
   }
   /** Left and right swim, crouch goes down, up comes up, jump is one hard kick. At the far wall it climbs out, at the beach it stands up. */
   private swimOn(on: Swim, dt: number) {
-    const { input } = this, w = this.waterAt(this.x)!, legs = +!this.missing[0] + +!this.missing[1], edge = w ? wallAhead(this.ground, this.x, on.f, .75) : null;
-    const out = !!edge && edge.d < .62 && edge.top - w.pool.y < .9 && edge.top > w.pool.y && on.sunk < .22 && on.t > .3 && this.arms > 0 && legs === 2;
+    const { input } = this, w = this.waterAt(this.x)!, legs = +!this.missing[0] + +!this.missing[1], edge = w ? wallAhead(this.ground, this.x, on.f, 2.2) : null;
+    const low = !!edge && edge.top - w.pool.y < .45 && edge.top > w.pool.y && this.arms > 0, out = low && on.holding && legs === 2; // an edge low enough to hold on to
+    let corner = 0; if (low) { let a = this.x + on.f * edge!.d, b = a + on.f * .05; for (let n = 0; n < 10; n++) { const m = (a + b) / 2; if (this.ground(m) > edge!.top - .1) b = m; else a = m; } corner = b; }
     this.outward = out && input.move * on.f > 0 ? this.outward + dt : 0; const up = input.up && !this.upHeld; this.upHeld = input.up;
-    const climbs = out && (this.outward > .22 && on.flat < .75 || input.jump || up);
-    const p = this.pose = on.step(dt, { move: clamp(input.move, -1, 1), hurry: input.run, sprint: input.sprint, dive: input.crouch, rise: input.up, kick: input.jump && !climbs, power: (.25 + .2 * this.arms + .175 * legs) * lerp(.9, 1.08, this.control), heavy: this.heavy }, this.ground, x => (w ? w.top(x) : this.ground(x)));
+    const climbs = out && (this.outward > .3 || input.jump || up);
+    const p = this.pose = on.step(dt, { move: clamp(input.move, -1, 1), hurry: input.run, sprint: input.sprint, dive: input.crouch, rise: input.up, kick: input.jump && !climbs && !on.holding, edge: low ? { x: corner, y: edge!.top } : null, power: (.25 + .2 * this.arms + .175 * legs) * lerp(.9, 1.08, this.control), heavy: this.heavy }, this.ground, x => (w ? w.top(x) : this.ground(x)));
     input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
     if (on.f !== this.facing) this.flip();
     this.x = p.pelvis.x; this.vx = this.lastVx = on.v.x; this.height.x = p.pelvis.y; this.height.v = on.v.y; this.offX.reset();

@@ -43,6 +43,16 @@ describe('swimming', () => {
     const s = afloat(); s.run(12, () => ({ move: s.b.swimming || s.b.climbing || s.b.x < WALL ? 1 : 0 })); expect(s.b.swimming).toBe(false); expect(s.b.x).toBeGreaterThan(WALL); expect(s.b.pose.pelvis.y).toBeGreaterThan(course(WALL + 1) + .7);
     const o = afloat(); o.run(12, () => ({ move: o.b.x > BEACH.from - 2 ? -1 : 0 })); expect(o.b.swimming).toBe(false); expect(o.b.x).toBeLessThan(BEACH.from); expect(o.p.state).toBe('up');
   });
+  it('reaches for the edge, holds on to it for as long as it is left alone, and lets go again', () => {
+    const s = start(228, 1); s.p.brain.place(228, 1, .95); s.run(4, () => ({})); s.run(9, () => ({ move: s.b.x < WALL - 1.2 ? 1 : 0 })); s.run(1.2, () => ({ move: s.b.x < WALL - .72 ? 1 : 0 })); s.run(1, () => ({}));
+    expect(s.b.swimming).toBe(true); const x = s.b.x, top = course(WALL + .5);
+    s.run(5, () => ({}), () => { expect(Math.abs(s.b.x - x)).toBeLessThan(.12); for (const h of s.b.pose.hands) { expect(h.y).toBeGreaterThan(top - .05); expect(h.x).toBeGreaterThan(WALL - .06); } expect(s.b.pose.head.y).toBeGreaterThan(POOL.y); });
+    s.run(3, () => ({ move: -1 })); expect(s.b.swimming).toBe(true); expect(s.b.x).toBeLessThan(WALL - 2);
+  });
+  it('climbs out of a hold with a jump', () => {
+    const s = afloat(); s.run(12, () => ({ move: s.b.x < WALL - .72 ? 1 : 0 })); s.run(1, () => ({})); expect(s.b.swimming).toBe(true);
+    let t = 0; s.run(4, () => ({ jump: t++ < 1 })); expect(s.b.swimming).toBe(false); expect(s.b.x).toBeGreaterThan(WALL); expect(s.p.state).toBe('up');
+  });
   it('takes a jump from high up without harm, and goes in head first from a held jump', () => {
     const s = start(WALL + 5, -1), health = s.p.health; let upside = 0;
     s.run(4, t => ({ move: -1, run: 1, jump: t > .1 && t < .11, charge: s.b.x > WALL + .7 }), () => { const q = s.b.pose; if (q.head.y < q.pelvis.y - .2 && !s.b.swimming) upside++; });
