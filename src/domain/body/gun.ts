@@ -4,6 +4,7 @@ import { clamp, lerp, mix, RAD, smooth, Spring, type Facing, type Vec } from '..
 import type { Pose } from '../pose';
 import { bend } from './figure';
 
+export interface Rocket { size: number; push: number; top: number }
 /** What makes one firearm differ from another. */
 export interface Firearm {
   name: string; rounds: number;
@@ -16,7 +17,11 @@ export interface Firearm {
   /** Many small ones in each round: how many, how wide they fly apart to each side, rad, and from where on they lose their force, until a tenth is left at `range`, m. */
   pellets?: { count: number; cone: number; fades: number };
   /** On his back: how far behind him, and how much it leans, rad. */
-  stow?: { off: number; lean: number };
+  stow?: { off: number; lean: number; /** How far up along the back, m. */ up?: number };
+  /** Lies on his shoulder while he only carries it: where the hand is from the middle of his shoulders, m, and the muzzle above level, rad. */
+  rests?: { out: number; down: number; tilt: number };
+  /** Shoots one that drives itself and explodes: 1 = a grenade; how much faster it gets every second and at most, m/s. */
+  rocket?: Rocket;
   /** From the hand to the muzzle, along the barrel and above it, m. */
   muzzle: { out: number; up: number };
   /** Where he wears it, how far in front of the shoulders he holds it with both hands, with one and while loading, m, and how much slower it is to draw. */
@@ -35,6 +40,8 @@ export const CARBINE: Firearm = { name: 'Carbine', rounds: 5, again: .12, loads:
 export const SHOTGUN: Firearm = { name: 'Shotgun', rounds: 6, again: .1, loads: [.75, .42], action: 'pump', works: [.85, .42], pellets: { count: 8, cone: 4 * RAD, fades: 4 }, stow: { off: .2, lean: -5 * RAD }, muzzle: { out: .52, up: .05 }, worn: 'back', reach: [.28, .3, .24], draw: 1.4, fore: { out: .29, down: -.015 }, well: { out: .09, down: .035 }, kick: 1.9, spread: .7, power: .5, speed: 85, range: 24 };
 /** Fires ten rounds a second while the trigger is held. A master keeps it on the target; in a beginner's hands it climbs. */
 export const AK47: Firearm = { name: 'AK-47', rounds: 30, again: .1, auto: true, loads: [2.7, 1.45], stow: { off: .25, lean: -14 * RAD }, muzzle: { out: .56, up: .05 }, worn: 'back', reach: [.28, .3, .24], draw: 1.4, fore: { out: .25, down: -.012 }, well: { out: .1, down: .09 }, kick: .25, spread: .75, power: 1.1, speed: 110, range: 80 };
+/** After an RPG-7: one rocket at a time, on his shoulder. It flies slowly enough to be seen, and whoever is near where it hits is blown away, he too. The gas that leaves behind him takes the kick. */
+export const RPG: Firearm = { name: 'RPG', rounds: 1, again: .5, loads: [4, 2.2], rocket: { size: 1.7, push: 45, top: 48 }, stow: { off: .3, lean: 9 * RAD, up: .3 }, rests: { out: .2, down: .05, tilt: 21 * RAD }, muzzle: { out: .36, up: .075 }, worn: 'back', reach: [.2, .22, .06], draw: 2.2, fore: { out: .15, down: 0 }, well: { out: .4, down: -.04 }, kick: .3, spread: .45, power: 3.5, speed: 16, range: 75 };
 /** He carries this many firearms at most. */
 export const CARRIES = 5;
 /** The barrel is this much above the shoulders, m. */
@@ -53,7 +60,7 @@ const ROCKS = { along: .09, tilt: .24 };
 const SHAKES = 5.5 * RAD, STEADY = .5 * RAD;
 
 export interface Shot { from: Vec; dir: Vec; power: number; speed: number; range: number; /** From the muzzle back to his chest, m: something may already be there. */ behind: number;
-  /** The other pellets fly these ways; from `fades` on, m, they lose their force. */ more?: Vec[]; fades?: number }
+  /** The other pellets fly these ways; from `fades` on, m, they lose their force. */ more?: Vec[]; fades?: number; rocket?: Rocket }
 
 export class Gun {
   rounds: number;
@@ -103,13 +110,13 @@ export class Gun {
   /** Where the hand finds it while he wears it, and how it lies there: in the holster on his thigh, or up along his back. */
   stowed(p: Pose): { at: Vec; tilt: number } {
     const f = p.facing, turn = (a: Vec, b: Vec) => Math.atan2(b.y - a.y, (b.x - a.x) * f); if (this.kind.worn === 'thigh') return { at: mix(p.hips[0], p.knees[0], .22), tilt: turn(p.hips[0], p.knees[0]) };
-    const a = turn(p.spine[0], p.spine[3]), m = p.spine[0], { off, lean } = this.kind.stow ?? { off: .15, lean: 7 * RAD }; return { at: { x: m.x - Math.sin(a) * off * f, y: m.y + Math.cos(a) * off }, tilt: a + lean };
+    const a = turn(p.spine[0], p.spine[3]), m = p.spine[0], { off, lean, up = 0 } = this.kind.stow ?? { off: .15, lean: 7 * RAD }; return { at: { x: m.x + (Math.cos(a) * up - Math.sin(a) * off) * f, y: m.y + Math.cos(a) * off + Math.sin(a) * up }, tilt: a + lean };
   }
   /** Where he carries it while he does not aim: a long one before his chest, if he has both hands for it, else it hangs in the one, along the forearm; the wrist gives a little. */
   private hanging(p: Pose, one: number, both: boolean, runs: number, ground: (x: number) => number): { at: Vec; tilt: number } {
     const e = p.elbows[one], h = p.hands[one], f = p.facing;
     if (this.kind.worn === 'back' && both) {
-      const c = mix(p.shoulders[0], p.shoulders[1], .5), swing = clamp((h.x - c.x) * f, -.4, .4), go = (k: 'out' | 'down' | 'tilt') => lerp(LOW[k], RUNS[k], runs), at = { x: c.x + (go('out') + swing * ROCKS.along) * f, y: c.y - go('down') };
+      const c = mix(p.shoulders[0], p.shoulders[1], .5), swing = clamp((h.x - c.x) * f, -.4, .4), go = (k: 'out' | 'down' | 'tilt') => this.kind.rests?.[k] ?? lerp(LOW[k], RUNS[k], runs), at = { x: c.x + (go('out') + swing * ROCKS.along) * f, y: c.y - go('down') };
       return { at, tilt: this.clear(at, go('tilt') + swing * ROCKS.tilt, f, ground) };
     }
     let a = Math.atan2(h.y - e.y, (h.x - e.x) * f); if (a > 2.4) a -= 2 * Math.PI;
@@ -137,7 +144,7 @@ export class Gun {
     else if (o.away) { this.holster(); this.out = Math.max(0, this.out - dt / (lerp(.24, .13, skill) * this.kind.draw)); }
     else {
       const { auto } = this.kind, over = auto && this.pulled && !o.pulls && this.burst > 0; if (auto && o.pulls && !this.pulled) this.burst = 0; this.pulled = !!o.pulls;
-      if (over) this.asked = 0; else if (o.fire || auto && o.pulls) this.asked = .5; else if (this.working === null) this.asked = Math.max(0, this.asked - dt); // asked for while he works the bolt: as soon as it is shut
+      if (over) this.asked = 0; else if (o.fire || auto && o.pulls) this.asked = .5; else if (this.working === null && this.out >= 1) this.asked = Math.max(0, this.asked - dt); // asked for while he draws it or works the bolt: as soon as that is done
       if (o.holds || this.asked) this.kept = true;
       this.out = clamp(this.out + (this.kept ? dt / (lerp(.3, .15, skill) * this.kind.draw) : -dt / .35), 0, 1);
     }
@@ -176,7 +183,7 @@ export class Gun {
     p.headAngle = lerp(p.headAngle, clamp(p.headAngle * .3 - this.aim * .75, -.95, .8), k * (1 - l * .6) * (1 - hangs));
     if (!this.asked || this.out < 1 || this.carried || this.since < this.kind.again || this.loading !== null || !this.cocked) return;
     this.asked = 0; if (!this.rounds) { this.clicked = true; this.loading = 0; return; }
-    const off = this.tilt + (o.any() * 2 - 1) * loose * .5; this.fired = { from: this.muzzle(f), dir: { x: Math.cos(off) * f, y: Math.sin(off) }, power: kind.power, speed: kind.speed, range: kind.range, behind: kind.muzzle.out + .2 }; this.since = 0; this.rounds--; this.burst++; this.cocked = !kind.works;
+    const off = this.tilt + (o.any() * 2 - 1) * loose * .5; this.fired = { from: this.muzzle(f), dir: { x: Math.cos(off) * f, y: Math.sin(off) }, power: kind.power, speed: kind.speed, range: kind.range, behind: kind.muzzle.out + .2, rocket: kind.rocket }; this.since = 0; this.rounds--; this.burst++; this.cocked = !kind.works;
     if (kind.pellets) { const { count, cone, fades } = kind.pellets, wide = cone * lerp(1.35, 1, skill); this.fired.fades = fades; this.fired.more = Array.from({ length: count - 1 }, (_, i) => { const a = off + wide * ((i + .5 + (o.any() - .5) * .8) / (count - 1) * 2 - 1); return { x: Math.cos(a) * f, y: Math.sin(a) }; }); }
     const kick = this.kind.kick * lerp(1.9, .75, skill) * (both ? 1 : 1.6) / Math.sqrt(o.heavy); up.v += 8.5 * kick; back.v += 3.8 * kick; if (!this.rounds && kind.action !== 'bolt') this.loading = 0;
   }

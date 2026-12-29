@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { AK47, CARBINE, PISTOL, SHOTGUN } from '../../src/domain/body/gun';
+import { AK47, CARBINE, PISTOL, RPG, SHOTGUN } from '../../src/domain/body/gun';
 import { IDLE, type Commands } from '../../src/domain/pose';
 import { course, Decks, GAPS, RANGE, SLABS } from '../../src/domain/terrain';
 import { Fight } from '../../src/physics/fight';
@@ -107,10 +107,10 @@ it.each([[.5, 1.9], [1, 2.5]])('backwards too only a master runs a little (maste
 it('changes from the pistol to the carbine and back: one away, the other out', () => {
   const r = range(.5), { b } = r, [pistol, carbine] = b.guns; r.run(.5, () => ({ pointing: true })); expect(pistol.out).toBe(1);
   let both = 0; r.run(1, t => ({ swap: once(t, .6) }), () => { both += +(pistol.drawn && carbine.drawn); }); expect(b.gun).toBe(carbine); expect(carbine.out).toBe(1); expect(pistol.drawn).toBe(false); expect(both).toBe(0);
-  r.run(4, t => ({ stow: once(t, 2) })); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65, 5.7) })); expect(b.gun, 'three times: past the others and round').toBe(pistol);
+  r.run(4, t => ({ stow: once(t, 2) })); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65, 5.7, 5.75) })); expect(b.gun, 'four times: past the others and round').toBe(pistol);
 });
 it('asked to shoot while he changes, he does it with the other one, as soon as he has it', () => {
-  const r = range(.5); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); r.run(1.2, t => ({ swap: once(t, .55), shoot: once(t, .6), aim: { x: -1, y: 0 } })); expect(r.shots).toHaveLength(1); expect(r.b.guns.map(g => g.rounds)).toEqual([PISTOL.rounds, CARBINE.rounds - 1, SHOTGUN.rounds, AK47.rounds]);
+  const r = range(.5); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); r.run(1.2, t => ({ swap: once(t, .55), shoot: once(t, .6), aim: { x: -1, y: 0 } })); expect(r.shots).toHaveLength(1); expect(r.b.guns.map(g => g.rounds)).toEqual([PISTOL.rounds, CARBINE.rounds - 1, SHOTGUN.rounds, AK47.rounds, RPG.rounds]);
 });
 it('the carbine: in both hands, the stock in his shoulder, wherever he points it', () => {
   const r = range(1); r.b.gun = r.b.guns[1]; for (const y of [0, 1, -.7]) { r.run(1.2, () => ({ pointing: true, aim: { x: -1, y } })); const p = r.b.pose, g = r.b.gun, d = g.dir(-1), on = (q: { x: number; y: number }, out: number) => Math.hypot(q.x - p.hands[0].x - d.x * out, q.y - p.hands[0].y - d.y * out); expect(on(p.hands[1], CARBINE.fore.out)).toBeLessThan(.05); expect(on(p.shoulders[0], -.25), 'the stock').toBeLessThan(.16); }

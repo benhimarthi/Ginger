@@ -12,7 +12,7 @@ import { PARTS } from '../../physics/parts';
 import { BARREL } from '../../domain/body/gun';
 import { Heavy } from '../../domain/body/heavy';
 import { Fight } from '../../physics/fight';
-import { gunView, heavyView, shotsView } from '../../render/gun-view';
+import { gunView, heavyView, rocketView, shotsView } from '../../render/gun-view';
 import { characterView } from '../../render/character-view';
 import { barView } from '../../render/bar-view';
 import { coilView } from '../../render/coil-view';
@@ -52,7 +52,7 @@ const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), brea
 const waters = waterView(shapes, brain.waters, course);
 const coils = coilView(shapes, COILS.length), wings = wingView(shapes), sky = skyView(shapes);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
-const dummies = foes.map((_, i) => characterView(shapes, null, COLOR.dummy, 3.3 + i * .4)), heavies = mounts.map(() => heavyView(shapes)), firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes);
+const dummies = foes.map((_, i) => characterView(shapes, null, COLOR.dummy, 3.3 + i * .4)), heavies = mounts.map(() => heavyView(shapes)), firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes), rockets = rocketView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
 
 const player = new Player(), foley = new Foley(player);
@@ -140,7 +140,7 @@ function news() {
   if (puppet.scraped?.why === 'crumbled') return `The ground was too weak: the hook tore out and he skidded ${puppet.scraped.far.toFixed(1)} m: ${Math.round(puppet.scraped.damage)} damage.${end}`;
   if (puppet.scraped) return `Tripped on the line and was dragged ${puppet.scraped.far.toFixed(1)} m: ${Math.round(puppet.scraped.damage)} damage.${end}`;
   if (fell) return `Landed ${fell.badly ? 'badly ' : ''}at ${fell.speed.toFixed(0)} m/s: ${fell.damage} damage.${lost}${end}`;
-  const hit = fight.last; if (!b && hit && hit.age < 4) return `Hit the ${PARTS[hit.part].name.replace(/^(near|far) /, '')}: ${hit.damage} damage.${hit.dead ? ' Down for good. Back on the range in a moment.' : hit.down ? ' Knocked down.' : ''}`;
+  const hit = fight.last; if (!b && hit && hit.age < 4) return `${hit.part < 0 ? 'Blown up' : `Hit the ${PARTS[hit.part].name.replace(/^(near|far) /, '')}`}: ${hit.damage} damage.${hit.dead ? ' Down for good. Back on the range in a moment.' : hit.down ? ' Knocked down.' : ''}`;
   if (!b) return brain.mountNear ? `A machine gun: press Grab (${gamepad.status === 'connected' ? buttonNames(gamepad.id).stow : 'L'}).` : '';
   if (puppet.health <= 0) return `The blast did ${b.damage} damage.${lost}${end}`;
   return `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : lost ? `.${lost}` : b.result === 'thrown' ? ', thrown.' : '.');
@@ -173,7 +173,7 @@ shapes.engine.runRenderLoop(() => {
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed || brain.gliding);
   character.draw(shown, puppet.wounds.of);
   foes.forEach((q, i) => { const near = fight.awake(q); dummies[i].show(near); if (near) dummies[i].draw(q.pose(), q.wounds.of); });
-  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up && controls.held.gun && aims ? fight.reach(gun.muzzle(brain.facing), aims) : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => heavies[i].draw(m, x => surface(course, SLABS, x, m.at.y + .4), m === brain.gun && up && controls.held.gun && aims && !m.hauled ? fight.reach(m.muzzle(), aims) : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots);
+  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up && controls.held.gun && aims ? fight.reach(gun.muzzle(brain.facing), aims) : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => heavies[i].draw(m, x => surface(course, SLABS, x, m.at.y + .4), m === brain.gun && up && controls.held.gun && aims && !m.hauled ? fight.reach(m.muzzle(), aims) : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots); rockets.draw(fight.shots.list, brain.gun, brain.facing, up, real);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }); $('pads').classList.toggle('left', brain.facing < 0);
   report();
   shapes.scene.render();

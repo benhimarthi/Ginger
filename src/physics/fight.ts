@@ -5,6 +5,8 @@ import type { Puppet } from './puppet';
 
 /** Dummies further away than this wait, m; and seconds until a dead one is whole again. */
 const NEAR = 45, BACK = 5;
+/** What comes out behind a rocket launcher: how far behind the hand it is worst, m, and how strong, 1 = a grenade. */
+const REAR = { back: 1, size: .5 };
 /** Left alone and still for this long, s, a dummy costs nothing until something happens to it. */
 const RESTS = 1;
 
@@ -26,16 +28,22 @@ export class Fight {
       if (!this.awake(q)) continue;
       for (const b of me.blasts) if (b.age <= dt) this.calm.delete(q);
       if (!this.resting(q)) { q.step(dt); this.calm.set(q, q.still && (q.dead || !q.brain.input.move) ? (this.calm.get(q) ?? 0) + dt : 0); }
-      for (const b of me.blasts) if (b.age <= dt) q.blast(b.at, b.size);
+      for (const b of me.blasts) if (b.age <= dt) { const had = q.health, dead = q.dead; q.blast(b.at, b.size); const damage = Math.round(had - q.health); if (damage > 0 && !dead && !(this.last && this.last.age < .01 && this.last.damage > damage)) this.last = { who: q, part: -1, damage, down: q.state === 'down', dead: q.dead, age: 0 }; }
       if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }
       const t = (this.dead.get(q) ?? 0) + dt; this.dead.set(q, t); if (t > BACK) { this.dead.delete(q); this.calm.delete(q); q.mend(); }
     }
-    this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (s && q.state === 'up') this.shots.add(s, i); });
+    this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (!s || q.state !== 'up') return; this.shots.add(s, i); if (s.rocket) this.rear(i, s.from, s.dir, s.behind); });
     this.shots.step(dt, (a, b, by) => {
       let first: Met | null = null;
       this.all.forEach((q, i) => { if (i === by || !this.awake(q)) return; const m = q.between(a, b); if (m && (!first || m.t < first.t)) first = { t: m.t, then: (at, dir, power) => { this.calm.delete(q); const damage = q.shot(m.part, at, dir, power); if (!by && damage) { const same = this.last && this.last.who === q && this.last.age < .06 ? this.last.damage : 0; /* pellets of one shot */ this.last = { who: q, part: m.part, damage: damage + same, down: q.state === 'down', dead: q.dead, age: 0 }; } } }; });
       return first;
     });
+    for (const { at, size } of this.shots.booms) me.booms.push({ at, size }); // his next step sets it off, for everybody
+  }
+  /** The gas behind the launcher knocks over whoever stands there. */
+  private rear(by: number, from: Vec, dir: Vec, behind: number) {
+    const at = { x: from.x - dir.x * (behind + REAR.back), y: from.y - dir.y * (behind + REAR.back) };
+    this.all.forEach((q, i) => { if (i === by || !this.awake(q) || Math.hypot(q.centre(1).x - at.x, q.centre(1).y - at.y) > 1.4) return; this.calm.delete(q); q.blast(at, REAR.size); });
   }
   /** How far a shot of the player would go from there, m. */
   reach(from: Vec, dir: Vec) {

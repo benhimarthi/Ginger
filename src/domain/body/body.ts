@@ -48,7 +48,7 @@ import { Creep, LIES } from './creep';
 import { Grapple } from './grapple';
 import { Zip } from './zip';
 import { Heavy, STANDS as BEHIND } from './heavy';
-import { Gun, AK47, BARREL, CARBINE, PISTOL, SHOTGUN } from './gun';
+import { Gun, AK47, BARREL, CARBINE, PISTOL, RPG, SHOTGUN } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
 import { Water, type Pool } from '../water';
@@ -462,7 +462,7 @@ export class Body {
     this.act(dt); this.hookOn(dt); this.gunOn(dt); if (!this.taut) input.move = move;
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
-  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN), new Gun(AK47)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
+  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN), new Gun(AK47), new Gun(RPG)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
   /** Bodies he could shoot at. */
   foes: readonly Vec[] = [];
   /** Where to point it, from the shoulders. */

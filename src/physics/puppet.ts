@@ -380,7 +380,10 @@ export class Puppet {
       q.setLinearVelocity({ x: v.x * .5 + ((p.x - at.x) / d * .7 + way * .3) * k, y: Math.max(0, v.y) + (Math.max(0, p.y - at.y) / d * .5 + .3) * k });
     }
   }
+  /** Explosions that somebody else has caused, for its next step. */
+  booms: { at: Vec; size: number }[] = [];
   private burn(dt: number) {
+    for (const b of this.booms.splice(0)) this.blast(b.at, b.size);
     for (const g of this.grenades) if ((g.fuse -= dt) <= 0) { const p = g.body.getPosition(); this.blast({ x: p.x, y: p.y }, g.size); }
     this.grenades = this.grenades.filter(g => g.fuse > 0 || (this.world.destroyBody(g.body), false));
     this.blasts = this.blasts.filter(q => (q.age += dt) < .6);
