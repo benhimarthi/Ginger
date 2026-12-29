@@ -129,6 +129,8 @@ const LOW = .74;
 const LEAP = 1.9;
 /** Running along a wall: least speed, seconds the grip lasts for a beginner and a master, and the speed upwards of the kick off it. */
 const RUNS_ALONG = 2.4, GRIP = [.8, 1.7], KICK = 4.7;
+/** How much faster than on the ground it goes along the wall. */
+const QUICKER = 1.3;
 /** Length of arm that catches an edge, and the hips above it, on reaching the wall, for that to work: any lower is out of reach, any higher and the feet get there. */
 /** Crouch on a rope for less than this lets go, for longer slides down. */
 const QUICK_TAP = .2;
@@ -681,9 +683,9 @@ export class Body {
   /** Out of a running jump, over a drop, with a wall beside it: the feet go to the wall. */
   private meetPanel() {
     const { x, vx, facing: f, height: h, input } = this, { how } = this.flight;
-    if (this.walled || !this.panels.length || how === 'step' || how === 'fall' || vx * f < RUNS_ALONG || input.move * f <= 0 || input.crouch || h.v > 1.7 || h.v < -2.5 || this.stun > .2) return false;
+    if (this.walled || !this.panels.length || how === 'step' || how === 'fall' || vx * f < RUNS_ALONG || input.move * f <= 0 || input.crouch || h.v > 2.8 || h.v < -2.5 || this.stun > .2) return false;
     const p = this.panels.find(q => x > q.from && x < q.to && x + f * 1.2 > q.from && x + f * 1.2 < q.to && h.x > q.y + STAND && h.x < q.top - .7); if (!p || h.x - this.ground(x) < STAND + .7) return false;
-    this.along = new WallRun(this.pose, { x: vx, y: h.v }, this.flight.lead < 0 ? this.footwork.foremost : this.flight.lead, lerp(GRIP[0], GRIP[1], this.control) / Math.sqrt(this.heavy), Math.max(Math.abs(vx), input.sprint > .5 ? this.sprintSpeed : this.runSpeed));
+    this.along = new WallRun(this.pose, { x: vx, y: h.v }, this.flight.lead < 0 ? this.footwork.foremost : this.flight.lead, lerp(GRIP[0], GRIP[1], this.control) / Math.sqrt(this.heavy), Math.max(Math.abs(vx), input.sprint > .5 ? this.sprintSpeed : this.runSpeed) * QUICKER);
     this.walled = true; this.ledge = null; return true;
   }
   private runAlong(on: WallRun, dt: number) {
