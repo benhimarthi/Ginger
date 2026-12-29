@@ -11,6 +11,11 @@ export const CHASMS = [{ from: 163, to: 170.6, y: 4.6 }, { from: 181, to: 192, y
 /** A wall beside the way, from `y` up to `top`. It stops nobody. */
 export interface Panel { from: number; to: number; y: number; top: number }
 export const PANELS: Panel[] = CHASMS.map(c => ({ from: c.from - .4, to: c.to + .4, y: c.y, top: 10.6 }));
+/** A ledge along a wall, to hang from and go along hand over hand. The wall reaches from `foot` to a little above it. */
+export interface Sill { from: number; to: number; y: number; foot: number }
+/** The last pit, under two of them with a gap in between. */
+export const LAST_PIT = { from: 198, to: 209, y: 4.6 };
+export const SILLS: Sill[] = [{ from: 196.9, to: 203, y: 8.95, foot: LAST_PIT.y }, { from: 204.5, to: 210.2, y: 8.95, foot: LAST_PIT.y }];
 /** On the plateau beyond the mountain: a pit too wide to leap over. */
 export const PIT = { from: 70, to: 77, y: 4.6 };
 /** Ropes to swing on: one over level ground, one over the pit. */
@@ -98,6 +103,7 @@ export const course: Ground = x => {
   }
   if (x > PIT.from && x < PIT.to) return PIT.y;
   for (const c of CHASMS) if (x > c.from && x < c.to) return c.y;
+  if (x > LAST_PIT.from && x < LAST_PIT.to) return LAST_PIT.y;
   if (x > TOWER.from && x < TOWER.to) return TOWER.y;
   if (x > 10) return mountain(x);
   if (x > -21 && x < -20) return 1.1;
@@ -128,6 +134,12 @@ export function edgeAhead(ground: Ground, x: number, way: number, reach: number)
     y = next;
   }
   return Infinity;
+}
+/** Exactly where the edge is that lies up to `reach` ahead, or null. */
+export function edgeAt(ground: Ground, x: number, way: number, reach: number): number | null {
+  const d = edgeAhead(ground, x, way, reach); if (d === Infinity) return null;
+  let lo = d, hi = d + .05; const top = ground(x + way * lo); for (let k = 0; k < 20; k++) { const m = (lo + hi) / 2; if (top - ground(x + way * m) > WALL * .5) hi = m; else lo = m; }
+  return x + way * lo;
 }
 /** Something standing on the ground that can be got over. `width` is Infinity when it does not end soon. */
 export interface Obstacle { /** Distance to it, and where it begins. */ d: number; edge: number; floor: number; top: number; width: number; /** Ground height behind it. */ beyond: number }

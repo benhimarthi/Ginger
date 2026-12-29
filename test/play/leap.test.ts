@@ -89,7 +89,8 @@ describe('leaping from one rooftop to the next', () => {
       }
       expect(caught).toBeGreaterThan(8);
     });
-    it('without the stick it still climbs up, and stands at the edge', () => { const r = short(.35, b => { const s = b.step.bind(b); b.step = dt => { if (b.climbing) b.input.move = 0; s(dt); }; }); expect(r.states).toEqual(['up']); expect(r.past).toBeGreaterThan(0); expect(r.past).toBeLessThan(.7); expect(Math.abs(r.b.vx)).toBeLessThan(.05); });
+    it('without the stick it stays hanging from the edge', () => { const r = short(.35, b => { const s = b.step.bind(b); b.step = dt => { if (b.climbing) b.input.move = 0; s(dt); }; }); expect(r.states).toEqual(['up']); expect(r.b.clinging).toBe(true); expect(r.past).toBeLessThan(0); });
+    it('let go of over the edge it stands there', () => { const r = short(.35, b => { const s = b.step.bind(b), top = ROOFS[3].y; b.step = dt => { if (b.climbing && b.pose.pelvis.y > top + .2) b.input.move = 0; s(dt); }; }); expect(r.states).toEqual(['up']); expect(r.past).toBeGreaterThan(0); expect(r.past).toBeLessThan(.7); expect(Math.abs(r.b.vx)).toBeLessThan(.05); });
     it('far too short: the hands do not get there, it drops into the street and can still get out', () => {
       const r = short(.35, b => { b.jumpHeight = .5; }); expect(r.past).toBeLessThan(0); expect(r.held).toBe(0);
       for (let t = 0; t < 14; t += DT) { r.b.input.move = -1; r.b.input.run = 0; if (Math.round(t / DT) % 60 === 0) r.b.input.jump = true; r.p.step(DT); }

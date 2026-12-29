@@ -29,13 +29,18 @@ export class Move {
   private slipping = false; private hung = Infinity; private from = 0; private rate = 1;
   /** From this many seconds on it goes on as another one, which was the same up to here, unless the player pushes on. */
   fork: { at: number; to: Move } | null = null;
-  constructor(private o: Obstacle, private way: Facing, private path: Path, readonly lead: number, /** Speed to go on with. */ readonly leave: number) {}
+  constructor(private readonly o: Obstacle, private way: Facing, private path: Path, readonly lead: number, /** Speed to go on with. */ readonly leave: number) {}
+  /** Seconds from the start at which it hangs still: whoever does not push on then stays there. */
+  rest = Infinity;
+  resting(at: number) { this.rest = at; return this; }
+  /** Asked once, when it gets there. */
+  get rests() { if (this.t * this.seconds < this.rest) return false; this.rest = Infinity; return true; }
   get quick() { return this.path.quick || !!this.path.arms; }
   /** Takes the other ending when it is time and the player has let go of the stick. */
   settled(on: boolean): Move {
     const { fork, t, seconds } = this; if (!fork || t * seconds < fork.at) return this;
     this.fork = null; if (on) return this;
-    const { to } = fork; to.t = t * seconds / to.seconds; to.falters = this.falters; to.slipping = this.slipping; to.hung = this.hung; to.from = this.from; to.rate = this.rate; return to;
+    const { to } = fork; to.t = t * seconds / to.seconds; to.rest = this.rest; to.falters = this.falters; to.slipping = this.slipping; to.hung = this.hung; to.from = this.from; to.rate = this.rate; return to;
   }
   get seconds() { return this.path.seconds; }
   step(dt: number, back: boolean) {
@@ -49,6 +54,8 @@ export class Move {
     if (this.slipping) { if (h < lerp(this.from, this.hung, .7)) { this.slipping = false; this.falters--; } }
     else if (this.hung < -.6 && h > (this.falters % 2 ? -.4 : -.3)) { this.slipping = true; this.from = h; }
   }
+  /** What it climbs. */
+  get over() { return this.o; }
   get done() { return this.t >= 1; }
   private at(x: Key[], y: Key[]): Vec { return { x: this.o.edge + this.way * curve(x, this.t), y: curve(y, this.t) }; }
   get pelvis() { return this.at(this.path.x, this.path.y); }

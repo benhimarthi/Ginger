@@ -21,7 +21,7 @@ function play(p: Puppet, way: number, seconds: number, each: (t: number) => void
 /** Jump tapped, or held for `hold` seconds, `away` metres before the edge. */
 function up(input: object, away: number, { way = 1, control = .5, hold = 0, seconds = 5, stop = false } = {}) {
   const p = world(way, Object.keys(input).length ? -8 : -2.5, control), b = p.brain; Object.assign(b.input, { move: way, ...input }); let at = -1;
-  return play(p, way, seconds, t => { if (at < 0 && b.x * way > -away) { at = t; b.input.jump = true; } b.input.charge = at >= 0 && t - at < hold; if (stop && b.climbing || at >= 0 && b.x * way > 3) b.input.move = 0; });
+  return play(p, way, seconds, t => { if (at < 0 && b.x * way > -away) { at = t; b.input.jump = true; } b.input.charge = at >= 0 && t - at < hold; if (stop && b.climbing && b.pose.pelvis.y > TOP + .2 || at >= 0 && b.x * way > 3) b.input.move = 0; });
 }
 
 describe('a platform with nothing underneath', () => {
@@ -35,7 +35,7 @@ describe('a platform with nothing underneath', () => {
     expect(find(q => q.ankles.some(a => u(a) < -.6 && a.y > TOP - .15))).toBe(true);
     expect(r.states).toEqual(['up']); expect(r.cut).toBeLessThan(.04); expect(r.gap).toBeLessThan(.12); expect(r.x).toBeGreaterThan(1); expect(r.y).toBeGreaterThan(TOP + .8); expect(r.b.raised).toBeCloseTo(TOP);
   });
-  it('mastery makes it quicker; without the stick it stands at the edge', () => {
+  it('mastery makes it quicker; let go of over the edge it stands there', () => {
     const took = (control: number) => up({}, .9, { control }).seen.filter(s => s.climbing).length * DT; expect(took(0)).toBeGreaterThan(took(.5) + .2);
     const r = up({}, .9, { stop: true }); expect(r.x).toBeGreaterThan(.1); expect(r.x).toBeLessThan(.7); expect(r.y).toBeGreaterThan(TOP + .8);
   });

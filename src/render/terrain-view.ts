@@ -1,4 +1,4 @@
-import { EDGE, outline, type LowGap, type Ground, type Panel, type Slab } from '../domain/terrain';
+import { EDGE, outline, type LowGap, type Ground, type Panel, type Sill, type Slab } from '../domain/terrain';
 import type { Vec } from '../domain/math';
 import { COLOR } from './palette';
 import { put, span, type Shapes } from './shapes';
@@ -13,8 +13,11 @@ function corners(pts: Vec[]) {
   return [...out, pts[pts.length - 1]];
 }
 
-export function drawTerrain(S: Shapes, ground: Ground, slabs: readonly Slab[] = [], gaps: readonly LowGap[] = [], panels: readonly Panel[] = []) {
-  for (const q of panels) { // behind everything, in courses, so that it reads as a wall and not as an obstacle
+export function drawTerrain(S: Shapes, ground: Ground, slabs: readonly Slab[] = [], gaps: readonly LowGap[] = [], panels: readonly Panel[] = [], sills: readonly Sill[] = []) {
+  for (const s of sills) for (const [color, depth, grow] of [[COLOR.ink, 5.7, .012], [COLOR.earth, 5.6, 0]] as const) {
+    const b = S.box(color, depth); put(b, { x: (s.from + s.to) / 2, y: s.y - .07 }); b.scaling.set(s.to - s.from + grow * 2, .14 + grow * 2, 1);
+  }
+  for (const q of [...panels, ...sills.map(s => ({ from: s.from - .2, to: s.to + .2, y: s.foot, top: s.y + 1.4 }))]) { // behind everything, in courses, so that it reads as a wall and not as an obstacle
     const w = S.box(COLOR.panel, 6); put(w, { x: (q.from + q.to) / 2, y: (q.y + q.top) / 2 }); w.scaling.set(q.to - q.from, q.top - q.y, 1);
     for (let y = q.y + .5, n = 0; y < q.top; y += .5, n++) {
       const line = S.box(COLOR.joint, 5.9); put(line, { x: (q.from + q.to) / 2, y }); line.scaling.set(q.to - q.from, .015, 1);

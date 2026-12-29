@@ -14,7 +14,7 @@ export class StayLow {
     const press = button && !this.pressed, stick = want.crouch && !button; this.pressed = button;
     if (!button) this.spent = false;
     // On a ladder, a rope or a climb, and knocked over, the button is what it always was.
-    const free = up && body === this.body && !body.climbing && !body.hanging && !body.wallRunning && !body.crawling && !body.missing[0] && !body.missing[1]; this.body = body;
+    const free = up && body === this.body && !body.climbing && !body.hanging && !body.wallRunning && !body.clinging && !body.crawling && !body.missing[0] && !body.missing[1]; this.body = body;
     if (!free) this.low = false;
     else if (press) { this.low = !this.low; this.spent = !this.low; this.asked = this.low && !body.rolling && !body.tumbling ? 12 : 0; }
     // Pressed at a run it was meant as a roll: he comes out of it on his feet, unless the button is still held.

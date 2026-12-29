@@ -20,6 +20,10 @@ export const CRAWL_ROOM = 3, RUN_ROOM = 2.2;
 
 const EDGE: [Spot, Spot] = [[.04, GRIP], [.1, GRIP]];
 
+/** Hanging still: the hips below the edge, how far below those the feet stand against the wall, and the lean of the back. */
+export const FEET_BELOW = [.56, .78], HUNG = .05;
+export const hungFrom = (floor: number, hollow: boolean): Spot => [hollow ? -.36 : -.39, hollow ? -.93 : Math.max(-.88, floor + .74)];
+
 function film(o: Obstacle, way: Facing, lead: number, rows: Row[], leave: number, back = 0): Move {
   const end = rows[rows.length - 1].at, least = o.floor - o.top + SOLE;
   const last = rows[rows.length - 1], all: Row[] = leave && last.hips ? [...rows, { at: end + .1, hips: [last.hips[0] + leave * .1, last.hips[1]] }] : rows; // beyond the end, so that it does not slow down to a stop there
@@ -44,6 +48,23 @@ const start = (o: Obstacle, way: Facing, lead: number, from: Start): Required<Pi
   const u = (v: Vec): Spot => [(v.x - o.edge) * way, v.y - o.top], foot = (i: number): Foot => [...u(from.ankles[i]), from.soles[i]];
   return { hips: u(from.pelvis), lean: from.lean, lead: foot(lead), other: foot(1 - lead) };
 };
+
+/** Down over the edge backwards, the climb the other way round: hands on the ground, one leg out behind and down, the chest slides over the edge, and it hangs. */
+export function lower(o: Obstacle, way: Facing, lead: number, from: Start, heavy: number, hollow: boolean): Move {
+  const a = start(o, way, lead, from), floor = o.floor - o.top, hung = hungFrom(floor, hollow), s = (q: number) => q * PACE * heavy, foot = (i: number): Foot => (hollow ? [-.34 - i * .12, hung[1] - .84 + i * .04, -.5] : [WALL, Math.max(hung[1] - FEET_BELOW[i], floor + .12), .8]);
+  return film(o, way, lead, [
+    { at: 0, ...a, hands: [[a.hips[0] + .3, a.hips[1] + .1], [a.hips[0] + .24, a.hips[1] + .1]] },
+    { at: s(.16), lead: [Math.max(.17, a.lead[0]), SOLE + .06, -.2] },
+    { at: s(.3), hips: [.24, .52], lean: 1.02, lead: [.17, SOLE, 0], other: [.2, .12, -.5], hands: [[.62, GRIP], [.72, GRIP]] },
+    { at: s(.5), hips: [.1, .47], lean: 1.06, lead: [.17, SOLE, 0], other: [-.3, .24, -1.2], hands: [[.34, .1], [.6, GRIP]] },
+    { at: s(.68), hips: [-.04, .47], lean: .97, lead: [.17, SOLE, 0], other: [-.34, -.26, -1.1], hands: [EDGE[0], [.34, .12]] },
+    { at: s(.86), hips: [-.14, .4], lean: .86, lead: [-.3, .36, -.8], other: [-.24, -.42, -.9], hands: EDGE },
+    { at: s(1.04), hips: [-.22, .26], lean: .78, lead: [-.76, .02, -1.4], other: [-.24, -.55, -.9] },
+    { at: s(1.24), hips: [-.33, -.06], lean: .62, lead: [-.5, -.6, -.9], other: [-.26, -.84, -.6] },
+    { at: s(1.5), hips: [-.43, Math.max(-.52, floor + .74)], lean: .22, lead: [...foot(0).slice(0, 1), Math.max(hollow ? -1.3 : -1.02, floor + .12), hollow ? -.6 : .5] as unknown as Foot, other: [...foot(1).slice(0, 1), Math.max(hollow ? -1.32 : -1.2, floor + .12), hollow ? -.6 : .5] as unknown as Foot },
+    { at: s(1.78), hips: hung, lean: HUNG, lead: foot(0), other: foot(1), hands: EDGE },
+  ], 0);
+}
 
 /** From a deep crouch at the edge, hands on the ground, to standing. */
 const stand = (t: number, heavy: number): Row[] => [
@@ -93,7 +114,7 @@ export function clamber(o: Obstacle, way: Facing, lead: number, from: Start, hea
     { at: off, hips: [-.42, floor + .95], lean: .06, lead: a.lead, other: a.other, hands: before },
     { at: grab, hips: [-.39, high], lean: .02, lead: foot(high - .84, -.24), other: foot(high - .86, -.3), hands: EDGE },
     { at: hang, hips: [-.38, low], lean: .04, lead: foot(low - .8, -.18), other: foot(low - .83, -.24), hands: EDGE }, ...h.rows,
-  ], crawls ? { rows: crawl(h.end), leave: 2.3 } : null, stand(h.end, heavy), h.at, h.pull);
+  ], crawls ? { rows: crawl(h.end), leave: 2.3 } : null, stand(h.end, heavy), h.at, h.pull).resting(hang);
 }
 
 /** The speed of a leap that fell short swings the body in below the edge, feet against the wall. */
@@ -110,7 +131,7 @@ function catching(o: Obstacle, way: Facing, lead: number, from: Start, vel: Vec)
 /** Caught by the edge after a leap: the same climb from there. */
 export function haulUp(o: Obstacle, way: Facing, lead: number, from: Start, vel: Vec, heavy: number, crawls: boolean): Move {
   const c = catching(o, way, lead, from, vel), h = haul(.3, c.low, c.floor, heavy);
-  return either(o, way, lead, [...c.rows, ...h.rows], crawls ? { rows: crawl(h.end), leave: 2.3 } : null, stand(h.end, heavy), h.at);
+  return either(o, way, lead, [...c.rows, ...h.rows], crawls ? { rows: crawl(h.end), leave: 2.3 } : null, stand(h.end, heavy), h.at).resting(.3);
 }
 
 /**
@@ -124,7 +145,7 @@ export function swingUp(o: Obstacle, way: Facing, lead: number, from: Start, vel
     { at: s(.42), hips: [-.4, up(-.62)], lean: -.22, lead: [WALL, -.74, 1.2], other: [WALL, -.83, 1.1] },
     { at: s(.62), hips: [-.47, up(-.42)], lean: -.08, lead: [WALL, -.66, 1], other: [WALL, -.76, .9] },
     { at: s(.8), hips: [-.48, -.2], lean: .34, lead: [WALL, -.6, .8], other: [WALL, -.72, .7], hands: EDGE }, ...bow(s).rows,
-  ], bow(s).on, bow(s).still, s(1.66));
+  ], bow(s).on, bow(s).still, s(1.66)).resting(.3);
 }
 /** From sitting up at the edge: over it, one leg out behind and round onto the top, a deep bow, and up out of that. */
 const bow = (s: (q: number) => number): { rows: Row[]; on: { rows: Row[]; leave: number }; still: Row[] } => ({
@@ -175,7 +196,7 @@ export function freehang(o: Obstacle, way: Facing, lead: number, from: Start, sp
     { at: s(.78), hips: [-.43, -.36], lean: .1, lead: [.36, -.62, .8], other: [.3, -.7, .7] },
     { at: s(.9), hips: [-.44, -.16], lean: .42, lead: [-.06, -.84, .1], other: [.04, -.84, .1], hands: EDGE });
   const { rows: over, on, still } = bow(q => s(q + .06));
-  return either(o, way, lead, [...rows, ...over], on, still, s(1.72));
+  return either(o, way, lead, [...rows, ...over], on, still, s(1.72)).resting(s(0));
 }
 
 /**
