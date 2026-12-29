@@ -51,7 +51,7 @@ export class Foley {
     const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !now.flipping && !now.dashing && !now.rolling && !now.gliding && !b.sliding;
     b.feet.forEach((foot, i) => {
       const down = foot.mode === 'plant' || foot.mode === 'slide';
-      if (down && !this.down[i] && steps && b.grounded && !this.quiet && speed > .15) this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)) * (1 - .5 * b.ducked) /* crouched it treads softly */, low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
+      if (down && !this.down[i] && steps && (b.grounded || b.wallRunning) && !this.quiet && speed > .15) this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)) * (1 - .5 * b.ducked) /* crouched it treads softly */, low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));
       this.down[i] = down;
     });
     // Hands and feet that find a hold: on a ladder, a wall, a ledge, a rope, or the ground in a handspring.

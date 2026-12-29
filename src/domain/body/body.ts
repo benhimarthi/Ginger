@@ -18,7 +18,7 @@ import { SCURRY, SNEAK } from '../style/crouch';
 import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
 import { WALK } from '../style/walk';
-import { Decks, EDGE, edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Slab } from '../terrain';
+import { Decks, EDGE, edgeAhead, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Panel, type Slab } from '../terrain';
 import { arc, gapAhead, mark, strideTo, type Gap } from './leap';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Plunge } from './plunge';
@@ -28,6 +28,7 @@ import { Feet } from './feet';
 import type { Frame } from './frame';
 import { Limbs } from './limbs';
 import { DOWN, Slide } from './slide';
+import { WallRun } from './wallrun';
 import { Dash, type Burst } from './dash';
 import { Dismount, Flip, flipLanding, openFlip, Tumble } from './flip';
 import { GetUp } from './getup';
@@ -126,6 +127,8 @@ const LOW = .74;
 
 /** Running faster than this, a jump becomes a leap from one foot. */
 const LEAP = 1.9;
+/** Running along a wall: least speed, seconds the grip lasts for a beginner and a master, and the speed upwards of the kick off it. */
+const RUNS_ALONG = 2.4, GRIP = [.8, 1.7], KICK = 4.7;
 /** Length of arm that catches an edge, and the hips above it, on reaching the wall, for that to work: any lower is out of reach, any higher and the feet get there. */
 /** Crouch on a rope for less than this lets go, for longer slides down. */
 const QUICK_TAP = .2;
@@ -284,7 +287,7 @@ export class Body {
 
   private decks: Decks; private ground: Ground;
 
-  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = [], private ladders: readonly LadderSpec[] = [], gaps: readonly LowGap[] = []) {
+  constructor(base: Ground, x = 0, private ropes: Rope[] = [], slabs: readonly Slab[] = [], private ladders: readonly LadderSpec[] = [], gaps: readonly LowGap[] = [], private panels: readonly Panel[] = []) {
     this.decks = new Decks(base, slabs, gaps); const ground = this.ground = this.decks.ground;
     this.x = x;
     this.floor = new Spring(ground(x));
@@ -323,6 +326,9 @@ export class Body {
   private get skilled() { return this.control >= SKILLED - 1e-6; }
   /** Holding on to a rope. */
   get hanging() { return this.swing !== null; }
+  /** Running along a wall. */
+  get wallRunning() { return this.along !== null; }
+  private along: WallRun | null = null; /** Once in every jump. */ private walled = false;
   /** Crouched on purpose, 0 to 1; down on a knee, 0 to 1. */
   get ducked() { return clamp(this.duck.x, 0, 1); }
   get kneeling() { return clamp(this.kneel.x, 0, 1); }
@@ -356,6 +362,8 @@ export class Body {
     this.tapped(dt);
     if (this.left && (this.left.t -= dt) <= 0) this.left = null;
     if (this.swing) { this.swingOn(this.swing, dt); return; }
+    if (this.grounded) this.walled = false;
+    if (this.along) { this.runAlong(this.along, dt); return; }
     if (!this.rungs) this.findLadder(dt);
     if (this.rungs) { this.ladderOn(this.rungs, dt); return; }
     this.upHeld = this.input.up; this.downT = 0;
@@ -443,7 +451,7 @@ export class Body {
   /** Is it in a position to handspring away from something at x? */
   canRetreat(from: number) {
     if (this.missing[0] || this.missing[1] || !this.arms) return false;
-    if (this.swing || this.rungs || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
+    if (this.swing || this.along || this.rungs || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
     if (this.turn_ instanceof Handspring && (from - this.x) * this.facing < 0) return false;
     return this.springRoom(Math.sign(this.x - from) || -this.facing);
   }
@@ -470,7 +478,7 @@ export class Body {
   drift(dx: number) { if (!this.swing) this.x += dx; }
   /** Let go of the rope or the ladder. */
   letGoOfRope() {
-    this.rungs = null;
+    this.rungs = this.along = null;
     if (!this.swing) return;
     const { rope } = this.swing; rope.held = null; this.left = { rope, t: .7 }; this.swing = null;
   }
@@ -669,6 +677,30 @@ export class Body {
   }
   /** On the rope: left and right swing it, jump leaves with a backflip (a plain leap without the skill or the room for it), crouch just drops. */
   private upHeld = false; private downT = 0; private slid = false;
+  // ---------- along a wall ----------
+  /** Out of a running jump, over a drop, with a wall beside it: the feet go to the wall. */
+  private meetPanel() {
+    const { x, vx, facing: f, height: h, input } = this, { how } = this.flight;
+    if (this.walled || !this.panels.length || how === 'step' || how === 'fall' || vx * f < RUNS_ALONG || input.move * f <= 0 || input.crouch || h.v > 1.7 || h.v < -2.5 || this.stun > .2) return false;
+    const p = this.panels.find(q => x > q.from && x < q.to && x + f * 1.2 > q.from && x + f * 1.2 < q.to && h.x > q.y + STAND && h.x < q.top - .7); if (!p || h.x - this.ground(x) < STAND + .7) return false;
+    this.along = new WallRun(this.pose, { x: vx, y: h.v }, this.flight.lead < 0 ? this.footwork.foremost : this.flight.lead, lerp(GRIP[0], GRIP[1], this.control) / Math.sqrt(this.heavy), Math.max(Math.abs(vx), input.sprint > .5 ? this.sprintSpeed : this.runSpeed));
+    this.walled = true; this.ledge = null; return true;
+  }
+  private runAlong(on: WallRun, dt: number) {
+    const { input, facing: f, height: h } = this, jump = input.jump && on.t > .15; input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
+    const p = this.pose = on.step(dt, f), px = p.pelvis.x; this.x = px; this.vx = this.lastVx = on.v.x; h.x = p.pelvis.y; h.v = on.v.y; this.grounded = false;
+    this.hand.forEach((q, i) => { q.x.reset(p.hands[i].x); q.y.reset(p.hands[i].y); });
+    this.footwork.carry(p.ankles, p.soles); this.footwork.list.forEach((q, i) => { if (on.feet[i]) q.mode = 'plant'; }); this.floor.reset(this.ground(px));
+    const beside = this.panels.some(q => px + f * .3 > q.from && px + f * .3 < q.to && h.x < q.top - .3), ahead = wallAhead(this.decks.solid, px, f, 6), arrives = h.x - this.ground(px + f * .5) < STAND + .1;
+    if (!jump && beside && !arrives && !on.slipped && !input.crouch && input.move * f > -.1 && !(ahead.d < .45 && ahead.top > h.x - .6)) return;
+    // Off the wall: a kick carries it further, otherwise it drops.
+    this.along = null; this.offX.reset(); this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0;
+    if (jump) { h.v = KICK; this.vx *= 1.1; } else if (!beside && !on.slipped) h.v = Math.max(h.v, 1.6);
+    this.lastVx = this.vx; this.footwork.carry(p.ankles, p.soles);
+    this.ledge = ahead.d < 6 && ahead.top < h.x + .6 ? { edge: px, far: px + f * (ahead.d + .02), top: ahead.top } : null;
+    const left = fallTime(h.v, h.x - (this.ledge ? this.ledge.top : this.ground(px)) - STAND * .93, GRAVITY); this.flight = { since: .1, left, lead: this.footwork.foremost };
+  }
+
   private swingOn(on: Swing, dt: number) {
     const { input } = this, fresh = input.up && !this.upHeld, jump = input.jump && !fresh; // the same key may mean both: on a rope, up is up
     // Crouch: a tap lets go, holding it slides down; already at the bottom there is nothing left to slide.
@@ -1222,6 +1254,7 @@ export class Body {
     if (!this.grounded) {
       if (this.catchRope() || this.catchLedge()) return;
       if (this.meetSlab()) return;
+      if (this.meetPanel()) return;
       this.flyInto();
       h.v -= GRAVITY * dt;
       h.x += h.v * dt;

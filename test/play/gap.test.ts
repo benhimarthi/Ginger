@@ -46,7 +46,7 @@ describe('low gaps', () => {
       for (let k = 0; k < 3000; k++) {
         if (k % 40 === 0) { want = { ...IDLE, move: R() < .15 ? 0 : R() < .7 ? 1 : -1, run: +(R() < .6), sprint: +(R() < .3), jump: R() < .15, flip: R() < .08, forth: R() < .08, back: R() < .08 }; button = R() < .35; }
         if (k % 2 === 0) { const w = { ...want, crouch: button }; stay.apply(w, button, b, p.state === 'up'); Object.assign(b.input, w); want.jump = want.flip = want.forth = want.back = false; }
-        if (R() < .0004) p.blast({ x: b.x + R() * 3 - 1.5, y: .2 }, .5); p.step(DT); expect(Number.isFinite(b.x)).toBe(true); if (p.state === 'up') for (const g of gs) { const { x, y } = b.pose.pelvis; if (inside(b.pose, g) > .5 || y > g.under && x > g.from && x < g.to) bad++; } // a raised leg may brush the wall, the hips never go in
+        if (R() < .0004) p.blast({ x: b.x + R() * 3 - 1.5, y: .2 }, .5); p.step(DT); if (!Number.isFinite(b.x)) bad++; if (p.state === 'up') for (const g of gs) { const { x, y } = b.pose.pelvis; if (inside(b.pose, g) > .5 || y > g.under && x > g.from && x < g.to) bad++; } // a raised leg may brush the wall, the hips never go in
       }
       expect(bad, `seed ${seed}`).toBe(0); if (p.health > 0) { Object.assign(b.input, IDLE); for (let k = 0; k < 1400; k++) p.step(DT); expect(p.state, `seed ${seed}`).toBe('up'); }
     }

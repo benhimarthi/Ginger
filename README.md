@@ -63,6 +63,7 @@ Ways up a tall obstacle are read off six filmed climbs (`src/domain/body/climbs.
 
 - standing in front of it: jump to the edge, step up the wall foot by foot, chest over, a leg kicks out behind, crouched on top;
 - running: a foot on the wall, push down, hang tucked, prop up (`scale` in `moves.ts`, after a drawing);
+- beside a brick wall, over a gap: a running jump goes along the wall until the grip gives out, and a kick carries it on (`wallrun.ts`);
 - sprinting: the run goes on up the wall and over without hanging;
 - caught by the edge after a leap: from 40% mastery both legs are thrown up in front and the body folds over the edge, below that foot by foot;
 - at a platform with nothing underneath (`SLABS` in `terrain.ts`): the legs swing through below it and up in front, straight out, then back and over the edge (`freehang`);
