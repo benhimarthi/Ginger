@@ -1,6 +1,6 @@
 /** Getting about on one leg: a hop for every step. The leg gives, pushes off, and is brought forward in the air; the arms keep the balance. */
 import { SIZE, STAND } from '../anatomy';
-import { clamp, lerp, RAD, smooth, Spring, type Facing, type Vec } from '../math';
+import { clamp, lerp, mix, RAD, smooth, Spring, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
 import type { Ground } from '../terrain';
 import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
@@ -63,6 +63,9 @@ export class Hop {
     const ankle = { x: this.foot.x + this.off.x * (1 - k), y: this.foot.y + SIZE.foot.height + this.off.y * (1 - k) };
     [p.knees[i], p.ankles[i]] = bend(p.hips[i], ankle, SIZE.thigh, SIZE.shin, 1, f);
     this.sole += ((this.air ? -28 * RAD * smooth(1 - this.t / .3) : f * Math.atan(clamp((ground(this.foot.x + .1) - ground(this.foot.x - .06)) / .16, -.8, .8))) - this.sole) * Math.min(1, 18 * dt); p.soles[i] = this.sole;
+    // What is left of the other leg is held up, bent back.
+    const o = 1 - i, a = (14 + 6 * wobble) * RAD, b = a - 78 * RAD, knee = { x: p.hips[o].x + f * Math.sin(a) * SIZE.thigh, y: p.hips[o].y - Math.cos(a) * SIZE.thigh }, end = { x: knee.x + f * Math.sin(b) * SIZE.shin, y: knee.y - Math.cos(b) * SIZE.shin };
+    p.knees[o] = mix(p.knees[o], knee, k); p.ankles[o] = mix(p.ankles[o], end, k); p.soles[o] = lerp(p.soles[o], b, k);
     return p;
   }
 }

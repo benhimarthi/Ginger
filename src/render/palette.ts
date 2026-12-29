@@ -5,6 +5,8 @@ export const COLOR = {
   accent: '#e0401f', info: '#f2b705', rope: '#9a6b2f', dust: '#dccfb6', dustDark: '#b5a283',
   /** A limb from unhurt to nearly torn off: near and far side. */
   hurt: [['#5276ff', '#8a63d8', '#b4539a', '#d14862', '#e0401f'], ['#182f9c', '#47298a', '#6d2570', '#8c2350', '#a52a16']],
+  /** The same for the trunk, and for the head and the feet. */
+  hurtTrunk: ['#1f3fd6', '#5a35b8', '#8a2f8a', '#b0304f', '#cc3018'], hurtSkin: ['#15171c', '#3d1f2e', '#6a2434', '#982a2c', '#cc3018'],
   /** Left behind by a fast move, fresh to nearly gone. */
   shadows: ['#8e9ac4', '#a3add0', '#b8c0db', '#ccd2e6', '#dfe3ef', '#eff1f7'],
 };

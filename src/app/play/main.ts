@@ -24,7 +24,8 @@ import { ViewWindow } from '../shared/view-window';
 
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
-let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS), { brain } = puppet;
+const luck = () => 1 + Math.floor(Math.random() * 2e9);
+let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS), { brain } = puppet; puppet.wounds.seed = luck();
 drawTerrain(shapes, course, SLABS); drawLadders(shapes, LADDERS);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), blasts = blastView(shapes, MAX_GRENADES), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
@@ -63,7 +64,7 @@ type Place = keyof typeof PLACES;
 let at: Place | null = null;
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
   at = at === id ? null : id; const to = at ? PLACES[at] : { x: 0, way: 1 as const };
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS); brain = puppet.brain; tune();
+  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS); brain = puppet.brain; puppet.wounds.seed = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
   for (const k of Object.keys(PLACES) as Place[]) $(k).textContent = k === at ? 'Back to the start' : PLACES[k].name;
 });
@@ -85,9 +86,18 @@ function report() {
   put('device', on ? 'Controller connected.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons.');
   put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
-  const b = puppet.blasted;
-  put('hurt', !b ? '' : puppet.health <= 0 ? `The blast did ${b.damage} damage: out.` + (b.lost ? ` He lost ${b.lost === 'arm' ? 'an arm' : 'a leg'}.` : '') : `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : b.lost ? `. He lost ${b.lost === 'arm' ? 'an arm' : 'a leg'}.` : b.result === 'thrown' ? ', thrown.' : '.'));
+  put('hurt', news());
   put('speed', Math.abs(brain.vx).toFixed(1));
+}
+
+const LOST: Record<string, string> = { belly: 'He was torn off at the hips.', waist: 'He was cut in two at the belly.', chest: 'He was cut in two below the chest.', head: 'He lost his head.', thigh: 'He lost a leg.', shin: 'He lost a leg from the knee down.', foot: 'He lost a foot.', 'upper arm': 'He lost an arm.', forearm: 'He lost a forearm.' };
+/** What the last blast or fall did. */
+function news() {
+  const { blasted: b, fell, dead } = puppet, part = b?.lost ?? fell?.lost, lost = part ? ` ${LOST[part.replace(/^(near|far) /, '')] ?? ''}` : '', end = dead ? ' He is dead. Press “Mend the character”.' : '';
+  if (fell) return `Landed at ${fell.speed.toFixed(0)} m/s: too hard.${lost}${end}`;
+  if (!b) return '';
+  if (puppet.health <= 0) return `The blast did ${b.damage} damage${dead ? '' : ': out'}.${lost}${end}`;
+  return `Blast: ${b.damage} damage` + (b.result === 'recover' ? `. The handsprings took off ${b.saved}.` : lost ? `.${lost}` : b.result === 'thrown' ? ', thrown.' : '.');
 }
 
 // ---------- loop ----------
@@ -101,7 +111,7 @@ shapes.engine.runRenderLoop(() => {
   const up = puppet.state === 'up';
   view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : 0, up ? brain.hanging ? 0 : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.hanging ? .7 : brain.raised ? .45 : 0);
   power.draw(up ? brain.charge : 0, puppet.pose().head);
-  health.draw(puppet.health / 100, puppet.pose().head, puppet.health < 100);
+  health.draw(puppet.health / 100, puppet.pose().head, puppet.health < 100 && !puppet.dead);
   blasts.draw(puppet.grenadeList(), puppet.blasts);
   ropes.draw(puppet.ropes); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real);

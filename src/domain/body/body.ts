@@ -76,6 +76,8 @@ const CRASH = 2.4;
 const CLIMB_MAX = 1.5, VAULT_MAX = 1.25;
 /** How high an edge the hands reach by jumping up to it, and by running up the wall. Anything above is a wall. */
 const JUMP_REACH = 2.4, RUN_REACH = 3.2;
+/** With one arm: how much lower it reaches, how much more effort a climb is, and its pace on a ladder and on a steep slope. */
+const SHORTER = .4, LABOUR = 1.45, ONE_HANDED = .5, ONE_HOLD = .65;
 /** Widest obstacle that is taken at a run. */
 const WIDEST = 1.6, LONGEST_VAULT = 2.9;
 /** Running at an obstacle, seconds away from it: up to here a vault, up to here a backflip. */
@@ -127,7 +129,7 @@ const HEADLONG = .6, HIGH = .9, PLUNGE = 5.2;
 /** Jumping down at least this far, m, the body stretches out; stepping off, a landing faster than this, m/s, takes a hand. */
 const DEEP = .8, STEEP = 6;
 /** Falling for longer than this, s, after stepping off an edge, the arms fly up. Back on the ground it moves on once this little is left to absorb. */
-const FALL_TIME = .55, SETTLED = .55;
+const FALLING = .72, FALL_TIME = .55, SETTLED = .55;
 
 /** Force of a blast that one handspring uses up. */
 const SPEND = .22;
@@ -158,7 +160,7 @@ export class Body {
   crash = 0;
   /** Where it just met a wall in flight, crashing or landing on it, and at what speed, with its direction. */
   struck: { at: Vec; v: number } | null = null;
-  /** Limbs that have come off: near and far leg, near and far arm. */
+  /** Limbs that have come off, or a part of them: near and far leg, near and far arm. */
   readonly missing = [false, false, false, false];
   /** The one leg it has left could not hold the landing: it falls. */
   buckled = false;
@@ -457,9 +459,9 @@ export class Body {
     const climb = this.climb.step(this.grounded ? clamp(rise, -.8, .8) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);
     const slope = slopeOf(this.ground, this.x), scramble = this.scramble.step(this.scrambling(slope) ? 1 : 0, 2.5, 1, dt);
     const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
-    const hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
+    const holds = this.arms < 2 ? lerp(1, ONE_HOLD, scramble) : 1, hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
     this.settling &&= this.grounded && this.absorb > SETTLED && this.jumpT < 0;
-    const want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease : this.pull;
+    const want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease * holds : this.pull;
     // In the air there is little to push against, and nothing at all that slows down a body flying the way it wants to go.
     const grip = !this.grounded && this.flight.over ? 0 : (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : want * this.vx > 0 && Math.abs(want) < Math.abs(this.vx) ? .2 : 1.5) * this.agility * hz * (1 - .7 * this.stun);
     this.stun = Math.max(0, this.stun - dt * 1.3);
@@ -538,7 +540,7 @@ export class Body {
     if (this.height.x > l.top - .12 || Math.hypot(l.far + f * .07 - s.x, l.top - s.y) > HOLDS) return false;
     const o: Obstacle = { d: room, edge: l.far, floor: this.ground(this.x), top: l.top, width: Infinity, beyond: l.top };
     const from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: p.ankles, soles: p.soles, lean: this.lean.x }, v = { x: this.vx, y: this.height.v }, lead = this.footwork.foremost;
-    this.start(this.decks.hollow(l.far, l.top) ? freehang(o, f, lead, from, Math.abs(this.vx), this.toil, v) : this.skilled ? swingUp(o, f, lead, from, v, this.heavy) : haulUp(o, f, lead, from, v, this.heavy, this.level(o, f, CRAWL_ROOM)));
+    this.start(this.decks.hollow(l.far, l.top) ? freehang(o, f, lead, from, Math.abs(this.vx), this.toil, v) : this.skilled && this.arms > 1 ? swingUp(o, f, lead, from, v, this.heavy) : haulUp(o, f, lead, from, v, this.effort, this.level(o, f, CRAWL_ROOM)));
     this.hand.forEach(h => { if ((h.x.x - l.far) * f > -.06) { h.x.reset(l.far + f * Math.max(.02, (h.x.x - l.far) * f)); h.y.reset(Math.max(h.y.x, l.top + .035)); } }); // closed on the edge: they stay
     this.ledge = null; this.grounded = true; this.jumpT = this.rising = -1; this.vx = 0;
     return true;
@@ -557,7 +559,9 @@ export class Body {
     return false;
   }
   /** Weight, and how much longer an unskilled one takes over the hard ones. */
-  private get toil() { return this.heavy * lerp(1.3, 1, clamp(this.control / SKILLED, 0, 1)); }
+  /** Weight as a climb feels it. */
+  private get effort() { return this.heavy * (this.arms === 1 ? LABOUR : 1); }
+  private get toil() { return this.effort * lerp(1.3, 1, clamp(this.control / SKILLED, 0, 1)); }
   /** The nearest rope within `far` metres of the shoulders, and where along it the hands would close. */
   private ropeNear(far: number) {
     if (!this.arms) return null;
@@ -590,7 +594,7 @@ export class Body {
     const drop = input.crouch ? this.downT > QUICK_TAP && !this.slid : held > 0 && held <= QUICK_TAP, off = on.t > .12 && (jump || drop), spring = jump;
     this.upHeld = input.up;
     input.jump = false; this.jumpAsk = this.flipAsk = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
-    const p = this.pose = on.step(dt, clamp(input.move, -1, 1), this.pose, this.heavy, input.up ? 1 : this.downT > QUICK_TAP ? -1 : 0, this.control, this.skilled);
+    const p = this.pose = on.step(dt, clamp(input.move, -1, 1), this.pose, this.heavy, input.up ? 1 : this.downT > QUICK_TAP ? -1 : 0, this.control, this.skilled, this.arms < 2);
     this.x = p.pelvis.x; this.vx = this.lastVx = on.v.x; this.height.x = p.pelvis.y; this.height.v = on.v.y;
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); });
     this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
@@ -626,7 +630,8 @@ export class Body {
     const { input, height: h } = this, { way } = on.spec, fresh = input.up && !this.upHeld, off = input.jump && !fresh && on.aloft; this.upHeld = input.up;
     input.jump = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
     const dir = input.crouch ? -1 : input.up || input.move * way > 0 ? 1 : input.move * way < 0 && !on.aloft ? -1 : 0;
-    on.step(dt, dir, lerp(LADDER[0], LADDER[1], this.control) * (Math.max(input.run, input.sprint) > .5 ? HURRY : 1) / Math.sqrt(this.heavy));
+    on.lone = this.arms > 1 ? -1 : this.missing[2] ? 0 : 1;
+    on.step(dt, dir, lerp(LADDER[0], LADDER[1], this.control) * (this.arms < 2 ? ONE_HANDED : 1) * (Math.max(input.run, input.sprint) > .5 ? HURRY : 1) / Math.sqrt(this.heavy));
     const { pelvis: p, lean, ankles, soles } = on.now();
     h.v = (p.y - h.x) / dt; h.x = p.y; this.vx = (p.x - this.x) / dt; this.x = p.x;
     const c = this.quiet(dt, true);
@@ -646,7 +651,7 @@ export class Body {
     const { d, top } = wallAhead(this.ground, this.x, way, BRACE), v = Math.abs(this.vx);
     if (this.holding && d > REACH) return;
     // Skill enough for this speed: legs forward, and land on the wall instead of against it.
-    if (this.arms && d < BRACE && v > CRASH && v < CRASH + this.control * MASTERY && way === this.facing && this.stun < .3 && top > this.height.x - .1 && this.height.x - this.ground(this.x) > STAND + .1) {
+    if (this.arms && d < BRACE && v > CRASH && v < CRASH + this.control * MASTERY * (this.arms < 2 ? .6 : 1) && way === this.facing && this.stun < .3 && top > this.height.x - .1 && this.height.x - this.ground(this.x) > STAND + .1) {
       this.struck = { at: { x: this.x + way * d, y: this.height.x - .25 }, v: this.vx * .7 }; // the legs take the edge off
       this.perch = { wall: this.x + way * d, way: this.facing, t: 0 };
       return;
@@ -708,14 +713,14 @@ export class Body {
     const { input, facing: way } = this, speed = Math.abs(this.vx), running = speed > (this.walkSpeed + this.runSpeed) / 2;
     if (!this.grounded || this.sliding || this.jumpT >= 0 || input.crouch || input.move * way <= 0 || this.stun > .2 || Object.keys(this.reach).length) { this.climbAsk = false; return; }
     if (!input.jump && !this.climbAsk) return;
-    const under = this.ground(this.x), slab = this.decks.ahead(this.x, way, running ? 2.2 : 1.3, under + 1.6, under + (running ? RUN_REACH : JUMP_REACH));
+    const under = this.ground(this.x), slab = this.decks.ahead(this.x, way, running ? 2.2 : 1.3, under + 1.6, under + (running ? RUN_REACH : JUMP_REACH) - (this.arms < 2 ? SHORTER : 0));
     if (slab && edgeAhead(this.ground, this.x, way, slab.d) >= slab.d - ROOM) { // up to its edge, and up from there
       input.jump = false; this.climbAsk = true;
       if (slab.d - ROOM < (running ? speed * .2 : .1)) this.start(freehang(slab, way, this.footwork.foremost, { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x }, speed, this.toil, null));
       return;
     }
     const o = obstacleAhead(this.ground, this.x, way, running ? Math.min(5, speed * FLIP_TIME + ROOM) : 1.3);
-    if (!o || edgeAhead(this.ground, this.x, way, o.d) < o.d || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH)) { this.climbAsk = false; return; }
+    if (!o || edgeAhead(this.ground, this.x, way, o.d) < o.d || o.top - o.floor > (running ? RUN_REACH : JUMP_REACH) - (this.arms < 2 ? SHORTER : 0)) { this.climbAsk = false; return; }
     const lead = this.footwork.foremost, from = { pelvis: { x: this.x + this.offX.x, y: this.height.x }, ankles: this.footwork.ankles.map(a => ({ ...a })), soles: this.pose.soles, lean: this.lean.x };
     const long = o.width >= WIDEST;
     if (running && (long || !this.skilled || !this.climbAsk) && o.top - o.floor <= VAULT_MAX && o.width < LONGEST_VAULT) {
@@ -734,10 +739,10 @@ export class Body {
     input.jump = false; this.climbAsk = true;
     if (o.top - o.floor > CLIMB_MAX) {
       const flat = running && speed > (this.runSpeed + this.sprintSpeed) / 2;
-      if (running ? o.d - ROOM < speed * .24 : o.d < ROOM + .1 && speed < .5) this.start(flat ? runUp(o, way, lead, from, speed, this.heavy, this.level(o, way, RUN_ROOM)) : running ? scale(o, way, lead, from, speed, this.heavy) : clamber(o, way, lead, from, this.heavy, !this.skilled && this.level(o, way, CRAWL_ROOM)));
+      if (running ? o.d - ROOM < speed * .24 : o.d < ROOM + .1 && speed < .5) this.start(flat ? runUp(o, way, lead, from, speed, this.effort, this.level(o, way, RUN_ROOM)) : running ? scale(o, way, lead, from, speed, this.effort) : clamber(o, way, lead, from, this.effort, !this.skilled && this.level(o, way, CRAWL_ROOM)), flat);
       return;
     }
-    if (o.d < ROOM + .1 && speed < .5) this.start(climb(o, way, lead, from, this.heavy));
+    if (o.d < ROOM + .1 && speed < .5) this.start(climb(o, way, lead, from, this.effort));
   }
   /** The flip button: a backflip backwards when standing or walking; at a run backwards but flying on, at a sprint forwards. At a wall, or without the skill for it, it is the same as jump. */
   private somersault() {
@@ -769,7 +774,10 @@ export class Body {
   }
   /** Is the top level this far in from its edge? */
   private level(o: Obstacle, way: number, far: number) { for (let u = .1; u <= far; u += .1) if (Math.abs(this.ground(o.edge + way * u) - o.top) > .1) return false; return true; }
-  private start(m: Move) { this.move = m; this.climbAsk = false; this.x = m.pelvis.x; this.offX.reset(); }
+  private start(m: Move, sweeps = false) {
+    // Pulling itself up by one arm, it may fail once or twice before it gets there. A run up the wall carries it over.
+    m.falters = this.arms > 1 || sweeps ? 0 : this.control < SKILLED ? 2 : this.control < .8 ? 1 : 0;
+    this.move = m; this.climbAsk = false; this.x = m.pelvis.x; this.offX.reset(); }
   private moveOn(m: Move, dt: number) {
     const { input } = this, way = this.facing, h = this.height;
     m.step(dt, input.move * way < 0); m = this.move = m.settled(input.move * way > 0);
@@ -1116,6 +1124,8 @@ export class Body {
       const fl = this.flight, ahead = fallTime(h.v, h.x - this.ground(px) - STAND * .93, GRAVITY);
       fl.since += dt; if (fl.over && fl.since > fl.over * 1.2) fl.over = undefined; // fell short
       fl.left = fallTime(h.v, h.x - this.ground(px + this.vx * Math.min(1, ahead)) - STAND * .93, GRAVITY);
+      // Past the top of a jump and still a long way up: it is no jump any more, it falls.
+      if (h.v < 0 && fl.how !== 'fall' && !fl.over && fl.left > FALLING && !this.holding) this.flight = { since: fl.left * .5, left: fl.left, lead: fl.lead, how: 'fall', first: fl.lead < 0 ? feet.foremost : fl.lead };
       // A steep face stops it on the way up too, once the legs are folded as far as they go. What it hits is where the head and shoulders are.
       const face = slopeOf(this.ground, px + Math.sign(this.vx) * .6), into = face * this.vx > 0 && Math.abs(face) > HOLD && face * this.vx > h.v && h.x - this.ground(px) < FOLDED;
       if (feet.fly(c, { x: px, y: h.x }, h.v, fl) || into) this.touchDown(c, px, fl.lead, into ? face : undefined, into ? .75 : 1); // folded legs take less

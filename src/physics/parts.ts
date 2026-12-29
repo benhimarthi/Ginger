@@ -28,7 +28,8 @@ export const HEAD = 4;
 export const LIMB = (i: number) => 5 + i * 5;
 /** The parts of each limb, from the body outwards: near and far leg, near and far arm. */
 export const LIMB_PARTS = [[5, 6, 7], [10, 11, 12], [8, 9], [13, 14]];
-export const limbOf = (i: number) => LIMB_PARTS.findIndex(p => p.includes(i));
+/** Is this part the other one, or further out on the same branch of the body? */
+export const hangsOn = (i: number, other: number): boolean => i === other || i > 0 && hangsOn(PARTS[i].parent, other);
 export const MASS = PARTS.reduce((s, p) => s + p.mass, 0);
 export const isFoot = (i: number) => i === 7 || i === 12;
 export const isLeg = (i: number) => (i >= 5 && i <= 7) || (i >= 10 && i <= 12);

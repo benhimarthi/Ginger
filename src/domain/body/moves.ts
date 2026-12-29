@@ -3,7 +3,7 @@
  * Only the paths are written down here, measured from the edge; the limbs get there by IK.
  */
 import { SIZE } from '../anatomy';
-import { clamp, type Facing, type Vec } from '../math';
+import { clamp, lerp, type Facing, type Vec } from '../math';
 import type { Obstacle } from '../terrain';
 
 /** A value at each moment, 0 to 1. */
@@ -24,6 +24,9 @@ export interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: 
 
 export class Move {
   t = 0;
+  /** How many more times the pull fails: nearly up, it sinks back down to hanging and has to start again. */
+  falters = 0;
+  private slipping = false; private hung = Infinity; private from = 0; private rate = 1;
   /** From this many seconds on it goes on as another one, which was the same up to here, unless the player pushes on. */
   fork: { at: number; to: Move } | null = null;
   constructor(private o: Obstacle, private way: Facing, private path: Path, readonly lead: number, /** Speed to go on with. */ readonly leave: number) {}
@@ -32,10 +35,20 @@ export class Move {
   settled(on: boolean): Move {
     const { fork, t, seconds } = this; if (!fork || t * seconds < fork.at) return this;
     this.fork = null; if (on) return this;
-    fork.to.t = t * seconds / fork.to.seconds; return fork.to;
+    const { to } = fork; to.t = t * seconds / to.seconds; to.falters = this.falters; to.slipping = this.slipping; to.hung = this.hung; to.from = this.from; to.rate = this.rate; return to;
   }
   get seconds() { return this.path.seconds; }
-  step(dt: number, back: boolean) { this.t = clamp(this.t + (back && this.t < this.path.back ? -1 : 1) * dt / this.path.seconds, 0, 1); }
+  step(dt: number, back: boolean) {
+    const way = back && this.t < this.path.back ? -1 : 1; this.falter();
+    this.rate = this.slipping ? this.rate + (-.75 - this.rate) * Math.min(1, 9 * dt) : this.rate < way ? Math.min(way, this.rate + 6 * dt) : way;
+    this.t = clamp(this.t + this.rate * dt / this.path.seconds, 0, 1);
+  }
+  private falter() {
+    if (!this.falters) return;
+    const h = this.pelvis.y - this.o.top; this.hung = Math.min(this.hung, h);
+    if (this.slipping) { if (h < lerp(this.from, this.hung, .7)) { this.slipping = false; this.falters--; } }
+    else if (this.hung < -.6 && h > (this.falters % 2 ? -.4 : -.3)) { this.slipping = true; this.from = h; }
+  }
   get done() { return this.t >= 1; }
   private at(x: Key[], y: Key[]): Vec { return { x: this.o.edge + this.way * curve(x, this.t), y: curve(y, this.t) }; }
   get pelvis() { return this.at(this.path.x, this.path.y); }

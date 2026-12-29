@@ -23,6 +23,8 @@ export class Rungs {
   /** Seconds each hand has been holding on. */
   private held = [0, 0];
   private start: { pelvis: Vec; ankles: Vec[]; soles: number[]; lean: number }; private v: Vec;
+  /** Climbing with one hand: which one is gone. While the other reaches, only the feet hold: it stays close and hardly rises. */
+  lone = -1;
   private low = RUNG * 2 + STEP; private high: number; private rail: number;
 
   constructor(readonly spec: LadderSpec, pose: Pose, lean: number, v: Vec, from: 'foot' | 'top' | 'air') {
@@ -45,7 +47,7 @@ export class Rungs {
     if (way) this.dir = way; else if (rest) return;
     if (this.t < SETTLE * .5) return;
     // Every pull takes it up a little faster than the reach that follows.
-    const pulse = this.aloft ? 1 + .3 * Math.sin(2 * Math.PI * (u - .1)) : 1;
+    const pulse = !this.aloft ? 1 : this.lone < 0 ? 1 + .3 * Math.sin(2 * Math.PI * (u - .1)) : this.rung(this.s, this.lone ? .5 : 0, 0).out > .05 ? .75 : 1.25;
     this.s = clamp(this.s + this.dir * speed * pulse * dt, low - ON, high + OVER);
   }
   private in(x: number) { return this.rail + this.spec.way * x; }

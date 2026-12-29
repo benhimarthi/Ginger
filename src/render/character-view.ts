@@ -9,10 +9,6 @@ type Maker = Pick<Shapes, 'box' | 'circle' | 'triangle'>;
 const limb = (S: Maker, hex: string, z: number, w1: number, w2: number) => ({
   a: S.box(hex, z), b: S.box(hex, z), root: S.circle(hex, z, w1 / 2), mid: S.circle(hex, z, (w1 + w2) / 4), end: S.circle(hex, z, w2 / 2), w1, w2,
 });
-type Limb = ReturnType<typeof limb>;
-const drawLimb = (l: Limb, r: Vec, m: Vec, e: Vec) => {
-  span(l.a, r, m, l.w1); span(l.b, m, e, l.w2); put(l.root, r); put(l.mid, m); put(l.end, e);
-};
 
 /** The character, built only from boxes, circles and triangles; or only its outline filled with one colour. */
 export function characterView(shapes: Shapes, flat?: { hex: string; z: number }) {
@@ -29,39 +25,42 @@ export function characterView(shapes: Shapes, flat?: { hex: string; z: number })
   const neck = S.box(COLOR.far, 2.1), skull = S.circle(COLOR.skin, 1.9, SIZE.head), nose = S.triangle(COLOR.skin, 1.9), eye = S.circle(COLOR.white, 1.8, .02);
 
   const bodyMeshes: Mesh[] = [...[...legs, ...arms].flatMap(l => [l.a, l.b, l.root, l.mid, l.end]), ...palms, ...feet.flatMap(q => [q.sole, q.toe]), ...trunk, ...trunkJ, chest, neck, skull, nose, eye];
-  const stumps = flat ? [] : [1.35, 2.05, .55, 2.05].map(z => S.circle(COLOR.accent, z, .05)), ends = flat ? [] : [1.35, 2.55, .55, 2.95].map(z => S.circle(COLOR.accent, z, .045)), shade = [0, 0, 0, 0];
-  [...stumps, ...ends].forEach(m => m.setEnabled(false));
-  /** `wounds`: 0 to 100 for near and far leg, near and far arm. */
+  /** Which shapes show which part, by its number, and in which colours from unhurt to nearly torn off. */
+  const showing: [Mesh[], string[]][] = [[[], []], [[trunk[0]], COLOR.hurtTrunk], [[trunk[1], trunkJ[1]], COLOR.hurtTrunk], [[trunk[2], trunkJ[2], trunkJ[3], chest], COLOR.hurtTrunk], [[skull, nose], COLOR.hurtSkin]];
+  for (const i of [0, 1]) for (const [m, c] of [[[legs[i].a, legs[i].root, legs[i].mid], COLOR.hurt[i]], [[legs[i].b, legs[i].end], COLOR.hurt[i]], [[feet[i].sole, feet[i].toe], COLOR.hurtSkin], [[arms[i].a, arms[i].root, arms[i].mid], COLOR.hurt[i]], [[arms[i].b, arms[i].end], COLOR.hurt[i]]] as [Mesh[], string[]][]) showing.push([m, c]);
+  const shade = showing.map(() => 0);
+  // Where a part came off: a mark on the body and one on the piece.
+  const DEPTH = [0, 1.8, 1.8, 1.8, 1.8, 1.35, 1.35, 1.25, .55, .55, 2.05, 2.55, 2.45, 2.05, 2.95], WIDE = [0, .085, .085, .08, .045, .052, .045, .035, .045, .04, .052, .045, .035, .045, .04];
+  const marks = flat ? [] : WIDE.map((r, i) => (i ? [S.circle(COLOR.accent, DEPTH[i], r), S.circle(COLOR.accent, i === 10 || i === 13 ? DEPTH[i] + .5 : DEPTH[i], r)] : []));
+  marks.flat().forEach(m => m.setEnabled(false)); let cut = false;
+  /** `wounds`: 0 to 100 for every part. */
   const draw = (p: Pose, wounds?: readonly number[]) => {
-    const f = p.facing;
-    wounds?.forEach((w, i) => { // the more a limb has been through, the redder
-      const k = Math.min(4, Math.floor(w / 25 + .4)); if (k === shade[i]) return; shade[i] = k; const l = (i < 2 ? legs : arms)[i % 2];
-      for (const m of [l.a, l.b, l.root, l.mid, l.end]) shapes.tint(m, COLOR.hurt[i % 2][k]);
+    const f = p.facing, { torn } = p, s = p.spine, far = (part: number, joined: Vec) => torn?.ends[part] ?? joined;
+    wounds?.forEach((w, i) => { // the more a part has been through, the redder
+      const k = Math.min(4, Math.floor(w / 25 + .4)); if (k !== shade[i] && showing[i][0].length) { shade[i] = k; showing[i][0].forEach(m => shapes.tint(m, showing[i][1][k])); }
     });
-    stumps.forEach((m, i) => { // where one came off: a mark on the body and one on the limb
-      const on = !!p.torn?.[i]; m.setEnabled(on); ends[i].setEnabled(on); if (!on) return;
-      const a = p.spine[2], b = p.spine[3]; put(m, i < 2 ? { x: p.pelvis.x, y: p.pelvis.y - .05 } : { x: a.x + (b.x - a.x) * .8, y: a.y + (b.y - a.y) * .8 }); put(ends[i], i < 2 ? p.hips[i] : p.shoulders[i - 2]);
-    });
+    if (cut || torn) marks.forEach((m, i) => { const b = torn?.breaks.find(q => q.part === i); m.forEach((c, k) => { c.setEnabled(!!b); if (b) put(c, k ? b.piece : b.body); }); });
+    cut = !!torn;
     for (const i of [0, 1]) {
-      drawLimb(legs[i], p.hips[i], p.knees[i], p.ankles[i]);
-      drawLimb(arms[i], p.shoulders[i], p.elbows[i], p.hands[i]);
+      const n = 5 + i * 5, { a, b, root, mid, end, w1, w2 } = legs[i], arm = arms[i], knee = far(n, p.knees[i]), ankle = far(n + 1, p.ankles[i]), elbow = far(n + 3, p.elbows[i]);
+      span(a, p.hips[i], knee, w1); span(b, p.knees[i], ankle, w2); put(root, p.hips[i]); put(mid, knee); put(end, ankle);
+      span(arm.a, p.shoulders[i], elbow, arm.w1); span(arm.b, p.elbows[i], p.hands[i], arm.w2); put(arm.root, p.shoulders[i]); put(arm.mid, elbow); put(arm.end, p.hands[i]);
       put(palms[i], p.hands[i]);
-      const f = p.torn?.[i] || p.facing, a = p.soles[i] * f, k = p.ankles[i], F = SIZE.foot;
-      const at = (x: number, y: number): Vec => ({ x: k.x + f * x * Math.cos(a) - y * Math.sin(a), y: k.y + f * x * Math.sin(a) + y * Math.cos(a) });
+      const f = torn?.loose[n + 2] || p.facing, sole = p.soles[i] * f, k = p.ankles[i], F = SIZE.foot;
+      const at = (x: number, y: number): Vec => ({ x: k.x + f * x * Math.cos(sole) - y * Math.sin(sole), y: k.y + f * x * Math.sin(sole) + y * Math.cos(sole) });
       const front = .1;
-      put(feet[i].sole, at((front - F.heel) / 2, -.0475), a); feet[i].sole.scaling.set(front + F.heel, .065, 1);
+      put(feet[i].sole, at((front - F.heel) / 2, -.0475), sole); feet[i].sole.scaling.set(front + F.heel, .065, 1);
       const len = F.toe - front;
-      put(feet[i].toe, at(front + len / 3, -.0475), a); feet[i].toe.scaling.set(f * len / 1.5, .0325 / .866, 1);
+      put(feet[i].toe, at(front + len / 3, -.0475), sole); feet[i].toe.scaling.set(f * len / 1.5, .0325 / .866, 1);
     }
-    trunk.forEach((m, i) => span(m, p.spine[i], p.spine[i + 1], trunkW[i]));
-    trunkJ.forEach((m, i) => put(m, p.spine[i]));
-    const s = p.spine;
+    trunk.forEach((m, i) => span(m, s[i], far(i + 1, s[i + 1]), trunkW[i]));
+    trunkJ.forEach((m, i) => put(m, i ? s[i] : p.pelvis));
     put(chest, { x: s[2].x + (s[3].x - s[2].x) * .55 + f * .01, y: s[2].y + (s[3].y - s[2].y) * .55 });
-    span(neck, s[3], p.head, .085);
+    const c = Math.cos(p.headAngle), n = Math.sin(p.headAngle), fh = torn?.loose[4] || f;
+    const hd = (x: number, y: number): Vec => ({ x: p.head.x + fh * (x * c + y * n), y: p.head.y - x * n + y * c });
+    span(neck, torn?.breaks.find(q => q.part === 4)?.piece ?? s[3], p.head, .085);
     put(skull, p.head);
-    const c = Math.cos(p.headAngle), n = Math.sin(p.headAngle);
-    const hd = (x: number, y: number): Vec => ({ x: p.head.x + f * (x * c + y * n), y: p.head.y - x * n + y * c });
-    put(nose, hd(SIZE.head + .005, -.012), -p.headAngle * f); nose.scaling.set(f * .03, .03, 1);
+    put(nose, hd(SIZE.head + .005, -.012), -p.headAngle * fh); nose.scaling.set(fh * .03, .03, 1);
     put(eye, hd(.062, .025));
   };
   const fade = (alpha: number) => bodyMeshes.forEach(m => { m.visibility = alpha; });

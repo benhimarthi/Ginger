@@ -15,9 +15,9 @@ import { clamp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math'
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
 import { EDGE, outline, surface, type Slab, wallAhead, wayOut, type Ground } from '../domain/terrain';
-import { LIMBS, Wounds } from '../domain/wounds';
+import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
-import { HEAD, HOPS, isFoot, isLeg, LIMB, limbOf, LIMB_PARTS, MASS, PARTS } from './parts';
+import { HEAD, HOPS, isFoot, isLeg, LIMB, hangsOn, LIMB_PARTS, MASS, PARTS } from './parts';
 
 const F = SIZE.foot;
 export interface Collider { points: Vec[]; strength: number | null }
@@ -26,10 +26,13 @@ export const MAX_BALLS = 10, MAX_GRENADES = 6;
 const OUT = 3.5, HEAL = 5;
 export type State = 'up' | 'down' | 'rising';
 
+/** Force of a blast that can tear off two parts at once. */
+const HUGE = 1.1;
+
 export class Puppet {
   private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
   brain: Body;
-  private parts: Rigid[] = [];
+  readonly parts: Rigid[] = [];
   private balls: { body: Rigid; r: number; life: number }[] = [];
   /** 1 = full control of that part, 0 = limp. */
   strength = PARTS.map(() => 1);
@@ -47,9 +50,11 @@ export class Puppet {
   /** Explosions still to be seen. */
   blasts: { at: Vec; age: number; size: number }[] = [];
   private unhurt = 0;
-  /** What each limb has been through, and which have come off: 0 = on, otherwise the way the body faced. The same rigidbodies go on as loose pieces. */
+  /** What each part has been through, and which have come off: 0 = on, otherwise the way the body faced. The same rigidbodies go on as loose pieces. */
   readonly wounds = new Wounds();
-  readonly torn = Array<Facing | 0>(LIMBS).fill(0);
+  readonly loose = PARTS.map((): Facing | 0 => 0);
+  /** Parts whose own joint is broken. */
+  readonly broken = new Set<number>();
   private roots: { a: Vec; b: Vec }[] = [];
 
   private joints: RevoluteJoint[] = [];
@@ -73,6 +78,8 @@ export class Puppet {
   /** Where the body just hit a wall in flight, or null. */
   struck: Body['struck'] = null;
   private falling = 0;
+  /** The last landing that hurt: how fast, and what it broke. */
+  fell: { speed: number; lost?: string } | null = null;
   /** Ropes hanging in this world. */
   readonly ropes: Rope[];
 
@@ -120,27 +127,37 @@ export class Puppet {
       add(new Polygon([{ x: -f * F.heel, y: -F.height }, { x: f * F.toe, y: -F.height }, { x: f * .1, y: -.02 }, { x: -f * F.heel, y: -.02 }]), .013);
     } else add(new Box(p.width / 2, p.len / 2, { x: 0, y: (p.up ? 1 : -1) * p.len / 2 }), p.width * p.len);
   }
-  /** Has this part come off with its limb? */
-  private off(i: number) { const l = limbOf(i); return l >= 0 && this.torn[l] !== 0; }
+  /** Has this part come off, by itself or with what it hangs on? */
+  private off(i: number) { return this.loose[i] !== 0; }
   /** The way a part faces: a lost one keeps what it had. */
-  private side(i: number): Facing { const l = limbOf(i); return l >= 0 && this.torn[l] || this.facing; }
-  /** Break the joint a limb hangs on. */
-  private tear(l: number) {
-    const root = LIMB_PARTS[l][0], j = this.joints[root] as any; if (this.torn[l]) return;
-    this.roots[l] = { a: { x: j.m_localAnchorA.x, y: j.m_localAnchorA.y }, b: { x: j.m_localAnchorB.x, y: j.m_localAnchorB.y } };
-    this.world.destroyJoint(j); this.joints[root] = null!; this.torn[l] = this.facing; this.brain.missing[l] = true; if (this.clutch) { delete this.brain.targets.hand0; this.clutch = null; }
-    for (const i of LIMB_PARTS[l].slice(1)) { this.joints[i].setMaxMotorTorque(1.5); this.joints[i].setMotorSpeed(0); this.joints[i].enableLimit(true); }
-  }
-  /** Every limb back on, as new. */
-  mend() {
-    this.wounds.heal(); if (!this.torn.some(Boolean)) return;
-    const at = this.parts[0].getPosition(), f = this.brain.facing;
-    this.torn.forEach((t, l) => {
-      if (!t) return; const root = LIMB_PARTS[l][0], { a, b } = this.roots[l]; this.torn[l] = 0; this.brain.missing[l] = false;
-      const j = new RevoluteJoint({ enableMotor: true, enableLimit: true, maxMotorTorque: PARTS[root].torque, localAnchorA: a, localAnchorB: b } as any, this.parts[PARTS[root].parent], this.parts[root]); (j as any).m_referenceAngle = 0; this.world.createJoint(j); this.joints[root] = j;
-      for (const i of LIMB_PARTS[l]) if (isFoot(i)) this.shape(i);
+  private side(i: number): Facing { return this.loose[i] || this.facing; }
+  /** Without its head, or in two halves, it is dead. */
+  get dead() { return [1, 2, 3, HEAD].some(i => this.broken.has(i)); }
+  /** Break the joint a part hangs on. */
+  sever(part: number) {
+    const j = this.joints[part] as any; if (!j) return;
+    this.roots[part] = { a: { x: j.m_localAnchorA.x, y: j.m_localAnchorA.y }, b: { x: j.m_localAnchorB.x, y: j.m_localAnchorB.y } };
+    this.world.destroyJoint(j); this.joints[part] = null!; this.broken.add(part);
+    if (this.clutch) { delete this.brain.targets.hand0; this.clutch = null; }
+    PARTS.forEach((_, i) => {
+      if (this.off(i) || !hangsOn(i, part)) return;
+      this.loose[i] = this.facing; const q = this.joints[i]; if (q) { q.setMaxMotorTorque(1.5); q.setMotorSpeed(0); q.enableLimit(true); }
     });
+    if (part === HEAD) this.parts[HEAD].setAngularDamping(2.5); // or it would roll for ever
+    LIMB_PARTS.forEach((p, l) => { this.brain.missing[l] = p.some(i => this.off(i)); });
+    if (this.dead) { this.health = 0; if (this.state !== 'down') this.fall(0); }
+  }
+  /** Everything back on, as new. */
+  mend() {
+    this.wounds.heal(); this.blasted = this.fell = null; if (!this.broken.size) return;
+    const at = this.parts[0].getPosition(), f = this.brain.facing;
+    for (const i of this.broken) {
+      const { a, b } = this.roots[i], j = new RevoluteJoint({ enableMotor: true, enableLimit: true, maxMotorTorque: PARTS[i].torque, localAnchorA: a, localAnchorB: b } as any, this.parts[PARTS[i].parent], this.parts[i]);
+      (j as any).m_referenceAngle = 0; this.world.createJoint(j); this.joints[i] = j;
+    }
+    this.broken.clear(); this.loose.fill(0); this.brain.missing.fill(false); this.parts[HEAD].setAngularDamping(.4); for (const i of [7, 12]) this.shape(i);
     // Set down whole, in a crouch.
+    Object.assign(this.brain.input, { jump: false, flip: false, forth: false, back: false });
     this.brain.place(at.x, f, .6); this.brain.step(1 / 120); this.aim(this.brain.pose); this.turnTo(f); this.setRanges();
     this.parts.forEach((q, i) => { const g = this.goals[i]; q.setTransform(g.pos, g.ang); q.setLinearVelocity({ x: 0, y: 0 }); q.setAngularVelocity(0); });
     this.strength = PARTS.map(() => 1); this.state = 'up'; this.lost = this.timer = 0; this.health = 100;
@@ -192,14 +209,14 @@ export class Puppet {
       const b = this.parts[i];
       b.applyLinearImpulse({ x: ux * share, y: uy * share }, i === part ? at : b.getWorldCenter(), true);
       left -= share; i = PARTS[i].parent;
-      if (i < 0) break;
+      if (i < 0 || !this.joints[part] && part) break;
     }
     this.react(part, j);
   }
   /** j is what arrived now, mag the size of the whole hit so far. */
   private react(part: number, j: Vec, mag = Math.hypot(j.x, j.y)) {
-    const heavy = this.brain.heavy, limb = limbOf(part); if (this.off(part)) return;
-    if (limb >= 0) this.wounds.knock(limb, Math.hypot(j.x, j.y));
+    const heavy = this.brain.heavy; if (this.off(part)) return;
+    this.wounds.knock(part, Math.hypot(j.x, j.y));
     const sev = clamp(mag / 90 / heavy, 0, 1.4);
     this.last = { part, impulse: mag, result: sev < .18 ? 'absorbed' : sev < .5 ? 'flinch' : 'stagger' };
     // Shock: full at the hit, fading joint by joint.
@@ -263,15 +280,16 @@ export class Puppet {
     const b = this.brain, c = this.parts[1].getWorldCenter(), force = blastForce(this.ground, at, c, size), alive = this.health > 0;
     const o = outcome(force, b.control, alive && this.state === 'up' && b.canRetreat(at.x));
     if (o.result === 'nothing') return;
-    const lost = this.wounds.blast(this.ground, at, this.torn.map((t, l) => (t ? null : this.centre(LIMB_PARTS[l][1]))), size, o.damage / Math.max(1, o.damage + o.saved));
-    if (lost >= 0) o.result = 'thrown';
-    this.blasted = lost >= 0 ? { ...o, lost: lost < 2 ? 'leg' : 'arm' } : o; this.unhurt = 0; this.health = Math.max(0, this.health - o.damage);
+    const dead = this.dead, whole = PARTS.map((_, i) => (!i || this.broken.has(i) || this.off(i) && !dead ? null : this.centre(i)));
+    const lost = this.wounds.blast(this.ground, at, whole, size, o.damage / Math.max(1, o.damage + o.saved), dead ? 3 : force > HUGE ? 2 : 1);
+    if (lost.length) o.result = 'thrown';
+    this.blasted = lost.length ? { ...o, lost: PARTS[lost[0]].name } : o; this.fell = null; this.unhurt = 0; this.health = Math.max(0, this.health - o.damage);
     const way = Math.sign(c.x - at.x) || -b.facing;
     if (this.health > 0 && this.state === 'up' && o.result === 'recover') { b.retreat(at.x, force); return; }
     if (this.health > 0 && this.state === 'up' && o.result === 'stagger') { b.shove(way * force * 7, force * 2); return; }
     if (this.state !== 'down') this.fall(0);
     this.timer = 0; this.last.result = this.health > 0 ? 'thrown by a blast' : 'out';
-    if (lost >= 0) this.tear(lost);
+    lost.forEach(i => this.sever(i));
     // Thrown: the shock wave pushes every part away from it, and off the ground.
     for (const [i, q] of this.parts.entries()) {
       const far = this.off(i) ? 1.35 : 1, p = q.getWorldCenter(), d = Math.hypot(p.x - at.x, p.y - at.y) || 1, v = q.getLinearVelocity(), k = 8 * Math.min(1.3, force) * far;
@@ -357,10 +375,22 @@ export class Puppet {
   /** On its feet the brain knows; a loose body has landed when the ground has taken most of the speed it fell with. */
   private feelLanding() {
     const l = this.landed, b = this.brain; l.hit = 0;
-    if (this.state !== 'down') { this.falling = 0; if (b.landed) Object.assign(l, { hit: b.landed, x: b.x, y: b.pose.pelvis.y, vx: b.vx }); return; }
+    if (this.state !== 'down') { this.falling = 0; if (b.landed) { Object.assign(l, { hit: b.landed, x: b.x, y: b.pose.pelvis.y, vx: b.vx }); this.crunch(b.landed, false); } return; }
     const v = this.parts[0].getLinearVelocity(), at = this.parts[0].getWorldCenter(), down = -v.y;
     if (down > this.falling) { this.falling = down; return; }
-    if (down < this.falling * .5) { if (this.falling > 1) Object.assign(l, { hit: this.falling, x: at.x, y: at.y, vx: v.x }); this.falling = 0; }
+    if (down < this.falling * .5) { if (this.falling > 1) { Object.assign(l, { hit: this.falling, x: at.x, y: at.y, vx: v.x }); if (this.timer > .25) this.crunch(this.falling, true); /* not once more for the landing that knocked it down */ } this.falling = 0; }
+  }
+  /** A landing from high up hurts what it lands on: the legs, or lying limp whatever is lowest. Too much, and it goes down, or something breaks. */
+  private crunch(speed: number, limp: boolean) {
+    const b = this.brain, how = { limp, mastery: b.control, rolling: b.rolling || b.flipping, heavy: b.heavy };
+    if (this.dead || speed <= Wounds.harmless(how)) return;
+    const share = PARTS.map((_, i) => {
+      if (!i || this.off(i)) return 0; if (!limp) return isLeg(i) ? 1 : 0;
+      const c = this.centre(i); return clamp(1.2 - (c.y - this.top(c)) * 2.5, 0, 1);
+    });
+    const lost = this.wounds.land(speed, share, how); this.fell = { speed, lost: lost.length ? PARTS[lost[0]].name : undefined }; this.blasted = null;
+    if (!limp && (lost.length || speed > Wounds.harmless(how) + 1.5)) { this.fall(0); this.last.result = 'landed too hard'; }
+    lost.forEach(i => this.sever(i));
   }
   private regain(dt: number) {
     this.hold -= dt; this.turning -= dt;
@@ -440,7 +470,7 @@ export class Puppet {
   /** Loose limbs do not always collide with the ground: stop any about to go through it, and bring back any that did. */
   private floor(dt: number) {
     this.parts.forEach((b, i) => {
-      const len = PARTS[i].len * (PARTS[i].up ? 1 : -1), pts = isFoot(i) ? [[-F.heel * this.side(i), -F.height], [F.toe * this.side(i), -F.height]] : [[0, 0], [0, len]];
+      const len = PARTS[i].len * (PARTS[i].up ? 1 : -1), pts = i === HEAD && this.broken.has(HEAD) ? [[0, len]] : isFoot(i) ? [[-F.heel * this.side(i), -F.height], [F.toe * this.side(i), -F.height]] : [[0, 0], [0, len]];
       const thick = i === HEAD ? SIZE.head : i < HEAD ? PARTS[i].width * .45 : 0;
       let deep = 0, side = 0, soon = 0;
       for (const [x, y] of pts) {
@@ -481,6 +511,7 @@ export class Puppet {
     });
   }
   private lie(dt: number) {
+    if (this.dead) return;
     if (this.health <= 0) { if (this.timer < OUT) return; this.health = 100; }
     let e = 0;
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); e += PARTS[i].mass / MASS * Math.hypot(v.x, v.y); });
@@ -504,15 +535,25 @@ export class Puppet {
   /** The pose with limbs that are gone put where they would be, stretched out from the body: the brain plans with all four. */
   private whole(): Pose {
     const p = this.pose(), out = (from: Vec, a: Vec, b: Vec, l1: number, l2: number) => { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (b.x - a.x) / d, y: (b.y - a.y) / d }; return [l1, l1 + l2].map(l => ({ x: from.x + u.x * l, y: from.y + u.y * l })); };
-    const sh = this.parts[3].getWorldPoint({ x: 0, y: SIZE.spine[2] * .8 }), s = { x: sh.x, y: sh.y };
+    const sh = this.parts[3].getWorldPoint({ x: 0, y: SIZE.spine[2] * .8 }), s = { x: sh.x, y: sh.y }, on = (from: Vec, to: Vec, l: number) => out(to, from, to, l, 0)[0];
     for (const i of [0, 1]) {
-      if (this.torn[i]) { p.hips[i] = { ...p.pelvis }; [p.knees[i], p.ankles[i]] = out(p.pelvis, p.spine[2], p.pelvis, SIZE.thigh, SIZE.shin); p.soles[i] = p.tilt; }
-      if (this.torn[i + 2]) { p.shoulders[i] = s; [p.elbows[i], p.hands[i]] = out(s, p.spine[3], p.pelvis, SIZE.upper, SIZE.fore); }
+      const t = LIMB(i), end = (k: number) => this.far(k);
+      if (this.off(t)) { p.hips[i] = { ...p.pelvis }; [p.knees[i], p.ankles[i]] = out(p.pelvis, p.spine[2], p.pelvis, SIZE.thigh, SIZE.shin); p.soles[i] = p.tilt; }
+      else if (this.off(t + 1)) { p.knees[i] = end(t); p.ankles[i] = on(p.hips[i], p.knees[i], SIZE.shin); p.soles[i] = p.tilt; }
+      else if (this.off(t + 2)) { p.ankles[i] = end(t + 1); p.soles[i] = this.parts[t + 1].getAngle() * this.facing; }
+      if (this.off(t + 3)) { p.shoulders[i] = s; [p.elbows[i], p.hands[i]] = out(s, p.spine[3], p.pelvis, SIZE.upper, SIZE.fore); }
+      else if (this.off(t + 4)) { p.elbows[i] = end(t + 3); p.hands[i] = on(p.shoulders[i], p.elbows[i], SIZE.fore); }
     }
     return { ...p, torn: undefined };
   }
 
   // ---------- what to draw ----------
+  /** The end of a part away from the hips. */
+  private far(i: number): Vec { const p = PARTS[i], v = this.parts[i].getWorldPoint({ x: 0, y: p.up ? p.len : -p.len }); return { x: v.x, y: v.y }; }
+  private torn(): Pose['torn'] {
+    if (!this.broken.size) return undefined;
+    return { loose: this.loose, ends: PARTS.map((_, i) => this.far(i)), breaks: [...this.broken].map(part => { const { a, b } = this.roots[part], u = this.parts[PARTS[part].parent].getWorldPoint(a), v = this.parts[part].getWorldPoint(b); return { part, body: { x: u.x, y: u.y }, piece: { x: v.x, y: v.y } }; }) };
+  }
   pose(): Pose {
     const P = this.parts, at = (i: number, x: number, y: number): Vec => { const v = P[i].getWorldPoint({ x, y }); return { x: v.x, y: v.y }; };
     const o = (i: number) => at(i, 0, 0), g = this.brain.pose, f = this.facing;
@@ -521,10 +562,10 @@ export class Puppet {
     let m = 0; P.forEach((b, i) => { if (this.off(i)) return; const c = b.getWorldCenter(), w = PARTS[i].mass; m += w; cx += c.x * w; cy += c.y * w; }); cx /= m; cy /= m;
     return {
       facing: f, pelvis: o(0), tilt: -P[0].getAngle() * f, spine: [o(1), o(2), o(3), at(3, 0, SIZE.spine[2])],
-      head: { x: head.x + f * .02, y: head.y }, headAngle: -(P[HEAD].getAngle() + (this.state === 'down' ? 0 : this.headTurn)) * f,
+      head: { x: head.x + f * .02, y: head.y }, headAngle: -(P[HEAD].getAngle() + (this.state === 'down' ? 0 : this.headTurn)) * this.side(HEAD),
       hips: both(l => o(l)), knees: both(l => o(l + 1)), ankles: both(l => o(l + 2)), soles: [P[7].getAngle() * this.side(7), P[12].getAngle() * this.side(12)],
       shoulders: both(l => o(l + 3)), elbows: both(l => o(l + 4)), hands: both(l => at(l + 4, 0, -SIZE.fore)),
-      torn: this.torn.some(Boolean) ? this.torn : undefined,
+      torn: this.torn(),
       com: { x: cx, y: cy }, support: this.state === 'up' ? g.support : null,
     };
   }

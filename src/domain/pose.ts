@@ -11,8 +11,8 @@ export interface Pose {
   hips: Vec[]; knees: Vec[]; ankles: Vec[]; soles: number[];
   shoulders: Vec[]; elbows: Vec[]; hands: Vec[];
   com: Vec; support: [number, number] | null;
-  /** Limbs that have come off, near and far leg, near and far arm: 0 = still on, otherwise the way the body faced when it lost it. Their joints are where they lie. */
-  torn?: readonly number[];
+  /** Set once something has come off. */
+  torn?: Torn;
 }
 export interface Commands {
   /** -1 (left) to 1 (right), as a share of walking speed. */
@@ -35,3 +35,13 @@ export interface Commands {
   charge: boolean;
 }
 export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, jump: false, charge: false, flip: false, forth: false, back: false, up: false };
+
+/** A body in pieces, by the numbers of its parts. */
+export interface Torn {
+  /** Parts no longer joined to the hips: 0 = still on, otherwise the way the body faced when it lost them. */
+  loose: readonly number[];
+  /** Far end of every part: the next one may not be there any more. */
+  ends: readonly Vec[];
+  /** Broken joints: the part that came off, and where on the body and on the part. */
+  breaks: { part: number; body: Vec; piece: Vec }[];
+}

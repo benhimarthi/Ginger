@@ -61,19 +61,19 @@ export class Swing {
   /** Hanging as low as it can. */
   get lowest() { return this.s >= this.top - .02; }
   /** Up hand over hand for as long as it is asked to, a round at a time; or sliding down. */
-  private climb(dt: number, way: number, seconds: number, armsOnly: boolean) {
+  private climb(dt: number, way: number, seconds: number, armsOnly: boolean, slips: number) {
     const { grips, top } = this;
     if (this.round < 0 && way > 0 && this.s <= top + .001 && this.s - ROUND >= HIGHEST && grips.every(h => h.t >= 1)) { this.round = 0; this.base = this.s; this.armsOnly = armsOnly; }
     this.busy = clamp(this.busy + (this.round >= 0 ? dt : -dt) / .16, 0, 1);
     if (this.round < 0) {
-      if (way < 0 && this.s < top) { const to = Math.min(top, this.s + SLIDE * dt * smooth(this.t / .2)); grips.forEach((h, i) => { h.s = h.from = to + i * HANDS; h.t = 1; }); this.s = to; }
+      const down = way < 0 ? SLIDE : way > 0 ? 0 : slips; if (down && this.s < top) { const to = Math.min(top, this.s + down * dt * smooth(this.t / .2)); grips.forEach((h, i) => { h.s = h.from = to + i * HANDS; h.t = 1; }); this.s = to; }
       return;
     }
     const q = this.round = Math.min(1, this.round + dt / seconds), up = (from: number, until: number) => this.base - ROUND * smooth((q - from) / (until - from));
     const [body, high, low] = this.armsOnly ? [this.base - ROUND * q, up(.5, 1), up(0, .5)] : [up(.36, .72), up(.64, .82), up(.8, 1)];
     this.s = body; [high, low + HANDS].forEach((s, i) => { grips[i].s = grips[i].from = s; grips[i].t = 1; });
     if (this.armsOnly) this.tread += dt / seconds;
-    if (q >= 1) { this.round = -1; if (way > 0) this.climb(0, way, seconds, armsOnly); }
+    if (q >= 1) { this.round = -1; if (way > 0) this.climb(0, way, seconds, armsOnly, slips); }
   }
   /** From the fixed point to the weight. */
   private get arm() { return this.s + BODY; }
@@ -83,11 +83,11 @@ export class Swing {
   private shoulder(): Vec { const p = this.point(this.s), a = this.lean.x; return { x: p.x + Math.sin(a) * DROP - this.f * Math.cos(a) * BEHIND, y: p.y - Math.cos(a) * DROP - this.f * Math.sin(a) * BEHIND }; }
   shove(dv: number) { this.turning += dv * Math.cos(this.angle) / this.arm; }
 
-  /** `climb`: 1 = up, -1 = down. `control` = mastery: from `skilled` on the arms alone do it, and the more of it the quicker. */
-  step(dt: number, move: number, pose: Pose, heavy: number, climb = 0, control = 0, skilled = false): Pose {
+  /** `climb`: 1 = up, -1 = down. `control` = mastery: from `skilled` on the arms alone do it, and the more of it the quicker. With one arm the legs must help, it takes longer, and without great mastery the hand slips slowly down. */
+  step(dt: number, move: number, pose: Pose, heavy: number, climb = 0, control = 0, skilled = false, oneArm = false): Pose {
     const f = pose.facing, long = this.arm; this.t += dt;
     if (this.s > this.top) { this.s = Math.max(this.top, this.s - CLIMB * dt); this.turning *= (long / this.arm) ** 2; } // shorter, it turns faster
-    else { this.climb(dt, climb, (skilled ? lerp(.8, .5, clamp((control - .4) / .6, 0, 1)) : lerp(1.15, .9, control / .4)) * Math.sqrt(heavy), skilled); this.turning *= long / this.arm; } // on a short rope it would soon go round and round: it keeps its speed, not more
+    else { this.climb(dt, climb, (skilled ? lerp(.8, .5, clamp((control - .4) / .6, 0, 1)) : lerp(1.15, .9, control / .4)) * Math.sqrt(heavy) * (oneArm ? 1.9 : 1), skilled && !oneArm, oneArm ? lerp(.3, 0, clamp(control / .8, 0, 1)) : 0); this.turning *= long / this.arm; } // on a short rope it would soon go round and round: it keeps its speed, not more
     const slow = Math.abs(this.turning) < .12, along = move * this.turning >= 0 || slow;
     if (move && along) this.turning += move * PUSH * Math.max(0, 1 - (this.reach / WIDEST) ** 4) * dt / Math.sqrt(heavy);
     this.turning += (-this.g / this.arm * Math.sin(this.angle) - this.turning * (AIR + (this.reach > 80 * RAD ? 1.5 : 0))) * dt;
