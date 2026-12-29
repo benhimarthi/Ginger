@@ -47,7 +47,7 @@ import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { Creep, LIES } from './creep';
 import { Grapple } from './grapple';
 import { Zip } from './zip';
-import { Gun, BARREL, CARBINE, PISTOL, SHOTGUN } from './gun';
+import { Gun, AK47, BARREL, CARBINE, PISTOL, SHOTGUN } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
 import { Water, type Pool } from '../water';
@@ -461,7 +461,7 @@ export class Body {
     this.act(dt); this.hookOn(dt); this.gunOn(dt); if (!this.taut) input.move = move;
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
-  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN)]; gun = this.guns[0]; private next: Gun | null = null;
+  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN), new Gun(AK47)]; gun = this.guns[0]; private next: Gun | null = null;
   /** Bodies he could shoot at. */
   foes: readonly Vec[] = [];
   /** Where to point it, from the shoulders. */
@@ -487,7 +487,7 @@ export class Body {
     if (!gun.drawn && !(able && (input.pointing || fire || gun.raised))) { gun.fired = null; gun.clicked = false; gun.step(dt, p, { able: false, point: null, holds: false, fire: false, arms: [false, false], skill: 1, moves: 0, heavy: 1, any: () => .5 }); return; }
     // Hips and legs go on with what they do; only what is above them leans into the shot, and back with the kick.
     const k = smooth(gun.out), q = this.pose = leaned(this.pose, k * (LEANS - gun.points * .14 - 3.2 * gun.pushed), k * .22);
-    gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: input.pointing || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any(), away });
+    gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: input.pointing || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any(), away, pulls: input.pointing && !wrong && !away });
   }
   /** Asked for while he still turns round. */
   private later = false;

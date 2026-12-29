@@ -11,6 +11,8 @@ export interface Firearm {
   again: number; loads: readonly [number, number];
   /** Worked by hand after each shot: the bolt, or the pump under the barrel, and the seconds that takes a beginner and a master; `loads` is then the time for one round, and he can stop to shoot. Without, it does both by itself. */
   action?: 'bolt' | 'pump'; works?: readonly [number, number];
+  /** It goes on firing as long as the trigger is held; every shot lifts the muzzle a little more. */
+  auto?: boolean;
   /** Many small ones in each round: how many, how wide they fly apart to each side, rad, and from where on they lose their force, until a tenth is left at `range`, m. */
   pellets?: { count: number; cone: number; fades: number };
   /** On his back: how far behind him, and how much it leans, rad. */
@@ -31,6 +33,8 @@ export const PISTOL: Firearm = { name: 'Pistol', rounds: 12, again: .16, loads: 
 export const CARBINE: Firearm = { name: 'Carbine', rounds: 5, again: .12, loads: [.8, .45], action: 'bolt', works: [1.35, .65], muzzle: { out: .7, up: .05 }, worn: 'back', reach: [.28, .3, .25], draw: 1.6, fore: { out: .27, down: -.012 }, well: { out: .05, down: -.1 }, kick: 1.5, spread: .25, power: 3.2, speed: 140, range: 110 };
 /** Pump action: up close nothing hits harder, further away the pellets spread and lose their force. */
 export const SHOTGUN: Firearm = { name: 'Shotgun', rounds: 6, again: .1, loads: [.75, .42], action: 'pump', works: [.85, .42], pellets: { count: 8, cone: 4 * RAD, fades: 4 }, stow: { off: .2, lean: -5 * RAD }, muzzle: { out: .52, up: .05 }, worn: 'back', reach: [.28, .3, .24], draw: 1.4, fore: { out: .29, down: -.015 }, well: { out: .09, down: .035 }, kick: 1.9, spread: .7, power: .5, speed: 85, range: 24 };
+/** Fires ten rounds a second while the trigger is held. A master keeps it on the target; in a beginner's hands it climbs. */
+export const AK47: Firearm = { name: 'AK-47', rounds: 30, again: .1, auto: true, loads: [2.7, 1.45], stow: { off: .25, lean: -14 * RAD }, muzzle: { out: .56, up: .05 }, worn: 'back', reach: [.28, .3, .24], draw: 1.4, fore: { out: .25, down: -.012 }, well: { out: .1, down: .09 }, kick: .25, spread: .75, power: 1.1, speed: 110, range: 80 };
 /** He carries this many firearms at most. */
 export const CARRIES = 5;
 /** The barrel is this much above the shoulders, m. */
@@ -58,6 +62,8 @@ export class Gun {
   loading: number | null = null;
   /** Working the bolt: how far, 0 to 1, or null. */
   working: number | null = null; private cocked = true; private low = 0;
+  /** The trigger of one that goes on by itself: held, and how many shots so far. */
+  private pulled = false; private burst = 0;
   /** The bolt: how far its handle is lifted and how far it is pulled back, 0 to 1. */
   get bolt() {
     const w = this.working; if (this.kind.action === 'pump') return { lift: 0, back: w === null ? 0 : smooth((w - .08) / .32) - smooth((w - .55) / .35) };
@@ -99,12 +105,13 @@ export class Gun {
    * `able`: his hands are free for it. `point`: where to, from the shoulders, or null for straight ahead; `holds`: he is taking aim; `fire`: he let go.
    * `arms`: which of the two he has. `moves`: how much he is shaken about, 0 to 1. Turns the arms of `p` to it.
    */
-  step(dt: number, p: Pose, o: { able: boolean; point: Vec | null; holds: boolean; fire: boolean; arms: readonly [boolean, boolean]; skill: number; moves: number; heavy: number; any: () => number; /** He puts it away for another one. */ away?: boolean }) {
+  step(dt: number, p: Pose, o: { able: boolean; point: Vec | null; holds: boolean; fire: boolean; arms: readonly [boolean, boolean]; skill: number; moves: number; heavy: number; any: () => number; /** He puts it away for another one. */ away?: boolean; /** The trigger is held. */ pulls?: boolean }) {
     const f = p.facing, { up, back } = this, one = o.arms[0] ? 0 : 1, both = o.arms[0] && o.arms[1], skill = o.skill; this.t += dt; this.fired = null; this.clicked = false; this.since += dt;
     if (!o.able || !o.arms[0] && !o.arms[1]) { this.out = Math.max(0, this.out - dt / .12); this.idle = 9; this.asked = 0; this.loading = this.working = null; if (!this.out) return; }
     else if (o.away) { this.idle = 9; this.asked = 0; this.loading = this.working = null; this.out = Math.max(0, this.out - dt / (lerp(.24, .13, skill) * this.kind.draw)); }
     else {
-      if (o.fire) this.asked = .5; else if (this.working === null) this.asked = Math.max(0, this.asked - dt); // asked for while he works the bolt: as soon as it is shut
+      const { auto } = this.kind, over = auto && this.pulled && !o.pulls && this.burst > 0; if (auto && o.pulls && !this.pulled) this.burst = 0; this.pulled = !!o.pulls;
+      if (over) this.asked = 0; else if (o.fire || auto && o.pulls) this.asked = .5; else if (this.working === null) this.asked = Math.max(0, this.asked - dt); // asked for while he works the bolt: as soon as it is shut
       this.idle = o.holds || this.asked || this.loading !== null || !this.cocked && this.out ? 0 : this.idle + dt;
       this.out = clamp(this.out + (this.idle < KEEPS ? dt / (lerp(.3, .15, skill) * this.kind.draw) : -dt / .35), 0, 1);
     }
@@ -140,7 +147,7 @@ export class Gun {
     p.headAngle = lerp(p.headAngle, clamp(p.headAngle * .3 - this.aim * .75, -.95, .8), k * (1 - l * .6));
     if (!this.asked || this.out < 1 || this.since < this.kind.again || this.loading !== null || !this.cocked) return;
     this.asked = 0; if (!this.rounds) { this.clicked = true; this.loading = 0; return; }
-    const off = this.tilt + (o.any() * 2 - 1) * loose * .5; this.fired = { from: this.muzzle(f), dir: { x: Math.cos(off) * f, y: Math.sin(off) }, power: kind.power, speed: kind.speed, range: kind.range, behind: kind.muzzle.out + .2 }; this.since = 0; this.rounds--; this.cocked = !kind.works;
+    const off = this.tilt + (o.any() * 2 - 1) * loose * .5; this.fired = { from: this.muzzle(f), dir: { x: Math.cos(off) * f, y: Math.sin(off) }, power: kind.power, speed: kind.speed, range: kind.range, behind: kind.muzzle.out + .2 }; this.since = 0; this.rounds--; this.burst++; this.cocked = !kind.works;
     if (kind.pellets) { const { count, cone, fades } = kind.pellets, wide = cone * lerp(1.35, 1, skill); this.fired.fades = fades; this.fired.more = Array.from({ length: count - 1 }, (_, i) => { const a = off + wide * ((i + .5 + (o.any() - .5) * .8) / (count - 1) * 2 - 1); return { x: Math.cos(a) * f, y: Math.sin(a) }; }); }
     const kick = this.kind.kick * lerp(1.9, .75, skill) * (both ? 1 : 1.6) / Math.sqrt(o.heavy); up.v += 8.5 * kick; back.v += 3.8 * kick; if (!this.rounds && kind.action !== 'bolt') this.loading = 0;
   }

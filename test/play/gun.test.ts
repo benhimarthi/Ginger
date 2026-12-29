@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { CARBINE, PISTOL, SHOTGUN } from '../../src/domain/body/gun';
+import { AK47, CARBINE, PISTOL, SHOTGUN } from '../../src/domain/body/gun';
 import { IDLE, type Commands } from '../../src/domain/pose';
 import { course, Decks, GAPS, RANGE, SLABS } from '../../src/domain/terrain';
 import { Fight } from '../../src/physics/fight';
@@ -106,10 +106,10 @@ it.each([[.5, 1.9], [1, 2.5]])('backwards too only a master runs a little (maste
 it('changes from the pistol to the carbine and back: one away, the other out', () => {
   const r = range(.5), { b } = r, [pistol, carbine] = b.guns; r.run(.5, () => ({ pointing: true })); expect(pistol.out).toBe(1);
   let both = 0; r.run(1, t => ({ swap: once(t, .6) }), () => { both += +(pistol.drawn && carbine.drawn); }); expect(b.gun).toBe(carbine); expect(carbine.out).toBe(1); expect(pistol.drawn).toBe(false); expect(both).toBe(0);
-  r.run(4, () => ({})); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65) })); expect(b.gun, 'twice: past the shotgun and round').toBe(pistol);
+  r.run(4, () => ({})); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65, 5.7) })); expect(b.gun, 'three times: past the others and round').toBe(pistol);
 });
 it('asked to shoot while he changes, he does it with the other one, as soon as he has it', () => {
-  const r = range(.5); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); r.run(1.2, t => ({ swap: once(t, .55), shoot: once(t, .6), aim: { x: -1, y: 0 } })); expect(r.shots).toHaveLength(1); expect(r.b.guns.map(g => g.rounds)).toEqual([PISTOL.rounds, CARBINE.rounds - 1, SHOTGUN.rounds]);
+  const r = range(.5); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); r.run(1.2, t => ({ swap: once(t, .55), shoot: once(t, .6), aim: { x: -1, y: 0 } })); expect(r.shots).toHaveLength(1); expect(r.b.guns.map(g => g.rounds)).toEqual([PISTOL.rounds, CARBINE.rounds - 1, SHOTGUN.rounds, AK47.rounds]);
 });
 it('the carbine: in both hands, the stock in his shoulder, wherever he points it', () => {
   const r = range(1); r.b.gun = r.b.guns[1]; for (const y of [0, 1, -.7]) { r.run(1.2, () => ({ pointing: true, aim: { x: -1, y } })); const p = r.b.pose, g = r.b.gun, d = g.dir(-1), on = (q: { x: number; y: number }, out: number) => Math.hypot(q.x - p.hands[0].x - d.x * out, q.y - p.hands[0].y - d.y * out); expect(on(p.hands[1], CARBINE.fore.out)).toBeLessThan(.05); expect(on(p.shoulders[0], -.25), 'the stock').toBeLessThan(.16); }
@@ -144,4 +144,18 @@ it.each([[0, .85], [1, .42]])('he pumps it with the hand under the barrel after 
 it('the shotgun is loaded shell by shell, and he stops to shoot', () => {
   const r = range(1); r.b.gun = r.b.guns[2]; r.run(9, () => ({ shoot: r.shots.length < SHOTGUN.rounds, aim: { x: -1, y: 1 } })); expect(r.shots).toHaveLength(SHOTGUN.rounds); expect(r.b.gun.rounds).toBe(SHOTGUN.rounds);
   const q = range(1); q.b.gun = q.b.guns[2]; q.run(9, () => ({ shoot: q.shots.length < SHOTGUN.rounds || q.b.gun.rounds === 2, aim: { x: -1, y: 1 } })); expect(q.shots.length).toBeGreaterThan(SHOTGUN.rounds);
+});
+
+const ak = (c: number, foes?: number[]) => { const r = range(c, -1, foes); r.b.gun = r.b.guns[3]; return r; };
+it('the AK-47 fires for as long as the trigger is held, and not a round more', () => {
+  const r = ak(1); r.run(1.6, t => ({ pointing: t < 1.5, shoot: once(t, 1.5), aim: { x: -1, y: 1 } })); const n = r.shots.length; expect(n).toBeGreaterThan(9); expect(n).toBeLessThan(15); expect(Math.max(...r.shots.map(s => s.t))).toBeLessThan(1.5); r.run(1, () => ({})); expect(r.shots).toHaveLength(n);
+  const gaps = r.shots.slice(1).map((s, i) => s.t - r.shots[i].t); expect(Math.max(...gaps)).toBeLessThan(.12); expect(Math.min(...gaps)).toBeGreaterThan(.09);
+});
+it('a quick tap of it is one shot', () => { const r = ak(.5); r.run(1.5, t => ({ pointing: t > .3 && t < .35, shoot: once(t, .35) })); expect(r.shots).toHaveLength(1); r.run(1, t => ({ pointing: t > 1.8 && t < 1.85, shoot: once(t, 1.85) })); expect(r.shots).toHaveLength(2); });
+it('its muzzle climbs in a beginner\'s hands, a master holds it down', () => {
+  const climb = (c: number) => { const r = ak(c, []); r.run(2, () => ({ pointing: true, aim: { x: -1, y: 0 } })); return r.shots.slice(5).reduce((s, q) => s + q.y, 0) / (r.shots.length - 5); }; expect(climb(0)).toBeGreaterThan(.12); expect(climb(0)).toBeLessThan(.4); expect(Math.abs(climb(1))).toBeLessThan(.05);
+});
+it('empties 30 rounds, takes another magazine and goes on while the trigger is held', () => {
+  const r = ak(1, []); r.run(7, () => ({ pointing: true, aim: { x: -1, y: 0 } })); expect(r.shots.length).toBeGreaterThan(AK47.rounds + 5); const gap = Math.max(...r.shots.slice(1).map((s, i) => s.t - r.shots[i].t)); expect(gap).toBeGreaterThan(1.4); expect(gap).toBeLessThan(1.9);
+  const q = ak(1); q.run(1.5, () => ({ pointing: true })); expect(q.q.dead).toBe(true);
 });
