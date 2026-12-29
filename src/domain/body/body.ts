@@ -47,7 +47,7 @@ import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { Creep, LIES } from './creep';
 import { Grapple } from './grapple';
 import { Zip } from './zip';
-import { Gun, BARREL, CARBINE, PISTOL } from './gun';
+import { Gun, BARREL, CARBINE, PISTOL, SHOTGUN } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
 import { Water, type Pool } from '../water';
@@ -106,7 +106,7 @@ const SQUATS = .22;
 /** Walking backwards behind it, and as fast as he can, m/s. */
 const BACKS = [1.05, 1.9];
 /** The fastest he goes forward while he aims, m/s: a fast walk, and for a master a slow run; and the mastery from which on he begins to run. */
-const AIMS = [2, 2.8], RUNS_AIMING = .8;
+const AIMS = [2, 2.8], RUNS_AIMING = .8, BACKS_RUN = 2.5;
 const BRACED: Shape = { tilt: -24, rel: [6, 7, 8], head: 6, thigh: [46, 34], knee: [30, 88], foot: [0, 0], arm: [84, 78], elbow: [12, 24] };
 /** Speed of the slide at which the roll takes over, and which it starts with, m/s. */
 const OUT = 5.2;
@@ -461,7 +461,7 @@ export class Body {
     this.act(dt); this.hookOn(dt); this.gunOn(dt); if (!this.taut) input.move = move;
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
-  readonly guns = [new Gun(PISTOL), new Gun(CARBINE)]; gun = this.guns[0]; private next: Gun | null = null;
+  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN)]; gun = this.guns[0]; private next: Gun | null = null;
   /** Bodies he could shoot at. */
   foes: readonly Vec[] = [];
   /** Where to point it, from the shoulders. */
@@ -959,8 +959,8 @@ export class Body {
     const { input } = this, hz = 1 / this.heavy, manual = input.move !== 0;
     if (manual) for (const k of ['foot0', 'foot1'] as const) { delete this.reach[k]; delete this.targets[k]; }
     const way = Math.sign(input.move), stroll = Math.abs(input.move) * this.walkSpeed;
-    const aimed = clamp(this.steadies.step(this.takesAim ? 1 : 0, 3, 1, dt), 0, 1), fastest = lerp(AIMS[0], AIMS[1], clamp((this.control - RUNS_AIMING) / (1 - RUNS_AIMING), 0, 1));
-    const wish = this.backs ? (input.crouch ? CREEP : 1) * lerp(BACKS[0], BACKS[1], Math.max(input.run, input.sprint)) * Math.abs(input.move) : input.crouch ? stroll * CREEP + (this.runSpeed * CREEP_RUN - this.walkSpeed * CREEP) * Math.max(input.run, input.sprint) : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
+    const aimed = clamp(this.steadies.step(this.takesAim ? 1 : 0, 3, 1, dt), 0, 1), sure = clamp((this.control - RUNS_AIMING) / (1 - RUNS_AIMING), 0, 1), fastest = lerp(AIMS[0], AIMS[1], sure);
+    const wish = this.backs ? (input.crouch ? CREEP : 1) * lerp(BACKS[0], lerp(BACKS[1], BACKS_RUN, sure), Math.max(input.run, input.sprint)) * Math.abs(input.move) : input.crouch ? stroll * CREEP + (this.runSpeed * CREEP_RUN - this.walkSpeed * CREEP) * Math.max(input.run, input.sprint) : stroll + (this.runSpeed - this.walkSpeed) * Math.max(input.run, input.sprint) + (this.sprintSpeed - this.runSpeed) * input.sprint;
     const pace = this.takesAim && !this.backs ? Math.min(wish, fastest) : wish;
     // Slope under the body and a little ahead, along the way it faces. Faster means looking further.
     const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = slopeOf(this.ground, eye, .45) * this.facing;
@@ -1015,7 +1015,7 @@ export class Body {
     };
     if (aimed && speed > 1.45) frame.cycle *= lerp(1, 1.45 / speed, aimed * (1 - jog)); // quicker steps, not longer ones
     if (low > 0) { frame.cycle = lerp(frame.cycle, lerp(SNEAK.cycle, SCURRY.cycle, rush) * (1 - .8 * grade), low); frame.duty = lerp(frame.duty, lerp(SNEAK.duty, SCURRY.duty, rush), low); }
-    if (!ahead) { frame.cycle = lerp(1.05, .74, clamp(speed / BACKS[1], 0, 1)) * (1 - .5 * grade); frame.duty = .62; } // short steps
+    if (!ahead) { const hop = smooth((speed - BACKS[1]) / (BACKS_RUN - BACKS[1])); frame.cycle = lerp(lerp(1.05, .74, clamp(speed / BACKS[1], 0, 1)), .6, hop) * (1 - .5 * grade); frame.duty = lerp(.62, .42, hop); } // short steps
     if (frame.burst) { frame.cycle = lerp(frame.cycle, .6, frame.burst); frame.duty = lerp(frame.duty, .52, frame.burst); } // the first pushes are long
     if (this.gap && this.grounded) frame.cycle *= strideTo(this.gap, facing, this.x, speed, this.footwork.nextLanding() ?? 0, frame.cycle, frame.duty);
     return frame;

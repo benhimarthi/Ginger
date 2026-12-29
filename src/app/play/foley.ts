@@ -25,11 +25,11 @@ export class Foley {
   /** Shots, what they hit, the magazine, and those who fall. */
   guns(fight: Fight) {
     const [me, ...others] = fight.all, x = me.centre(0).x, { gun } = me.brain, pan = (at: number) => clamp((at - x) / 10, -.7, .7), far = (at: number) => 1 / (1 + Math.abs(at - x) / 14);
-    for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') this.hit('shot', .75 * Math.min(1.3, Math.sqrt(q.brain.gun.kind.power)) * far(q.centre(0).x), 1 / Math.sqrt(q.brain.gun.kind.power), pan(q.centre(0).x));
+    for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') { const { kind } = q.brain.gun, force = kind.power * (kind.pellets?.count ?? 1); this.hit('shot', .75 * Math.min(1.3, Math.sqrt(force)) * far(q.centre(0).x), 1 / Math.sqrt(force), pan(q.centre(0).x)); }
     if (gun.clicked) this.hit('mag', .4, 1.5); if (gun !== this.gun) { if (this.gun) this.hit('rack', .4, 1.2); this.gun = gun; }
-    const w = gun.working ?? 0; if (this.bolt < .2 && w >= .2 || this.bolt < .7 && w >= .7) this.hit('rack', .7, w < .6 ? .85 : .95); this.bolt = w; if (gun.kind.bolt && gun === this.gun && gun.rounds > this.rounds) this.hit('mag', .5, 1.5); this.rounds = gun.rounds;
-    const l = gun.kind.bolt ? 0 : gun.loading ?? 0; if (this.loads < .5 && l >= .5) this.hit('mag', .8); if (this.loads < .84 && l >= .84) this.hit('rack', .6); this.loads = l;
-    for (const m of fight.shots.marks) if (!m.age) m.flesh ? this.hit('body', .5 * far(m.at.x), 1.5, pan(m.at.x)) : this.hit('wall', .3 * far(m.at.x), 1.6, pan(m.at.x));
+    const w = gun.working ?? 0; if (this.bolt < .2 && w >= .2 || this.bolt < .7 && w >= .7) this.hit('rack', .7, w < .6 ? .85 : .95); this.bolt = w; if (gun.kind.works && gun === this.gun && gun.rounds > this.rounds) this.hit('mag', .5, 1.5); this.rounds = gun.rounds;
+    const l = gun.kind.works ? 0 : gun.loading ?? 0; if (this.loads < .5 && l >= .5) this.hit('mag', .8); if (this.loads < .84 && l >= .84) this.hit('rack', .6); this.loads = l;
+    const met = fight.shots.marks.filter(m => !m.age), first = [met.find(m => m.flesh), met.find(m => !m.flesh)]; for (const m of first) if (m) m.flesh ? this.hit('body', .5 * far(m.at.x), 1.5, pan(m.at.x)) : this.hit('wall', .3 * far(m.at.x), 1.6, pan(m.at.x));
     for (const q of others) { const down = q.state === 'down'; if (down && !this.low.has(q)) this.hit('body', .7 * far(q.centre(0).x), .9, pan(q.centre(0).x)); down ? this.low.add(q) : this.low.delete(q); }
   }
   /** After each step of the character. */

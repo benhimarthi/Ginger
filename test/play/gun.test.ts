@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { CARBINE, PISTOL } from '../../src/domain/body/gun';
+import { CARBINE, PISTOL, SHOTGUN } from '../../src/domain/body/gun';
 import { IDLE, type Commands } from '../../src/domain/pose';
 import { course, Decks, GAPS, RANGE, SLABS } from '../../src/domain/terrain';
 import { Fight } from '../../src/physics/fight';
@@ -99,13 +99,17 @@ it.each([[0, 2], [.5, 2], [.8, 2], [1, 2.8]])('while he aims he walks fast but d
   const r = range(c, 1); let air = 0; r.run(1.5, () => ({ move: 1, run: 1, sprint: 1, pointing: true, aim: { x: 1, y: 0 } })); r.run(2, () => ({ move: 1, run: 1, sprint: 1, pointing: true, aim: { x: 1, y: 0 } }), () => { air += +!r.b.feet.some(q => q.mode === 'plant'); }); expect(r.b.vx).toBeCloseTo(most, 1); if (most === 2) expect(air, 'one foot always on the ground').toBe(0); else expect(air).toBeGreaterThan(0);
   r.run(2, () => ({ move: 1, run: 1 })); expect(r.b.vx, 'gun away, off he runs').toBeGreaterThan(3.4); r.run(1, () => ({ move: 1, run: 1, pointing: true, aim: { x: 1, y: 0 } })); expect(r.b.vx, 'and slows down to aim').toBeCloseTo(most, 1);
 });
+it.each([[.5, 1.9], [1, 2.5]])('backwards too only a master runs a little (mastery %s)', (c, most) => {
+  const r = range(c, -1); let air = 0, off = 0; r.run(1.5, () => ({ move: 1, run: 1, pointing: true, aim: { x: -1, y: 0 } })); r.run(2.5, () => ({ move: 1, run: 1, pointing: true, aim: { x: -1, y: 0 } }), () => { air += +!r.b.feet.some(q => q.mode === 'plant'); r.b.feet.forEach((q, i) => { if (q.mode === 'plant' && q.since > .05) off = Math.max(off, Math.hypot(r.b.pose.ankles[i].x - q.ankle.x, r.b.pose.ankles[i].y - q.ankle.y)); }); });
+  expect(r.b.vx).toBeCloseTo(most, 1); expect(r.b.facing).toBe(-1); expect(off, 'the legs reach their feet').toBeLessThan(.05); expect(r.p.state).toBe('up'); if (c < 1) expect(air).toBe(0); else expect(air).toBeGreaterThan(0);
+});
 it('changes from the pistol to the carbine and back: one away, the other out', () => {
   const r = range(.5), { b } = r, [pistol, carbine] = b.guns; r.run(.5, () => ({ pointing: true })); expect(pistol.out).toBe(1);
   let both = 0; r.run(1, t => ({ swap: once(t, .6) }), () => { both += +(pistol.drawn && carbine.drawn); }); expect(b.gun).toBe(carbine); expect(carbine.out).toBe(1); expect(pistol.drawn).toBe(false); expect(both).toBe(0);
-  r.run(4, () => ({})); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65, 5.7) })); expect(b.gun, 'three times: once round and one further').toBe(pistol);
+  r.run(4, () => ({})); expect(carbine.drawn).toBe(false); r.run(1, t => ({ swap: once(t, 5.6, 5.65) })); expect(b.gun, 'twice: past the shotgun and round').toBe(pistol);
 });
 it('asked to shoot while he changes, he does it with the other one, as soon as he has it', () => {
-  const r = range(.5); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); r.run(1.2, t => ({ swap: once(t, .55), shoot: once(t, .6), aim: { x: -1, y: 0 } })); expect(r.shots).toHaveLength(1); expect(r.b.guns.map(g => g.rounds)).toEqual([PISTOL.rounds, CARBINE.rounds - 1]);
+  const r = range(.5); r.run(.5, () => ({ pointing: true, aim: { x: -1, y: 0 } })); r.run(1.2, t => ({ swap: once(t, .55), shoot: once(t, .6), aim: { x: -1, y: 0 } })); expect(r.shots).toHaveLength(1); expect(r.b.guns.map(g => g.rounds)).toEqual([PISTOL.rounds, CARBINE.rounds - 1, SHOTGUN.rounds]);
 });
 it('the carbine: in both hands, the stock in his shoulder, wherever he points it', () => {
   const r = range(1); r.b.gun = r.b.guns[1]; for (const y of [0, 1, -.7]) { r.run(1.2, () => ({ pointing: true, aim: { x: -1, y } })); const p = r.b.pose, g = r.b.gun, d = g.dir(-1), on = (q: { x: number; y: number }, out: number) => Math.hypot(q.x - p.hands[0].x - d.x * out, q.y - p.hands[0].y - d.y * out); expect(on(p.hands[1], CARBINE.fore.out)).toBeLessThan(.05); expect(on(p.shoulders[0], -.25), 'the stock').toBeLessThan(.16); }
@@ -125,4 +129,19 @@ it('he loads it round by round, and stops to shoot with what is in it', () => {
 });
 it('it stays on his back through a roll, a jump and a fall', () => {
   const r = range(.7, 1); r.b.gun = r.b.guns[1]; r.run(5, t => ({ move: 1, run: 1, jump: once(t, 1), crouch: t > 2 && t < 2.2, forth: once(t, 3.6) }), () => { const p = r.b.pose, w = r.b.gun.stowed(p); expect(Math.hypot(w.at.x - p.pelvis.x, w.at.y - p.pelvis.y)).toBeLessThan(.3); }); (r.p as unknown as { fall(vx: number): void }).fall(0); r.run(1, () => ({})); expect(r.b.gun.drawn).toBe(false);
+});
+
+/** What one shotgun shell does to a dummy so far away. */
+const blast = (away: number, c = .5) => { const r = range(c, -1, [RANGE.from - away]); r.b.gun = r.b.guns[2]; r.run(1.4, t => ({ shoot: once(t, .9) })); return { r, hurt: 100 - r.q.health }; };
+it('the shotgun: one shell puts him down up close, and hardly scratches him far away', () => {
+  const [near, some, far] = [2.5, 10, 18].map(d => blast(d)); expect(near.r.q.dead).toBe(true); expect(near.r.fight.last!.damage, 'all its pellets together').toBeGreaterThan(80); expect(some.r.q.dead).toBe(false); expect(some.hurt).toBeGreaterThan(20); expect(far.hurt).toBeLessThan(some.hurt * .7); expect(far.hurt).toBeLessThan(35); expect(far.r.q.state).toBe('up');
+});
+it.each([[0, .85], [1, .42]])('he pumps it with the hand under the barrel after every shot (mastery %s)', (c, takes) => {
+  const r = range(c); r.b.gun = r.b.guns[2]; r.run(1, () => ({ pointing: true, aim: { x: -1, y: 1 } })); let [min, max] = [9, 0], grip = 0;
+  r.run(5, () => ({ shoot: r.shots.length < 4, aim: { x: -1, y: 1 } }), () => { const p = r.b.pose, g = r.b.gun; if (r.shots.length > 3 || !r.shots.length || g.loading !== null) return; const d = Math.hypot(p.hands[1].x - p.hands[0].x, p.hands[1].y - p.hands[0].y); min = Math.min(min, d); max = Math.max(max, d); grip = Math.max(grip, Math.hypot(p.hands[0].x - g.grip.x, p.hands[0].y - g.grip.y)); });
+  expect(max - min).toBeGreaterThan(.08); expect(grip, 'the other hand stays').toBeLessThan(.001); const gaps = r.shots.slice(1).map((s, i) => s.t - r.shots[i].t); expect(Math.min(...gaps)).toBeGreaterThan(takes); expect(Math.max(...gaps)).toBeLessThan(takes + .2);
+});
+it('the shotgun is loaded shell by shell, and he stops to shoot', () => {
+  const r = range(1); r.b.gun = r.b.guns[2]; r.run(9, () => ({ shoot: r.shots.length < SHOTGUN.rounds, aim: { x: -1, y: 1 } })); expect(r.shots).toHaveLength(SHOTGUN.rounds); expect(r.b.gun.rounds).toBe(SHOTGUN.rounds);
+  const q = range(1); q.b.gun = q.b.guns[2]; q.run(9, () => ({ shoot: q.shots.length < SHOTGUN.rounds || q.b.gun.rounds === 2, aim: { x: -1, y: 1 } })); expect(q.shots.length).toBeGreaterThan(SHOTGUN.rounds);
 });

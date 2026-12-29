@@ -10,7 +10,7 @@ const RESTS = 1;
 
 export class Fight {
   /** The last hit by the player. */
-  last: { part: number; damage: number; down: boolean; dead: boolean; age: number } | null = null;
+  last: { who: Puppet; part: number; damage: number; down: boolean; dead: boolean; age: number } | null = null;
   readonly shots: Shots; private dead = new Map<Puppet, number>(); private calm = new Map<Puppet, number>();
   constructor(private solid: (p: Vec) => boolean, /** The player first. */ public all: Puppet[], private homes: readonly { x: number; way: 1 | -1 }[] = []) { this.shots = new Shots(solid); }
   /** Close enough to matter. */
@@ -33,7 +33,7 @@ export class Fight {
     this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (s && q.state === 'up') this.shots.add(s, i); });
     this.shots.step(dt, (a, b, by) => {
       let first: Met | null = null;
-      this.all.forEach((q, i) => { if (i === by || !this.awake(q)) return; const m = q.between(a, b); if (m && (!first || m.t < first.t)) first = { t: m.t, then: (at, dir, power) => { this.calm.delete(q); const damage = q.shot(m.part, at, dir, power); if (!by && damage) this.last = { part: m.part, damage, down: q.state === 'down', dead: q.dead, age: 0 }; } }; });
+      this.all.forEach((q, i) => { if (i === by || !this.awake(q)) return; const m = q.between(a, b); if (m && (!first || m.t < first.t)) first = { t: m.t, then: (at, dir, power) => { this.calm.delete(q); const damage = q.shot(m.part, at, dir, power); if (!by && damage) { const same = this.last && this.last.who === q && this.last.age < .06 ? this.last.damage : 0; /* pellets of one shot */ this.last = { who: q, part: m.part, damage: damage + same, down: q.state === 'down', dead: q.dead, age: 0 }; } } }; });
       return first;
     });
   }

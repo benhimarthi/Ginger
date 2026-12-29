@@ -233,7 +233,7 @@ export class Puppet {
   }
   /** A bullet went in there: the part is knocked back, the shock runs through the body, a leg gives way. Returns the damage. */
   shot(part: number, at: Vec, dir: Vec, power = 1): number {
-    const push = PUSHES * Math.sqrt(power), j = { x: dir.x * push, y: dir.y * push }, loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(SHOT[part < 5 ? part : 5 + (part - 5) % 5] * power / this.brain.heavy ** .5);
+    const push = PUSHES * Math.min(power, Math.sqrt(power)), j = { x: dir.x * push, y: dir.y * push }, loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(SHOT[part < 5 ? part : 5 + (part - 5) % 5] * power / this.brain.heavy ** .5);
     this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) { this.wounds.pierce(part, damage * 1.6); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; }
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
     const gives = this.dead || isLeg(part) && this.wounds.of[part] > BUCKLES; if (gives && this.state !== 'down') this.fall(j.x / MASS);

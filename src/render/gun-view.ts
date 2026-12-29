@@ -1,11 +1,11 @@
-import { KNOB, type Firearm, type Gun } from '../domain/body/gun';
+import { KNOB, PUMPS, type Firearm, type Gun } from '../domain/body/gun';
 import type { Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import type { Shots } from '../domain/shots';
 import { COLOR } from './palette';
 import { put, span, type Shapes } from './shapes';
 
-type Part = { hex: string; z: number; a: Vec; b: Vec; w: number; /** Runs back with the shot. */ runs?: boolean };
+type Part = { hex: string; z: number; a: Vec; b: Vec; w: number; /** Runs back with the shot. */ runs?: boolean; /** Slides with the pump. */ pumps?: boolean };
 const v = (x: number, y: number): Vec => ({ x, y });
 /** What each looks like, from the hand: along the barrel and above it. */
 const LOOKS: Record<string, Part[]> = {
@@ -17,20 +17,26 @@ const LOOKS: Record<string, Part[]> = {
     { hex: COLOR.gun, z: .43, a: v(-.1, .052), b: v(0, .052), w: .022, runs: true }, // the bolt
     ...([[.045, .0, .035, -.03], [.035, -.03, .0, -.032], [.0, -.032, -.012, -.002]] as const).map(([a, b, c, d]) => ({ hex: COLOR.ink, z: .41, a: v(a, b), b: v(c, d), w: .008 })), // round the trigger
   ],
+  Shotgun: [
+    { hex: COLOR.ink, z: .45, a: v(-.27, -.03), b: v(-.1, .008), w: .07 }, { hex: COLOR.ink, z: .45, a: v(-.12, .004), b: v(-.02, .028), w: .044 }, { hex: COLOR.accent, z: .44, a: v(-.272, .008), b: v(-.262, -.068), w: .016 }, // the stock and its pad
+    { hex: COLOR.gun, z: .43, a: v(-.05, .035), b: v(.17, .035), w: .07 }, { hex: COLOR.ink, z: .42, a: v(.03, .045), b: v(.1, .045), w: .02, runs: true },
+    { hex: COLOR.gun, z: .45, a: v(.15, .055), b: v(.52, .055), w: .03 }, { hex: COLOR.ink, z: .46, a: v(.15, .024), b: v(.47, .024), w: .026 }, { hex: COLOR.ink, z: .42, a: v(.22, .024), b: v(.38, .024), w: .05, pumps: true }, { hex: COLOR.info, z: .43, a: v(.51, .076), b: v(.518, .076), w: .012 },
+    ...([[.045, .0, .035, -.03], [.035, -.03, .0, -.032], [.0, -.032, -.012, -.002]] as const).map(([a, b, c, d]) => ({ hex: COLOR.ink, z: .41, a: v(a, b), b: v(c, d), w: .008 })),
+  ],
 };
 /** One firearm: in his hands, or where he wears it. */
 export function gunView(S: Shapes, kind: Firearm) {
-  const parts = LOOKS[kind.name].map(q => ({ ...q, m: S.box(q.hex, q.z) })), flash = [S.triangle(COLOR.info, .4), S.triangle(COLOR.white, .38)], dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), shell = S.box(COLOR.info, .36), knob = S.circle(COLOR.ink, .4, .017), arm = S.box(COLOR.ink, .4), hoop = S.circle(COLOR.ink, .44, .021), hole = S.circle(COLOR.white, .43, .012), big = Math.sqrt(kind.power);
+  const parts = LOOKS[kind.name].map(q => ({ ...q, m: S.box(q.hex, q.z) })), flash = [S.triangle(COLOR.info, .4), S.triangle(COLOR.white, .38)], dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), shell = S.box(COLOR.info, .36), bolt = kind.action === 'bolt' ? { knob: S.circle(COLOR.ink, .4, .017), arm: S.box(COLOR.ink, .4), hoop: S.circle(COLOR.ink, .44, .021), hole: S.circle(COLOR.white, .43, .012) } : null, big = Math.sqrt(kind.power * (kind.pellets?.count ?? 1));
   let from: Vec | null = null, v: Vec = { x: 0, y: 0 }, spin = 0, last = 9, flown = 9;
   return {
     /** `limp`: it hangs from a hand without strength; `to`: he is taking aim at this distance. */
     draw(p: Pose, gun: Gun, one: number, limp: boolean, to: number | null, on: boolean, dt: number) {
       const f = p.facing, hand = p.hands[one], fore = p.elbows[one], { muzzle: MUZZLE } = kind, held = gun.drawn && gun.out > .2, worn = gun.stowed(p), a = held ? limp ? Math.atan2(hand.y - fore.y, (hand.x - fore.x) * f) : gun.tilt : worn.tilt, by = limp ? hand : p.hands[gun.steady.hand], off = limp ? { x: 0, y: 0 } : gun.steady.off, at = held ? { x: by.x - off.x, y: by.y - off.y } : worn.at, c = Math.cos(a), s = Math.sin(a), q = (x: number, y: number): Vec => ({ x: at.x + (x * c - y * s) * f, y: at.y + x * s + y * c });
-      const { lift, back } = held && kind.bolt ? gun.bolt : { lift: 0, back: 0 }, runs = kind.bolt ? back * KNOB.back : held ? .05 * Math.max(0, 1 - gun.since / .09) : 0, dz = held || kind.worn === 'thigh' ? 0 : 2.6; // on his back, behind him
-      for (const o of parts) { o.m.setEnabled(on); if (!on) continue; const r = o.runs ? runs : 0; span(o.m, q(o.a.x - r, o.a.y), q(o.b.x - r, o.b.y), o.w); o.m.position.z = o.z + dz; }
-      if (kind.bolt) { const k = q(KNOB.x - runs, KNOB.y + KNOB.up * lift); knob.setEnabled(on); arm.setEnabled(on); put(knob, k); span(arm, q(KNOB.x - runs, .052), k, .012); knob.position.z = arm.position.z = .4 + dz; hoop.setEnabled(on); hole.setEnabled(on); const h = q(MUZZLE.out - .025, MUZZLE.up + .032); put(hoop, h); put(hole, h); hoop.position.z = .44 + dz; hole.position.z = .43 + dz; } // and the hoop round its sight
+      const { lift, back } = held && kind.action ? gun.bolt : { lift: 0, back: 0 }, runs = kind.action === 'bolt' ? back * KNOB.back : kind.action ? back * .06 : held ? .05 * Math.max(0, 1 - gun.since / .09) : 0, dz = held || kind.worn === 'thigh' ? 0 : 2.6; // on his back, behind him
+      for (const o of parts) { o.m.setEnabled(on); if (!on) continue; const r = o.runs ? runs : o.pumps ? back * PUMPS : 0; span(o.m, q(o.a.x - r, o.a.y), q(o.b.x - r, o.b.y), o.w); o.m.position.z = o.z + dz; }
+      if (bolt) { const { knob, arm, hoop, hole } = bolt, k = q(KNOB.x - runs, KNOB.y + KNOB.up * lift); knob.setEnabled(on); arm.setEnabled(on); put(knob, k); span(arm, q(KNOB.x - runs, .052), k, .012); knob.position.z = arm.position.z = .4 + dz; hoop.setEnabled(on); hole.setEnabled(on); const h = q(MUZZLE.out - .025, MUZZLE.up + .032); put(hoop, h); put(hole, h); hoop.position.z = .44 + dz; hole.position.z = .43 + dz; } // and the hoop round its sight
       const shot = on && held && gun.since < .045; flash.forEach((m, i) => { m.setEnabled(shot); if (shot) { const l = (i ? .1 : .19) * big; put(m, q(MUZZLE.out + l / 2.2, MUZZLE.up), f > 0 ? a : Math.PI - a); m.scaling.set(l, (i ? .05 : .1) * big, 1); } });
-      const out = kind.bolt ? gun.bolt.back > .8 && gun.loading === null ? 0 : 1 : gun.since; flown += dt; // the empty case: thrown out by the shot, or by the bolt
+      const out = kind.action ? gun.bolt.back > .8 && gun.loading === null ? 0 : 1 : gun.since; flown += dt; // the empty case: thrown out by the shot, or by the bolt or the pump
       if (out < last && on) { flown = 0; from = q(.03, .08); v = { x: -f * 1.6, y: 2.6 }; spin = 0; } last = out;
       if (from) { v.y -= 10 * dt; from = { x: from.x + v.x * dt, y: from.y + v.y * dt }; spin += dt * 25; put(shell, from, spin); shell.scaling.set(.035 * big, .016, 1); if (flown > .55) from = null; } shell.setEnabled(!!from);
       const m = q(MUZZLE.out, MUZZLE.up); dots.forEach((d, i) => { const u = .5 + i * .55, show = on && held && to !== null && gun.out >= 1 && u < to; d.setEnabled(show); if (show) put(d, { x: m.x + c * f * u, y: m.y + s * u }); });
@@ -39,7 +45,7 @@ export function gunView(S: Shapes, kind: Firearm) {
 }
 /** The bullets, each with a streak behind it, and a puff where they end. */
 export function shotsView(S: Shapes) {
-  const streaks = Array.from({ length: 12 }, () => S.box(COLOR.info, .3)), hits = Array.from({ length: 10 }, () => S.circle(COLOR.white, .3, 1)), rims = hits.map(() => S.circle(COLOR.white, .32, 1));
+  const streaks = Array.from({ length: 24 }, () => S.box(COLOR.info, .3)), hits = Array.from({ length: 16 }, () => S.circle(COLOR.white, .3, 1)), rims = hits.map(() => S.circle(COLOR.white, .32, 1));
   return {
     draw(shots: Shots) {
       streaks.forEach((m, i) => { const b = shots.list[i]; m.setEnabled(!!b); if (b) { const l = Math.min(.9, b.gone); span(m, { x: b.at.x - b.dir.x * l, y: b.at.y - b.dir.y * l }, b.at, .03); } });
