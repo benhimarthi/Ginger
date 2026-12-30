@@ -60,19 +60,20 @@ describe('dash', () => {
   it('follows gentle ground up and down, at any weight', () => { for (const slope of [-.3, .3]) for (const heavy of [.6, 1.8]) for (const way of ['forth', 'back'] as const) { const r = dash(way, [1], { ground: x => x * slope, heavy }); expect([...r.states]).toEqual(['up']); expect(Math.abs(r.far)).toBeGreaterThan(1.2); expect(r.gap).toBeLessThan(.15); } });
   /** Seconds at which a move started: the step itself or the handspring. */
   const starts = (way: Way, presses: number[], o = {}) => { const at: number[] = []; let was = false; const r = dash(way, presses, { seconds: presses.at(-1)! + 1.5, ...o, each: (p, t) => { const on = p.brain.dashing || p.brain.flipping; if (on && !was) at.push(+t.toFixed(1)); was = on; } }); return { at, r }; };
-  for (const way of ['forth', 'back'] as const) it(`${way}: works again after 10 seconds, not before`, () => {
-    expect(starts(way, [1, 1.6, 3, 6, 10.8, 11.1]).at).toEqual([1, 11.1]);
-    expect(starts(way, [1, 1.2, 1.5, 1.7, 2.2, 5, 10.8, 11.1, 11.3]).at).toHaveLength(2); // the quick second press is part of the first use, also at the end of the wait
+  it('back: four times, then again after 10 seconds, not before', () => { expect(starts('back', [1, 2, 3, 4, 5, 9, 13.8, 14.1]).at).toEqual([1, 2, 3, 4, 14.1]); });
+  it('forth: works again after 10 seconds, not before', () => {
+    expect(starts('forth', [1, 1.6, 3, 6, 10.8, 11.1]).at).toEqual([1, 11.1]);
+    expect(starts('forth', [1, 1.2, 1.5, 1.7, 2.2, 5, 10.8, 11.1, 11.3]).at).toHaveLength(2); // the quick second press is part of the first use, also at the end of the wait
   });
   it('the two dashes wait apart, and a press that does nothing costs nothing', () => {
-    let forth = 0, back = 0; dash('forth', [1], { seconds: 3, each: (p, t) => { if (Math.abs(t - 2) < DT / 2) p.brain.input.back = true; forth = p.brain.waits.forth; back = p.brain.waits.back; } });
-    expect(forth).toBeCloseTo(8, 1); expect(back).toBeCloseTo(9, 1);
+    let forth = 0, back = 0; dash('forth', [1], { seconds: 3, each: (p, t) => { if (Math.abs(t - 2) < DT / 2) p.brain.input.back = true; forth = p.brain.waits.forth; back = p.brain.stepsBack; } });
+    expect(forth).toBeCloseTo(8, 1); expect(back).toBe(3);
     for (const [ground, x] of [[(u: number) => (u > .5 ? 4 : 0), 0]] as const) expect(dash('forth', [1], { ground, x }).b.waits.forth).toBe(0);
     expect(dash('forth', [1.45], { each: (p, t) => { if (Math.abs(t - 1) < DT / 2) p.brain.input.jump = true; } }).b.waits.forth).toBe(0);
   });
   it('the wait runs on while it is knocked down, and the recovery after a blast needs none', () => {
     const r = dash('forth', [1], { seconds: 5, each: (p, t) => { if (Math.abs(t - 1.2) < DT / 2) p.punch(3, { x: -260, y: 0 }, p.centre(3)); } }); expect(r.states.has('down')).toBe(true); expect(r.b.waits.forth).toBeCloseTo(6, 1);
-    const p = new Puppet(() => 0, 0), b = p.brain; b.control = 1; b.input.back = true; for (let i = 0; i < 90; i++) p.step(DT); expect(b.waits.back).toBeGreaterThan(9); p.blast({ x: b.x + 2, y: .1 }); let n = 0; for (let i = 0; i < 300; i++) { p.step(DT); if (b.streaking) n++; } expect(n).toBeGreaterThan(50);
+    const p = new Puppet(() => 0, 0), b = p.brain; b.control = 1; b.waits.back = 10; p.blast({ x: b.x + 2, y: .1 }); let n = 0; for (let i = 0; i < 300; i++) { p.step(DT); if (b.streaking) n++; } expect(n).toBeGreaterThan(50);
   });
   it('not in the air', () => { const r = dash('forth', [1.45], { each: (p, t) => { if (Math.abs(t - 1) < DT / 2) p.brain.input.jump = true; } }); expect(r.time).toBe(0); });
   it('a heavy hit during it knocks the character down', () => { const r = dash('forth', [1, 1.1], { seconds: 6, each: (p, t) => { if (Math.abs(t - 1.2) < DT / 2) p.punch(3, { x: -260, y: 0 }, p.centre(3)); } }); expect(r.states.has('down')).toBe(true); expect(r.p.state).toBe('up'); });

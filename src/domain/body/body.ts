@@ -93,7 +93,7 @@ const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
-/** In a fight the quick step back is there again sooner, s. */ const AWAY_AGAIN = 7;
+/** In a fight the quick step back is there again sooner, s. */ const AWAY_AGAIN = 7; /** And he has so many of them before he has to wait. */ export const STEPS_BACK = 4;
 /** Seconds to get past somebody. */ const PASSES = .32;
 const /** Into somebody he has caught in a combination, for the next one. */ THROUGH: Burst = { far: 1, gather: .05, fade: 11, time: .26 }, FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
@@ -120,7 +120,7 @@ const STRAFE = [1.5, 2.3];
 const SQUATS = .22, /** Lower still with his fists up. */ FIGHTS = .42;
 /** Walking backwards behind it, and as fast as he can, m/s. */
 const BACKS = [1.05, 1.9]; /** Within so many m of somebody he fights he keeps his eyes on him. */
-const FACES = 3.6;
+const FACES = 3.6; /** After a quick step back for a moment much further, s, m: he can step back again and again without turning round. */ const EYES = { secs: 2.4, far: 13 };
 /** The fastest he goes forward while he aims, m/s: a fast walk, and for a master a slow run; and the mastery from which on he begins to run. */
 const AIMS = [2, 2.8], RUNS_AIMING = .8, BACKS_RUN = 2.5;
 const BRACED: Shape = { tilt: -24, rel: [6, 7, 8], head: 6, thigh: [46, 34], knee: [30, 88], foot: [0, 0], arm: [84, 78], elbow: [12, 24] };
@@ -311,7 +311,7 @@ export class Body {
   private tap = { way: 0, t: 9, twice: false, ask: 0 };
   /** Seconds until each dash can be used again, and how long that takes. */
   readonly waits = { forth: 0, back: 0, /** In a fight the hook too. */ hook: 0 };
-  dashWait = 10;
+  dashWait = 10; /** Quick steps back he still has; after the last one, or when he has not used any for as long, they all come back. */ stepsBack = STEPS_BACK; private unused = 0; private justBack = -9;
   private rollLoss = 0;
   private ducking = false;
   /** Landed on a wall: where it is, which way, and for how long. */
@@ -558,9 +558,9 @@ export class Body {
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
     // As long as the other one lives and is near, he never shows him his back, however fast he goes.
     const fights = !!r && this.upright && (fists.engaged || r.hostile) && Math.abs(r.belly.y - this.height.x) < 1 && !input.jump && !input.charge;
-    this.squared = fights && Math.abs(d) < FACES;
-    if (fights && d < -.25 && d > -FACES && input.move * f >= 0 && !fists.busy) { if (this.vx * f > 3.5) { input.move = 0; return false; } this.turnBack(); return input.move * f > 0; }
-    return fights && d > 0 && d < FACES && input.move * f < 0;
+    this.squared = fights && Math.abs(d) < this.sight;
+    if (fights && d < -.25 && d > -this.sight && input.move * f >= 0 && !fists.busy) { if (this.vx * f > 3.5) { input.move = 0; return false; } this.turnBack(); return input.move * f > 0; }
+    return fights && d > 0 && d < this.sight && input.move * f < 0;
   }
   /** He keeps walking into whoever stands there and fights: then he pushes him off. */
   private crowded = 0;
@@ -568,6 +568,8 @@ export class Body {
     const { rival: r, facing: f } = this, d = r ? (r.x - this.x) * f : 9; this.crowded = r && !r.down && r.hostile && d > 0 && d < 1 && this.wants * f > .4 && this.mayFight && !this.fists.busy ? this.crowded + dt : 0;
     if (this.crowded < .22) return false; this.crowded = 0; return true;
   }
+  /** So far away he still keeps his eyes on somebody he fights, m. */
+  get sight() { return this.justBack > 1 - EYES.secs ? EYES.far : FACES; }
   /** Somebody to fight is within reach: some buttons mean something else then. */
   get fighting() { const { rival: r, fists } = this; return this.mayFight && this.upright && !!r && !r.down && (r.hostile || fists.engaged) && Math.abs(r.x - this.x) < 2.4; }
   /** Somebody is after him and near: with nothing else to do, or stepping back, he covers himself without being told. */
@@ -1814,7 +1816,7 @@ export class Body {
     this.rollLoss = loss; this.rollAsk = 0;
   }
   /** The dashes come back with time, whatever else happens, also while it lies on the ground. */
-  recharge(dt: number) { for (const k of ['forth', 'back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); }
+  recharge(dt: number) { for (const k of ['forth', 'back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); this.justBack -= dt; if (this.waits.back) this.stepsBack = 0; else if (!this.stepsBack || (this.unused -= dt) <= 0) this.stepsBack = STEPS_BACK; }
   /** The dash buttons: one press goes at once, a second one soon after makes more of it and belongs to the same use. */
   private tapped(dt: number) {
     const { input, tap, turn_: on } = this, way = input.forth ? 1 : input.back ? -1 : 0; input.forth = input.back = false;
@@ -1876,7 +1878,7 @@ export class Body {
     const { tap, facing: f } = this, way = tap.way as 1 | -1, along = this.vx * f;
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.stun > .3 || Object.keys(this.reach).length) return;
     tap.ask = 0;
-    if (tap.twice && way < 0 && this.springAway()) { this.used(way); return; }
+    if (tap.twice && way < 0 && this.springAway()) { this.used(way, true); return; }
     if (tap.twice && way > 0 && this.waits.forth) { tap.twice = false; tap.way = 0; this.rollOut(null, this.footwork.foremost); return; } // the slide is over already
     const burst = way > 0 ? FORTH : BACK, { rival: r } = this, d = way > 0 && r && !r.down ? (r.x - this.x) * f : 0, far = this.clear(way * f, Math.max(burst.far + Math.max(0, along * way) * .2, d < REACHES ? d + .3 : 0)); // as far as him, if that is not much more
     if (far < .4) return;
@@ -1887,7 +1889,10 @@ export class Body {
     this.onward = tap.twice && way > 0; if (this.onward) tap.way = 0;
   }
   /** A dash that really happened has to come back first. */
-  private used(way: number) { this.waits[way > 0 ? 'forth' : 'back'] ||= way < 0 && (this.fists.engaged || this.rival?.hostile) ? Math.min(this.dashWait, AWAY_AGAIN) : this.dashWait; }
+  private used(way: number, more = false) {
+    if (way > 0) { this.waits.forth ||= this.dashWait; return; } if (more && this.justBack > 0) return; // the same one, only further
+    this.justBack = 1; this.unused = this.fists.engaged || this.rival?.hostile ? Math.min(this.dashWait, AWAY_AGAIN) : this.dashWait; if (--this.stepsBack <= 0) this.waits.back = this.unused;
+  }
   /** A quick back handspring away from whatever is in front. It takes the same skill as a flip. */
   private springAway() {
     if (!this.arms) return false;
