@@ -89,6 +89,7 @@ const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
+/** Seconds to get past somebody. */ const PASSES = .32;
 const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
 /** Holding the button of the hook longer than this is aiming, s. */
@@ -504,10 +505,16 @@ export class Body {
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
   private squared = false;
   private onto: number | null = null;
+  /** Every other time he bends under a punch instead of leaning back from it. */
+  private ducks = false;
+  /** Past the other one, to behind him, and how far that is. False: there is no room. */
+  private passes: { t: number; far: number } | null = null;
+  slipPast(x: number) { const f = this.facing, far = (x - this.x) * f + .8; if (!this.upright || far < .8 || far > 2.6 || this.clear(f, far) < far - .12) return false; this.passes = { t: 0, far }; this.fists.pass(); return true; }
   private squareUp(dt: number) {
     this.squared = false;
     const { input, fists, rival: r } = this, f = this.facing;
-    if (input.flip && this.fighting) { input.flip = false; const way = this.wants * f > .3 ? 'in' : 'back'; if (fists.dodge(way)) this.drive(f * (way === 'in' ? 1.2 : -3)); }
+    if (input.flip && this.fighting) { input.flip = false; const to = this.wants * f, way = to > .3 ? 'in' : to < -.3 ? 'back' : 'spot', on = r?.coming; this.ducks = !this.ducks; if (fists.dodge(way, on?.aim === 'shin' ? 'lift' : (on ? on.aim === 'head' && (on.leg || this.ducks) : this.ducks) ? 'duck' : 'sway') && way !== 'spot') this.drive(f * (way === 'in' ? 1.2 : -3)); }
+    if (this.passes) { const on = this.passes; if (!fists.passing || !this.upright) this.passes = null; else { on.t += dt; input.move = input.run = input.sprint = 0; this.driven = 0; if (on.t >= PASSES) { this.passes = null; this.vx = this.lastVx = 0; fists.past(); if (r && (r.x - this.x) * f < 0) this.turnBack(); } else this.vx = f * on.far / PASSES; return false; } }
     if (this.pushed && this.skidBack(dt)) return this.vx * f < 0;
     if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
     const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && (r!.flies || Math.abs(r!.belly.y - this.height.x) < 1);

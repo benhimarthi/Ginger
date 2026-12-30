@@ -4,6 +4,7 @@ import { FISTS, follow, type Blow, type Press, type Style } from './style';
 
 /** rest: hands down. ready: hands up. guard: behind his arms. wind, strike, hold, recover: a blow drawn back, on its way, where it landed, coming home. dodge: out of the way of whatever comes. hurt: hit, he can do nothing. */
 export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'strike' | 'hold' | 'recover' | 'dodge' | 'hurt';
+export type Slip = 'back' | 'spot' | 'in'; export type Form = 'duck' | 'sway' | 'lift';
 /** Seconds: two buttons this close are pressed together; a dodge lasts, and nothing lands for; a press during another move still counts for so long; a combination goes on if the next press comes within the second; hands stay up for the third. */
 const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, LINKS = .5, READY = 3;
 /** A guard gives way after so much damage caught on it, and for so long he cannot take it up again; it comes back after a moment without a blow, so much a second; and what it is worth when it is back. */
@@ -21,7 +22,7 @@ const STATES: Table<Doing, Fighter> = {
   strike: { to: [{ go: 'hold', when: (c, t) => c.met || t >= c.time(1) }] },
   hold: { to: [{ go: 'recover', when: (c, t) => t >= c.time(2) }] },
   recover: { to: [{ go: 'wind', when: (c, t) => c.wants && t >= c.time(3) * (c.blow!.leg ? CHAINS.foot : CHAINS.hand) }, { go: 'ready', when: (c, t) => t >= c.time(3) }] },
-  dodge: { to: [{ go: 'wind', when: (c, t) => c.wants && t >= DODGES * .7 }, { go: 'ready', when: (c, t) => t >= DODGES }] },
+  dodge: { to: [{ go: 'wind', when: (c, t) => c.wants && !c.passing && t >= DODGES * .7 }, { go: 'ready', when: (c, t) => t >= DODGES }] },
   hurt: { enter: c => c.forget(), to: [{ go: 'ready', when: (c, t) => t >= c.dazed && !c.caught }] },
 };
 
@@ -59,7 +60,7 @@ export class Fighter {
   /** How far through this state, 0 to 1. */
   get part() { const n = ['wind', 'strike', 'hold', 'recover'].indexOf(this.doing); return n < 0 ? 0 : Math.min(1, this.t / this.time(n as 0 | 1 | 2 | 3)); }
   /** On its way, and has not hit anything yet. */
-  get live() { return !this.met && (this.doing === 'hold' || this.doing === 'strike' && (this.blow!.path === 'straight' && (!this.blow!.leg || this.blow!.flips) || this.part > (this.blow!.knee ? .85 : this.blow!.leg ? .8 : .6))); /* one from below goes up in front of him first, and a leg has to be nearly stretched */ }
+  get live() { return !this.met && !this.missed && (this.doing === 'hold' || this.doing === 'strike' && (this.blow!.path === 'straight' && (!this.blow!.leg || this.blow!.flips) || this.part > (this.blow!.knee ? .85 : this.blow!.leg ? .8 : .6))); /* one from below goes up in front of him first, and a leg has to be nearly stretched */ }
   /** Seconds until it lands, or null. */
   get due() { return this.doing === 'wind' ? this.time(0) - this.t + this.time(1) : this.doing === 'strike' && !this.met ? this.time(1) - this.t : null; }
 
@@ -68,16 +69,23 @@ export class Fighter {
     if (both && this.style.start.throw) { this.asked = 'throw'; if (this.doing === 'wind' || this.doing === 'strike' && !this.met) { this.chain.pop(); this.row--; this.machine.go('wind'); } }
   }
   private last_: Press | null = null; private tapped = 9;
-  /** A dodge: back out of reach, or in under it. False: he cannot, right now. */
-  slip: 'back' | 'in' = 'back';
-  dodge(way: 'back' | 'in') { const { doing: d } = this; if (this.rests > 0 || d === 'strike' || d === 'hold' || d === 'hurt' || d === 'dodge') return false; this.forget(); this.slip = way; this.since = 0; this.rests = DODGES + .3; this.machine.go('dodge'); return true; }
+  /** A dodge: back out of reach, on the spot, or in under it and past him. False: he cannot, right now. In time for a blow, the next one may follow at once. */
+  slip: Slip = 'back'; /** On the spot: bent under it, leant back from it, or off the ground over it. */ form: Form = 'sway';
+  dodge(way: Slip, form: Form = 'sway') { const { doing: d } = this; if (this.rests > 0 || d === 'strike' || d === 'hold' || d === 'hurt' || d === 'dodge' && !(this.evaded && this.t > SLIPS / 2) || this.passing) return false; this.forget(); this.slip = way; this.form = form; this.evaded = false; this.since = 0; this.rests = DODGES + .3; this.machine.go('dodge'); return true; }
   private rests = 0;
   /** That blow goes past him now. Under it he is still open to what comes low, or takes hold of him. */
-  slips(b: Blow) { return this.loose > 0 || this.doing === 'dodge' && this.t < SLIPS && (this.slip === 'back' || b.aim !== 'shin' && !b.grabs && !b.knee); }
+  slips(b: Blow) { return this.loose > 0 || this.doing === 'dodge' && this.t < SLIPS && !this.passing && (this.slip === 'back' || !b.grabs && (this.slip === 'in' ? b.aim !== 'shin' && !b.knee : (b.aim === 'shin') === (this.form === 'lift'))); }
+  /** It was in time. */
+  evaded = false; /** On his way past the other one, to behind him. */ passing = false; /** From there his next blow is a big one, for so long, s; and this one is. */ lurks = 0; big = false;
+  evade() { this.evaded = true; this.rests = 0; this.counter = .8; }
+  pass() { this.machine.go('dodge'); this.passing = true; }
+  past() { this.passing = false; this.machine.go('ready'); this.counter = this.lurks = 1; }
+  /** The other one was not there any more. */
+  missed = false;
   /** After a dodge that was needed, the next blow is stronger. */
   counter = 0; strong = 1;
   begin() {
-    if (this.idle > LINKS) this.conclude(); this.move = follow(this.style, this.chain.at(-1) ?? null, this.asked!, { low: this.low, into: this.into, up: this.up_, air: this.air }); this.strong = this.counter > 0 ? 1.35 : 1; this.counter = 0; if (!this.style.links[this.chain.at(-1) ?? '']?.[this.asked!]) this.chain = [];
+    if (this.idle > LINKS) this.conclude(); this.move = follow(this.style, this.chain.at(-1) ?? null, this.asked!, { low: this.low, into: this.into, up: this.up_, air: this.air }); this.strong = this.counter > 0 ? 1.35 : 1; this.big = this.lurks > 0; this.lurks = 0; this.missed = false; this.counter = 0; if (!this.style.links[this.chain.at(-1) ?? '']?.[this.asked!]) this.chain = [];
     this.chain.push(this.move); this.row++; this.asked = null; this.met = false; this.since = this.idle = 0;
   }
   forget() { this.move = this.asked = null; this.conclude(); this.met = false; }
@@ -104,7 +112,7 @@ export class Fighter {
   protected breathe(dt: number) { if (!this.flying) this.winded = Math.max(0, this.winded - dt); }
   step(dt: number) {
     this.loose -= dt; this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
-    this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
+    this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; this.lurks -= dt; if (this.passing && this.doing !== 'dodge') this.passing = false; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
     if (this.asked && (this.left -= dt) <= 0) this.asked = null; if (this.idle > LINKS) this.conclude(); this.breathe(dt);
     this.machine.step(dt);
   }

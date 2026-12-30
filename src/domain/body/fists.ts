@@ -10,7 +10,7 @@ import { bend, moved } from './figure';
 import { leaned } from './trunk';
 
 /** The one he is up against, by the places to aim for. */
-export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; down: boolean; guarded: boolean; /** Sent flying: still in the air. */ flies?: boolean; /** And where he will be a moment from now: there one can dash after him. */ ahead?: number }
+export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; /** Where the blow he has under way is meant to land, and if it is a foot. */ coming?: { aim: string; leg: boolean }; down: boolean; guarded: boolean; /** Sent flying: still in the air. */ flies?: boolean; /** And where he will be a moment from now: there one can dash after him. */ ahead?: number }
 /** A beginner needs this many times as long for a blow, a master the second; and what is behind it, the same way. */
 const SLOW = [1.35, .8], FORCE = [.75, 1.15];
 /** Where the hands are held, from the shoulders: ready, and close before the face; the one in front first. */
@@ -65,8 +65,8 @@ export class Fists extends Fighter {
     this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
     this.puffs = clamp(this.puffs + (this.winded > .25 && !this.flying && !this.busy && doing !== 'hurt' && doing !== 'dodge' ? dt / .25 : -dt / .2), 0, 1); const puffs = smooth(this.puffs) * (1 - .6 * c), heaving = Math.sin(this.winded * 9); if (puffs) q = leaned(q, (.36 + .06 * heaving) * puffs, .16 * puffs); // out of breath, bent over it
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
-      const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, back = this.slip === 'back'; q = moved(leaned(q, (back ? -.42 : .62) * w, (back ? -.1 : .1) * w), -f * (back ? .12 : -.04) * w, (back ? -.05 : -.24) * w);
-      if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], p.ankles[i], SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
+      const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, { slip, form } = this, [lean, neck, dx, dy, up] = slip === 'back' ? [-.42, -.1, -.12, -.05, 0] : slip === 'in' ? this.passing ? [.85, -.35, 0, -.34, 0] : [.62, .1, .04, -.24, 0] : form === 'duck' ? [.7, -.3, -.1, -.3, 0] : form === 'sway' ? [-1, .1, -.24, -.14, 0] : [.2, -.1, -.04, .2, .42]; q = moved(leaned(q, lean * w, neck * w), f * dx * w, dy * w);
+      if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: p.ankles[i].x - f * up * .2 * w, y: p.ankles[i].y + up * w }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
     }
     if (s && !s.leg && !s.leaps && !s.grabs && o.stands) { // a punch comes from the back foot: weight on it first, then hips and weight over the front one, and the heel behind comes up
       const on = (s.front ? .05 : .1) * there - .035 * wound, rear = (p.ankles[0].x - p.ankles[1].x) * f > 0 ? 1 : 0, heel = (s.front ? .35 : 1) * there; q = moved(q, f * on, -.02 * wound - .03 * there);
