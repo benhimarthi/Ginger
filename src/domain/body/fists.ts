@@ -44,7 +44,7 @@ export class Fists extends Fighter {
     const cocks = !s ? 0 : doing === 'wind' ? smooth(part) : 1, goes = !s ? 0 : after ? 1 : doing === 'strike' ? part ** 1.4 : 0, back = doing === 'recover' ? smooth(part) : 0; // drawn back, on its way, and coming home
     const there = goes * (1 - back), wound = cocks * (1 - goes);
     // Trunk: behind the fist, away from the foot; chin down behind the hands.
-    const bends = !s ? 0 : s.leg ? -.36 * Math.max(cocks * .5, goes) * (1 - back) : s.path === 'rising' ? .34 * wound - .06 * there : !s.front ? .2 * there : .1 * there;
+    const bends = !s ? 0 : s.leg ? -.36 * Math.max(cocks * .5, goes) * (1 - back) : s.path === 'rising' ? .34 * wound - .06 * there : !s.front || s.both ? .2 * there : .1 * there;
     let q = leaned(p, k * (.07 + .1 * c) + bends, k * (.06 + .16 * c));
     if (s?.leg) {
       const stand = 1 - side, w = cocks * (1 - back), dx = o.stands ? (p.ankles[stand].x - q.pelvis.x) * .75 * w : 0; q = moved(q, dx, 0); // his weight goes over the other foot
@@ -56,13 +56,13 @@ export class Fists extends Fighter {
       [q.knees[side], q.ankles[side]] = bend(h, at, SIZE.thigh, SIZE.shin, 1, f); const shin = Math.atan2((q.ankles[side].x - q.knees[side].x) * f, q.knees[side].y - q.ankles[side].y); q.soles[side] = lerp(p.soles[side], shin * .85 + .1, w);
     }
     // The shoulder behind the fist comes forward, the other one goes back.
-    const turn = s && !s.leg ? (-.5 * wound + there) * .075 : 0, ahead = s && !s.leg ? side : this.lead, twist = [0, 1].map(i => f * (i === ahead ? 1 : -1) * (turn || .025 * k)); q.shoulders = q.shoulders.map((v, i) => ({ x: v.x + twist[i], y: v.y })); q.elbows = q.elbows.map((v, i) => ({ x: v.x + twist[i], y: v.y }));
+    const turn = s && !s.leg && !s.both ? (-.5 * wound + there) * .075 : 0, ahead = s && !s.leg ? side : this.lead, twist = [0, 1].map(i => f * (i === ahead ? 1 : -1) * (turn || .025 * k)); q.shoulders = q.shoulders.map((v, i) => ({ x: v.x + twist[i], y: v.y })); q.elbows = q.elbows.map((v, i) => ({ x: v.x + twist[i], y: v.y }));
     for (const i of [0, 1] as const) {
       if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), g = mix(GUARD[n], CLOSE[n], c), ready = { x: sh.x + f * g.x, y: sh.y + g.y + sway * (1 - c) }; let to = mix(p.hands[i], ready, k);
-      if (s && !s.leg && side === i) {
-        const up = s.path === 'rising', from = { x: sh.x + f * this.from.x, y: sh.y + this.from.y }, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : { x: sh.x + f * .08, y: sh.y - .04 };
+      if (s && !s.leg && (side === i || s.both)) {
+        const up = s.path === 'rising', from = side === i ? { x: sh.x + f * this.from.x, y: sh.y + this.from.y } : ready, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : { x: sh.x + f * .08, y: sh.y - .04 };
         if (goes < .5) this.to = this.toward(sh, f, s, o.rival, ARM * (up ? .9 : .985), up ? 32 : 14, up ? [-20, 62] : [-55, 50]);
-        this.stop_(sh, f, .02);
+        if (side === i) this.stop_(sh, f, .02);
         const end = { x: sh.x + this.to.x, y: sh.y + this.to.y }, low = up ? { x: sh.x + f * .12, y: lerp(cocked.y, end.y, .45) } : mix(cocked, end, .5), a = mix(cocked, low, goes), b = mix(low, end, goes);
         to = back ? mix(end, ready, back) : goes ? mix(a, b, goes) : mix(from, cocked, cocks);
       }

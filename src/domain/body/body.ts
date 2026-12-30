@@ -471,9 +471,14 @@ export class Body {
   get upright() { return this.grounded && !this.turn_ && !this.roll && !this.move && !this.rungs && !this.creep && !this.swim && !this.swing && !this.along && !this.cling && !this.hang && !this.zip && !this.glide && !this.perch && !this.limp && this.jumpT < 0; }
   /** Somebody stands there: he gets no further. */
   bump(dx: number, vx: number) { this.x += dx; this.vx = this.lastVx = vx; }
+  /** A blow drives him back: he goes with it, on his feet, and it wears off. */
+  private driven = 0;
+  drive(v: number) { if (this.upright) this.driven = clamp(this.driven + v, -4, 4); }
+  /** Face to face with somebody, and not on the run: to duck is only to duck. */
+  private get spars() { const { fists, rival: r, input } = this; return fists.busy || fists.engaged && !!r && !r.down && Math.abs(r.x - this.x) < 1.8 && Math.max(input.run, input.sprint) < .5; }
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
   private squareUp(dt: number) {
-    const { input, fists, rival: r, facing: f } = this; if (!this.mayFight || !this.grounded) return false;
+    const { input, fists, rival: r, facing: f } = this; if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
     const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && Math.abs(r!.belly.y - this.height.x) < 1;
     if (spec) {
       input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;
@@ -481,11 +486,17 @@ export class Body {
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
     const backs = near && !input.jump && !input.charge && (fists.engaged || r!.hostile) && input.move * f < 0 && Math.max(input.run, input.sprint) < .5 && this.jumpT < 0; if (backs) input.run = input.sprint = 0; return backs;
   }
+  /** He keeps walking into whoever stands there and fights: then he pushes him off. */
+  private crowded = 0;
+  private leansIn(dt: number) {
+    const { rival: r, facing: f } = this, d = r ? (r.x - this.x) * f : 9; this.crowded = r && !r.down && r.hostile && d > 0 && d < .95 && this.wants * f > .4 && this.mayFight && !this.fists.busy ? this.crowded + dt : 0;
+    if (this.crowded < .3) return false; this.crowded = 0; return true;
+  }
   private fistsOn(dt: number) {
-    const { input, fists, rival: r } = this, asks = input.strike ? 'punch' : input.kick ? 'kick' : null; input.strike = input.kick = false; if (!this.mayFight) { fists.rest(dt); return; }
+    const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), asks = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (!this.mayFight) { fists.rest(dt); return; }
     const d = r ? (r.x - this.x) * this.facing : 9; if ((asks || input.guard) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
     if (asks) fists.press(asks); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
-    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: input.guard || this.backs, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r });
+    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: input.guard || this.backs && !this.driven, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r });
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
   readonly guns = [new Gun(PISTOL, [LASER]), new Gun(CARBINE, [SCOPE]), new Gun(SHOTGUN), new Gun(AK47, [LASER]), new Gun(RPG)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
@@ -598,7 +609,7 @@ export class Body {
     this.time += dt; this.decks.settle(this.height.x); this.squeeze();
     this.followTargets(dt);
     this.breakOut(dt); this.keepLow(); this.meetGap();
-    this.rollAsk = this.input.crouch && !this.ducking ? .15 : Math.max(0, this.rollAsk - dt);
+    this.rollAsk = this.input.crouch && !this.ducking && !this.spars ? .15 : Math.max(0, this.rollAsk - dt);
     this.ducking = this.input.crouch || this.defied;
     this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
     if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);

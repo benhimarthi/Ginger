@@ -51,7 +51,8 @@ const SPARE = .06;
 const OFF_IT = .12;
 
 /** N·s / 60 of blows that add up to knock him down: three good punches, or two kicks. */
-const FLOORS = 1.6;
+const FLOORS = 34; /** A blow of so many N·s knocks the arms of a guard aside; and what one does to where he stands, m/s for each N·s. */
+const OPENS = 68, DRIVES = .034;
 export class Puppet {
   private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
   brain: Body;
@@ -295,8 +296,8 @@ export class Puppet {
     this.punch(part, j, at); if (damage && !this.dead) this.wince(part, power); if (this.dead) this.last.result = 'shot dead'; return damage;
   }
 
-  /** How much the last blows have shaken him: past FLOORS he goes down. */
-  private shaken = 0;
+  /** Damage of the last blows, which wears off slowly: past FLOORS he goes down, and only then. */
+  private shaken = 0; /** Seconds in which a blow only drives him back. */ private braced = 0;
   /** The hand or foot he strikes with, where it really is: from the elbow or knee to a little beyond it, and how fast. */
   limb(leg: boolean, side: 0 | 1): { from: Vec; to: Vec; v: number } {
     const i = LIMB(side) + (leg ? 1 : 4), q = this.parts[i], a = q.getPosition(), b = this.far(i), u = q.getLinearVelocityFromWorldPoint(b), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, on = leg ? .1 : .05;
@@ -308,13 +309,15 @@ export class Puppet {
   get going() { return (this.parts[0].getLinearVelocity().x + this.parts[3].getLinearVelocity().x) / 2; }
   lean(dv: number) { this.parts.forEach((q, i) => { if (this.off(i)) return; const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x + dv, y: v.y }); }); }
   /** A fist or a foot landed there. `blocked`: on his arms. Returns the damage. */
-  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean): number {
-    if (blocked) { push *= .4; hurts *= .15; } const loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(hurts / this.brain.heavy ** .5), j = { x: dir.x * push, y: dir.y * push };
+  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1): number {
+    const opened = blocked && push > OPENS, whole = push; if (blocked) { push *= .4; hurts *= .2; } const loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(hurts / this.brain.heavy ** .5), j = { x: dir.x * push, y: dir.y * push };
     this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) this.blasted = this.fell = this.scraped = this.slammed = this.tore = null;
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
-    this.shaken += push / 60 / this.brain.heavy * (isLeg(part) ? 1.5 : 1); if (blocked) this.brain.fists.since = 0; else this.brain.fists.hurt(.1 + push / 400);
+    if (this.state === 'up') this.shaken += damage; if (blocked && !opened) this.brain.fists.since = 0; else this.brain.fists.hurt(.1 + push / 400);
     if (this.state === 'up' && (this.dead || this.shaken > FLOORS)) { this.shaken = 0; this.fall(j.x / MASS * 1.4); }
-    this.punch(blocked ? LIMB(0) + 4 : part, j, at); if (this.state === 'up' && !blocked) { if (part < 3) this.bent_ = Math.max(this.bent_, .45); else if (isLeg(part)) this.knee = Math.max(this.knee, .35); }
+    if (this.state === 'up') this.brain.drive(dir.x * whole * (blocked ? .7 : 1) * (isLeg(part) ? .4 : 1) * drives * DRIVES / this.brain.heavy);
+    const goes = Math.min(1, 34 / push); if (this.state === 'up') { this.lean(j.x * (1 - goes) / MASS / this.brain.heavy); j.x *= goes; j.y *= goes; } // a hard one moves all of him, not only what it hit
+    this.braced = .5; this.punch(blocked ? LIMB(0) + 4 : part, j, at); if (this.state === 'up' && !blocked) { if (part < 3) this.bent_ = Math.max(this.bent_, .45); else if (isLeg(part)) this.knee = Math.max(this.knee, .35); }
     if (this.dead) this.last.result = 'knocked out'; return damage;
   }
 
@@ -326,7 +329,7 @@ export class Puppet {
     else { const i = part < LIMB(1) ? 0 : 1; this.numb[i] = 2.6 * k; if (free && !this.off(LIMB(1 - i) + 3)) this.clutch = { part: LIMB(i) + 3, t: 2.4 * k, hand: (1 - i) as 0 | 1 }; }
   }
   private sore(dt: number) {
-    this.shaken = Math.max(0, this.shaken - .3 * dt);
+    this.braced -= dt; this.shaken = Math.max(0, this.shaken - 2 * dt);
     this.knee = Math.max(0, this.knee - dt); this.bent_ = Math.max(0, this.bent_ - dt); this.brain.hunched = this.bent_ > 0 && this.state === 'up';
     this.numb = this.numb.map((t, i) => { if (t > 0) for (const p of [LIMB(i) + 3, LIMB(i) + 4]) this.strength[p] = Math.min(this.strength[p], t > .5 ? .4 : lerp(.8, .4, t / .5)); return Math.max(0, t - dt); });
   }
@@ -359,13 +362,14 @@ export class Puppet {
     });
     this.hold = .05 + sev * .12;
     this.recover = 2.4 / (.6 + sev * 1.4) / heavy;
-    if (this.state !== 'up') { if (this.state === 'rising' && sev > .4) this.fall(0); return; }
+    if (this.state !== 'up') { if (this.state === 'rising' && sev > .4 && this.braced <= 0) this.fall(0); return; }
 
     const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
     // A sprint is no easier to knock over than a run.
     const speed = this.brain.hanging || this.brain.laddering || this.brain.gliding || this.brain.clinging || this.brain.swimming ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
     const limit = this.brain.grounded || this.brain.hanging || this.brain.wallRunning || this.brain.gliding || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
+    if (this.braced > 0) return; // hand to hand: what floors him is the damage
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
     else if (sev > .25 && part <= HEAD && !this.clutch) this.clutch = { part, t: .35 + sev * .6 };
   }
@@ -705,7 +709,7 @@ export class Puppet {
     this.brain.drift((p.x - g.x) * (1 - s) * 7 * dt);
     const chest = this.parts[3].getAngle(), off = Math.hypot(p.x - g.x, p.y - g.y);
     this.lost = off > .4 || Math.abs(wrap(chest - this.goals[3].ang)) > 1.5 ? this.lost + dt : 0;
-    if (this.lost > .12) this.fall(0);
+    if (this.lost > (this.braced > 0 ? .5 : .12)) this.fall(0);
   }
 
   /** Down: limp, but still a living body. It curls up a little and brings the arms in. */

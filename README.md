@@ -97,7 +97,7 @@ What a gun can do besides: `MODES`, `heat` and `stuck` in `Gun`. Attachments (`s
 
 Hand to hand: `src/domain/combat`.
 
-- `machine.ts`: a state machine, always in one state, with a table of ways out of it. `fighter.ts` is the one everybody who fights has: rest, ready, guard, wind, strike, hold, recover, hurt.
+- `machine.ts`: a state machine, always in one state, with a table of ways out of it. `fighter.ts` is the one everybody who fights has: rest, ready, guard, wind, strike, hold, recover, hurt. A blow drives whoever takes it back on his feet; only a lot of damage in a short time (`FLOORS` in `puppet.ts`) puts him down, and two who fight keep an arm's length (`SPACE` in `fight.ts`).
 - `style.ts`: a `Style` is a set of moves and the graph that says which button leads from one to the next: the combinations. `FISTS` is the first; a sword or a spear is another one.
 - `decisions.ts`: a decision tree. `sparring.ts` has the tree of whoever fights back; it presses the same buttons as a player.
 - `src/domain/body/fists.ts` turns the state into places for fist and foot, and inverse kinematics does the rest. `Fight.strikes` looks at what the real limb touches, and `Puppet.struckBy` is what that does to a body.

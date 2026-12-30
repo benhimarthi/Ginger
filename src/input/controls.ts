@@ -20,6 +20,6 @@ export class Controls {
     }), NOTHING);
     const { move, run, sprint, crouch, jump, up, hop, flip, forth, back, hook, gun, swap, stow, nade } = this.held, now = hook || gun || nade, aim = now ? this.held.aim ?? this.aim : was.hook || was.gun || was.nade ? this.aim : null; this.aim = now ? aim : null; // a stick springs back before the button is let go
     if (gun && !was.gun) this.fist = bare; else if (!gun && !was.gun) this.fist = false; const { fist } = this, kicks = bare && swap && !was.swap;
-    return { strike: fist && gun && !was.gun, guard: fist && gun, kick: kicks, move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim, shoot: !fist && was.gun && !gun && !nade, pointing: !fist && gun && !nade, nade: was.nade && !nade, tossing: nade, swap: !kicks && swap && !was.swap, stow: stow && !was.stow };
+    return { shove: false, strike: fist && gun && !was.gun, guard: fist && gun, kick: kicks, move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim, shoot: !fist && was.gun && !gun && !nade, pointing: !fist && gun && !nade, nade: was.nade && !nade, tossing: nade, swap: !kicks && swap && !was.swap, stow: stow && !was.stow };
   }
 }
