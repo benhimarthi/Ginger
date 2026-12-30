@@ -299,10 +299,17 @@ export class Puppet {
   /** Damage of the last blows, which wears off slowly: past FLOORS he goes down, and only then. */
   private shaken = 0; /** Seconds in which a blow only drives him back. */ private braced = 0;
   /** The hand or foot he strikes with, where it really is: from the elbow or knee to a little beyond it, and how fast. */
-  limb(leg: boolean, side: 0 | 1): { from: Vec; to: Vec; v: number } {
-    const i = LIMB(side) + (leg ? 1 : 4), q = this.parts[i], a = q.getPosition(), b = this.far(i), u = q.getLinearVelocityFromWorldPoint(b), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, on = leg ? .1 : .05;
+  limb(leg: boolean, side: 0 | 1, knee = false): { from: Vec; to: Vec; v: number } {
+    const i = LIMB(side) + (knee ? 0 : leg ? 1 : 4), q = this.parts[i], a = q.getPosition(), b = this.far(i), u = q.getLinearVelocityFromWorldPoint(b), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, on = leg ? .1 : .05;
     return { from: { x: a.x, y: a.y }, to: { x: b.x + (b.x - a.x) / l * on, y: b.y + (b.y - a.y) / l * on }, v: Math.hypot(u.x, u.y) };
   }
+  /** Somebody has hold of him, and throws him. */
+  grabbed(hurts: number) { const damage = Math.round(hurts / this.brain.heavy ** .5); this.unhurt = 0; this.health = Math.max(0, this.health - damage); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; this.fall(0); this.last.result = 'thrown'; return damage; }
+  /** Carried by the chest to there; and let go. */
+  heave(to: Vec, over: number) { const c = this.centre(3), dx = (to.x - c.x) * 16, dy = (to.y - c.y) * 16, k = Math.min(1, 7 / (Math.hypot(dx, dy) || 1)); this.toss_({ x: dx * k, y: dy * k }, .3, over); }
+  fling(v: Vec) { this.toss_(v, .8); }
+  /** `over`: rad/s he turns with, about his chest. */
+  private toss_(v: Vec, k: number, over = 0) { const c = this.centre(3); this.parts.forEach((q, i) => { if (this.off(i)) return; const u = q.getLinearVelocity(), w = i <= HEAD ? k : k * (over ? .7 : .4), at = q.getWorldCenter(); q.setLinearVelocity({ x: lerp(u.x, v.x - over * (at.y - c.y), w), y: lerp(u.y, v.y + over * (at.x - c.x), w) }); }); }
   /** What he struck gives his hand or foot a knock as well. */
   jarred(leg: boolean, side: 0 | 1, j: Vec) { const i = LIMB(side) + (leg ? 1 : 4); this.parts[i].applyLinearImpulse(j, this.far(i), true); this.strength[i] = Math.min(this.strength[i], .75); }
   /** How fast its trunk goes, and a push to all of it, m/s. */

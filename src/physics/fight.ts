@@ -14,7 +14,7 @@ const RESTS = 1;
 
 /** Two who stand keep this far apart, m. From this closing speed on, m/s, one knocks the other back. */
 /** The same between two who fight: an arm's length. */
-const SPACE = .78, APART = .5, RAMS = 2.6;
+const SPACE = .78, /** A fist or a shoe is this big, m. */ BULK = .07, /** And with a knee, or a grip. */ CLOSE = .54, APART = .5, RAMS = 2.6;
 
 export class Fight {
   /** Blows that have just landed. */
@@ -29,7 +29,7 @@ export class Fight {
   resting(q: Puppet) { return (this.calm.get(q) ?? 0) > RESTS; }
   /** Before the player's own step: tells him what there is to aim at. */
   look() { const me = this.all[0]; me.brain.foes = this.all.slice(1).filter(q => !q.dead && this.awake(q)).map(q => q.centre(3));
-    const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, down: q.state !== 'up' }); let best: Puppet | null = null, least = 4, n = -1; const x = me.centre(0).x, f = me.brain.facing;
+    const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, down: q.state !== 'up', guarded: q.brain.fists.guards }); let best: Puppet | null = null, least = 4, n = -1; const x = me.centre(0).x, f = me.brain.facing;
     this.all.forEach((q, i) => { if (!i || q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, d = Math.abs(u) + (u * f < 0 ? .8 : 0) + (q.state === 'up' ? 0 : .5); if (d < least) { least = d; best = q; n = i - 1; } if (this.minds[i - 1]) q.brain.rival = me.dead ? null : seen(me, true); });
     me.brain.rival = best && seen(best, !!this.minds[n]); }
   /** After the player's own step: the others, and the bullets. */
@@ -55,14 +55,25 @@ export class Fight {
     for (const { at, size } of this.shots.booms) me.booms.push({ at, size }); // his next step sets it off, for everybody
   }
   /** Fists and feet: what the limb really touches on its way is what it hits. */
-  private tips = new Map<Puppet, Vec>();
+  private tips = new Map<Puppet, Vec>(); /** The fastest fist or foot has been in this blow. */ private pace = new Map<Puppet, number>();
+  /** Who is being thrown, and by whom. */
+  private holds: { by: Puppet; q: Puppet; f: number }[] = [];
+  private throws() {
+    this.holds = this.holds.filter(({ by, q, f }) => {
+      const { fists } = by.brain; if (by.state === 'up' && fists.blow?.grabs && fists.doing === 'hold' && fists.part < .85) { const a = by.limb(false, 0).to, b = by.limb(false, 1).to; this.calm.delete(q); q.heave({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, fists.part > .3 ? f * 7 : 0); return true; }
+      if (by.state === 'up') q.fling({ x: -f * 3.2, y: -.5 }); return false;
+    });
+  }
   private strikes(dt: number) {
+    this.throws();
     for (const b of this.blows) b.age += dt; this.blows = this.blows.filter(b => b.age < .25);
     this.all.forEach((me, by) => {
-      const { fists, facing: f } = me.brain, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); return; } const { from: root, to, v } = me.limb(spec.leg, side), from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
+      const { fists, facing: f } = me.brain, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); this.pace.delete(me); return; } const { from: root, to: tip, v: now } = me.limb(spec.leg, side, spec.knee), v = Math.max(now, this.pace.get(me) ?? 0), long = Math.hypot(tip.x - root.x, tip.y - root.y) || 1, to = { x: tip.x + (tip.x - root.x) / long * BULK, y: tip.y + (tip.y - root.y) / long * BULK }, from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
       // An uppercut: also the way the fist itself went since the last step, and once it is up, the whole arm.
-      const was = this.tips.get(me); this.tips.set(me, to); const lines: Vec[] = spec.path === 'rising' ? [from, ...(was ? [was] : []), ...(fists.doing === 'hold' ? [root] : [])] : [from];
-      let best: { q: Puppet; part: number; t: number; from: Vec } | null = null; for (const from of lines) for (const q of this.all) if (q !== me && this.awake(q) && (!by || q === this.all[0])) { const m = q.between(from, to, true); if (m && (spec.path === 'straight' || m.part === 4 || fists.doing === 'hold') /* on its way up only the chin counts */ && (!best || m.t < best.t)) best = { q, from, ...m }; } if (!best) return;
+      this.pace.set(me, v); const was = this.tips.get(me); this.tips.set(me, to); const lines: Vec[] = spec.path === 'rising' ? [from, ...(was ? [was] : []), ...(fists.doing === 'hold' ? [root] : [])] : [from];
+      let best: { q: Puppet; part: number; t: number; from: Vec } | null = null; for (const from of lines) for (const q of this.all) if (q !== me && this.awake(q) && (!by || q === this.all[0])) { const m = q.between(from, to, true); if (m && (spec.path !== 'rising' || m.part === 4 || fists.doing === 'hold') /* on its way up only the chin counts */ && (!best || m.t < best.t)) best = { q, from, ...m }; } if (!best) return;
+      if (best.q.brain.fists.slips(spec)) { best.q.brain.fists.counter = .8; return; }
+      if (spec.grabs) { const { q } = best; if (q.state !== 'up' || !q.brain.upright) return; fists.land(); this.calm.delete(q); const damage = q.grabbed(spec.damage * fists.power); this.holds.push({ by: me, q, f }); this.blows.push({ at: q.centre(3), by, who: q, damage, blocked: false, push: spec.push, age: 0 }); if (!by) this.last = { who: q, part: 3, damage, down: true, dead: q.dead, age: 0, blocked: false }; return; }
       const { q, part, t, from: o } = best, at = { x: o.x + (to.x - o.x) * t, y: o.y + (to.y - o.y) * t }, power = fists.power * clamp(v / spec.speed, .5, 1.15), blocked = q.state === 'up' && q.brain.fists.guards && q.brain.facing !== f && part <= 4;
       const a = Math.atan2(spec.lifts, 1), dir = { x: Math.cos(a) * f, y: Math.sin(a) }, push = spec.push * power; fists.touch(at); this.calm.delete(q); me.jarred(spec.leg, side, { x: -dir.x * push * .12, y: -dir.y * push * .12 });
       const damage = q.struckBy(part, at, dir, push, spec.damage * power, blocked, spec.drives); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0 }); if (!by && spec.damage) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
@@ -72,7 +83,7 @@ export class Fight {
   private keepApart(dt: number) {
     const [me, ...others] = this.all, a = me.brain; const stands = (q: Puppet) => q.state === 'up' && q.brain.upright, rises = (q: Puppet) => q.state === 'rising'; if (!stands(me) && !rises(me)) return;
     for (const [n, q] of others.entries()) {
-      const b = q.brain; if (!this.awake(q) || !(stands(q) || rises(q) && stands(me))) continue; const d = b.x - a.x, way = Math.sign(d) || 1, near = Math.abs(me.centre(0).y - q.centre(0).y) < .7, real = (q.centre(0).x - me.centre(0).x) * way, fight = !!this.minds[n] || a.fists.engaged || b.fists.engaged, over = (fight ? SPACE : APART) + (a.fists.kicks ? 0 : .22 * Math.max(a.ducked, b.ducked)) - Math.min(Math.abs(d), Math.abs(d) < 1.5 ? (b.pose.pelvis.x - a.pose.pelvis.x) * way : 9) /* from hip to hip: he leans into a blow */; if (!near) continue;
+      const b = q.brain; if (!this.awake(q) || !(stands(q) || rises(q) && stands(me))) continue; const d = b.x - a.x, way = Math.sign(d) || 1, near = Math.abs(me.centre(0).y - q.centre(0).y) < .7, real = (q.centre(0).x - me.centre(0).x) * way, fight = !!this.minds[n] || a.fists.engaged || b.fists.engaged, over = (fight ? [a, b].some(q => q.fists.blow?.knee || q.fists.blow?.grabs) ? CLOSE : SPACE : APART) + (a.fists.kicks ? 0 : .22 * Math.max(a.ducked, b.ducked)) - Math.min(Math.abs(d), Math.abs(d) < 1.5 ? (b.pose.pelvis.x - a.pose.pelvis.x) * way : 9) /* from hip to hip: he leans into a blow */; if (!near) continue;
       // Reeling from a blow, a body can swing back further than where he stands: then it meets the other one.
       if (real < APART && Math.abs(d) < 1.5) { const u = (me.going - q.going) * way + clamp((APART - real) * 12, 0, 2.5); if (u > 0) { me.lean(-way * u * .3); q.lean(way * u * .7); } }
       if (over <= 0) continue;

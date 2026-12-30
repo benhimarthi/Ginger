@@ -4,22 +4,23 @@ import { IDLE, type Commands } from '../pose';
 import { decide, type Tree } from './decisions';
 
 /** What he knows when he decides: m, seconds until the other one's blow lands or null, and how he is himself. */
-interface Sees { far: number; coming: number | null; down: boolean; health: number; tired: number; quick: boolean; /** Seconds the other one has been on top of him. */ crowded: number }
+interface Sees { far: number; coming: number | null; down: boolean; health: number; tired: number; quick: boolean; /** Seconds the other one has been on top of him. */ crowded: number; /** The other one hides behind his arms. */ guarded: boolean }
 /** Something to do for `secs`: the buttons he holds, with `move` + = towards the other one, and what he presses, when. */
-interface Act { name: string; secs: number; holds?: Partial<Commands>; presses?: readonly { at: number; what: 'strike' | 'kick' | 'shove'; low?: boolean }[] }
+interface Act { name: string; secs: number; holds?: Partial<Commands>; presses?: readonly { at: number; what: 'strike' | 'kick' | 'shove' | 'flip' | 'throw'; low?: boolean; /** Pressing on towards him. */ into?: boolean }[] }
 
-const combo = (name: string, ...what: ('strike' | 'kick' | 'low')[]): Act => ({ name, secs: what.length * .3 + .25, presses: what.map((q, i) => ({ at: i * .3, what: q === 'low' ? 'kick' : q, low: q === 'low' })) });
+const combo = (name: string, ...what: ('strike' | 'kick' | 'low' | 'hook' | 'knee' | 'throw')[]): Act => ({ name, secs: what.length * .3 + .25, presses: what.map((q, i) => ({ at: i * .3, what: q === 'low' || q === 'knee' ? 'kick' : q === 'hook' ? 'strike' : q, low: q === 'low', into: q === 'hook' || q === 'knee' })) });
 const act = (a: Act): Tree<Sees, Act> => ({ does: a }), ask = (name: string, asks: (c: Sees) => boolean, yes: Tree<Sees, Act>, no: Tree<Sees, Act>): Tree<Sees, Act> => ({ name, asks, yes, no });
-const COVER = act({ name: 'cover up', secs: .45, holds: { guard: true } }), RETREAT = act({ name: 'step back', secs: .5, holds: { move: -.7 } }), WAIT = act({ name: 'wait', secs: .3 });
+const COVER = act({ name: 'cover up', secs: .45, holds: { guard: true } }), RETREAT = act({ name: 'step back', secs: .5, holds: { move: -.7 } }), WAIT = act({ name: 'wait', secs: .3 }), DODGE = act({ name: 'dodge', secs: .4, presses: [{ at: 0, what: 'flip' }] }), UNDER = act({ name: 'duck under it and answer', secs: .7, presses: [{ at: 0, what: 'flip', into: true }, { at: .28, what: 'strike', into: true }] });
 export const MIND: Tree<Sees, Act> = ask('is the other one down?', c => c.down,
   ask('am I too close?', c => c.far < 1.5, RETREAT, WAIT),
-  ask('is a blow coming, and do I see it in time?', c => c.coming !== null && c.far < 1.3 && c.quick, { picks: [[3, COVER], [1, RETREAT]] },
+  ask('is a blow coming, and do I see it in time?', c => c.coming !== null && c.far < 1.3 && c.quick, { picks: [[3, COVER], [1, RETREAT], [2, DODGE], [1, UNDER]] },
     ask('is he too close for too long?', c => c.crowded > .5, { picks: [[3, act({ name: 'push him off', secs: .5, presses: [{ at: 0, what: 'shove' }] })], [1, RETREAT]] },
     ask('is he far away?', c => c.far > 2.5, act({ name: 'walk up', secs: .2, holds: { move: 1 } }),
       ask('is he out of reach?', c => c.far > 1.15, act({ name: 'come closer behind the guard', secs: .12, holds: { move: .8, guard: true } }),
+        ask('does he hide behind his arms?', c => c.guarded, { picks: [[2, act(combo('throw him', 'throw'))], [2, act(combo('knee', 'knee'))], [2, act(combo('low kick', 'low'))], [2, act(combo('kick', 'kick'))], [2, WAIT]] },
         ask('am I tired?', c => c.tired > 1, { picks: [[2, RETREAT], [2, COVER], [1, WAIT]] },
           ask('am I badly hurt?', c => c.health < 35, { picks: [[3, COVER], [2, RETREAT], [2, act(combo('one and away', 'strike'))], [1, act(combo('kick him off', 'kick'))]] },
-            { picks: [[2, act(combo('jab', 'strike'))], [3, act(combo('one two', 'strike', 'strike'))], [2, act(combo('one two three', 'strike', 'strike', 'strike'))], [2, act(combo('kick', 'kick'))], [2, act(combo('jab and low kick', 'strike', 'low'))], [2, WAIT]] })))))));
+            { picks: [[2, act(combo('jab', 'strike'))], [3, act(combo('one two', 'strike', 'strike'))], [2, act(combo('one two three', 'strike', 'strike', 'strike'))], [2, act(combo('kick', 'kick'))], [2, act(combo('jab and low kick', 'strike', 'low'))], [1, act(combo('hook and uppercut', 'hook', 'strike'))], [1, act(combo('kick and spin', 'kick', 'kick'))], [1, act(combo('throw him', 'throw'))], [2, WAIT]] }))))))));
 /** He goes for whoever is this near, m. */
 const SEES = 7;
 
@@ -32,9 +33,9 @@ export class Sparring {
     const { rival: r, input } = b; Object.assign(input, IDLE); if (!r) return;
     const far = Math.abs(r.x - b.x), way = Math.sign(r.x - b.x) || 1; this.t += dt; this.crowded = far < .9 && !r.down ? this.crowded + dt : 0; this.tired = Math.max(0, this.tired - .45 * dt);
     const fresh = coming !== null && !this.seen; this.seen = coming !== null; if (fresh) this.quick = this.any() < this.wits; // one chance for every blow
-    if (this.t >= this.now.secs || fresh && this.quick && !b.fists.busy) { this.now = decide(MIND, { far, coming, down: r.down, health, tired: this.tired, quick: this.quick, crowded: this.crowded }, this.any); this.t = this.pressed = 0; }
+    if (this.t >= this.now.secs || fresh && this.quick && !b.fists.busy) { this.now = decide(MIND, { far, coming, down: r.down, health, tired: this.tired, quick: this.quick, crowded: this.crowded, guarded: r.guarded }, this.any); this.t = this.pressed = 0; }
     const { holds, presses } = this.now; input.guard = far < 2.6 && this.pressed >= (presses?.length ?? 0); // his hands stay up unless he hits
     if (holds) Object.assign(input, holds, { move: (holds.move ?? 0) * way }); if (!input.move && b.facing !== way && !b.fists.busy) input.move = way * .3;
-    const p = presses?.[this.pressed]; if (p && this.t >= p.at) { input[p.what] = true; this.pressed++; this.tired += .4; } const next = presses?.[this.pressed]; input.crouch = !!(p?.low || next?.low && next.at - this.t < .15);
+    const p = presses?.[this.pressed]; if (p && this.t >= p.at) { if (p.what === 'throw') input.strike = input.kick = true; else input[p.what] = true; if (p.into) input.move = way * .5; this.pressed++; this.tired += .4; } const next = presses?.[this.pressed]; input.crouch = !!(p?.low || next?.low && next.at - this.t < .15);
   }
 }
