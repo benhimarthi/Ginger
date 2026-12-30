@@ -23,7 +23,7 @@ export class Wield {
   get held() { return this.out > .6 ? this.blade : null; }
   /** `free`: he can hold it now. */
   step(dt: number, free: boolean) {
-    const { wants, blade } = this; if (blade !== wants && this.out <= 0) { this.blade = wants; if (wants) this.now = this.base = all(wants.ready); }
+    const { wants, blade } = this; this.single = false; if (blade !== wants && this.out <= 0) { this.blade = wants; if (wants) this.now = this.base = all(wants.ready); }
     this.out = clamp(this.out + (free && this.blade && this.blade === wants ? dt / DRAWS : -dt / STOWS), 0, 1);
   }
   /** Where hand and blade are in this stage of a stroke; `u`: how far through it. */
@@ -38,6 +38,10 @@ export class Wield {
     else if (stage === 'hold') this.now = between(this.base, all(cut.on ?? cut.end), cut.thrust ? 0 : smooth(u));
     else this.now = between(this.base, rest, smooth(u));
   }
+  /** Exactly so, in one hand only: to throw it. */
+  lay(g: Grip) { this.now = this.base = all(g); this.single = true; this.stage = null; } private single = false;
+  /** Where it is now. */ get grip(): Grip { return this.now; }
+  /** Out of his hand. */ lose() { this.wants = this.blade = null; this.out = 0; this.single = false; }
   /** Lays it into the hands of that pose. `k`: how much of him is ready to fight; the rest just carries it. `one`: a free arm for each hand. */
   hold(p: Pose, k: number, arms: readonly boolean[], floor: (x: number) => number = () => -Infinity): Pose {
     const { blade } = this; if (!blade || this.out <= 0) return p; const one = this.one = arms[0] ? 0 : 1; if (!arms[one]) return p; const f = p.facing, q = { ...p, elbows: [...p.elbows], hands: [...p.hands] };
@@ -47,7 +51,7 @@ export class Wield {
     const h = q.hands[one], e = q.elbows[one], arm = Math.atan2(h.y - e.y, (h.x - e.x) * f), swing = Math.atan2(Math.sin(arm + Math.PI / 2), Math.cos(arm + Math.PI / 2));
     const carried = blade.level !== undefined ? blade.level * RAD + .12 * swing : -Math.PI / 2 + swing + blade.hangs! * RAD; this.turn = lerp(carried, deg * RAD, k); this.slid = slid * k;
     const l = blade.long + this.slid, lowest = Math.max(floor(h.x), floor(h.x + f * Math.cos(this.turn) * l)) + .03, dips = (lowest - h.y) / l; if (Math.sin(this.turn) < dips) { const a = Math.asin(clamp(dips, -1, 1)); this.turn = Math.cos(this.turn) < 0 ? -Math.PI - a : a; } // not into the ground
-    const two = 1 - one; if (blade.second && arms[two] && k > 0) put(two, mix(p.hands[two], this.along(h, -(blade.second - this.slid * .75), f), k)); return q;
+    const two = 1 - one; if (blade.second && !this.single && arms[two] && k > 0) put(two, mix(p.hands[two], this.along(h, -(blade.second - this.slid * .75), f), k)); return q;
   }
   /** A place on it, so far ahead of that hand, m. */
   along(hand: Vec, d: number, f: number, turn = this.turn): Vec { return { x: hand.x + f * Math.cos(turn) * d, y: hand.y + Math.sin(turn) * d }; }

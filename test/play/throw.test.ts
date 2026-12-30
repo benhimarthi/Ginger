@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { IDLE, type Commands } from '../../src/domain/pose';
+import { course, Decks, GAPS, SLABS, SPAR } from '../../src/domain/terrain';
+import { BLADES, KNIFE, SPEAR, SWORD, type Blade } from '../../src/domain/combat/blades';
+import { Sparring } from '../../src/domain/combat/sparring';
+import { Fight } from '../../src/physics/fight';
+import { Puppet } from '../../src/physics/puppet';
+
+const DT = 1 / 120;
+function field(o: { gap?: number; blade?: Blade | null; skill?: number; mind?: Sparring } = {}) {
+  const gap = o.gap ?? 3, x = SPAR.from - gap, p = new Puppet(course, SPAR.from, [], SLABS), q = new Puppet(course, x, [], SLABS), b = p.brain, e = q.brain; b.control = o.skill ?? .5; e.control = .5; b.place(SPAR.from, -1, .95); e.place(x, 1, .95); b.take(o.blade === undefined ? SWORD : o.blade);
+  const d = new Decks(course, SLABS, GAPS), fight = new Fight(v => d.inside(v), [p, q], [{ x, way: 1 }], [o.mind ?? null]), hits: { t: number; by: number; damage: number; blocked: boolean }[] = [], knocks: string[] = []; let t = 0;
+  const run = (secs: number, act: (t: number) => Partial<Commands> = () => ({}), his: (t: number) => Partial<Commands> = () => ({}), each?: () => void) => { for (let k = 0; k < Math.round(secs / DT); k++, t += DT) { Object.assign(b.input, IDLE, act(t)); if (!o.mind) Object.assign(e.input, IDLE, his(t)); fight.look(); p.step(DT); fight.step(DT); for (const h of fight.blows) if (!h.age) hits.push({ t, by: h.by, damage: h.damage, blocked: h.blocked }); knocks.push(...fight.flights.knocks.map(n => n.what)); each?.(); } };
+  /** Draws back until there is so much in it, and throws. `his`: what the other one does, from `ahead` s before it gets there. `open`: he walks, and does not guard; standing still he does. */
+  const hurl = (load: number, his: Partial<Commands> = {}, ahead = .15, guard = false, open = false) => { let go = false, done = false; run(.7); run(3.5, () => ({ hurling: !(go ||= b.hurl.load >= load) }), () => { const near = e.incoming !== null && e.incoming < ahead && !done; done ||= near; return { guard, ...(open ? { move: .25 } : {}), ...(near ? his : {}) }; }); };
+  return { p, q, b, e, fight, run, hurl, hits, knocks };
+}
+describe('throwing a blade', () => {
+  it.each(BLADES.flatMap(b => [1.5, 3, 5].flatMap(g => [0, .5, 1].map(s => [b.name, g, s, b] as const))))('%s from %s m, mastery %s: all his strength in it is deadly, also through a guard; it stays in him, and he has his hands left', (_, gap, skill, blade) => {
+    for (const guard of [false, true]) { const r = field({ gap, blade, skill }); r.hurl(1, {}, 0, guard); expect(r.q.dead).toBe(true); expect(r.q.state).toBe('down'); expect(r.fight.flights.list[0].state).toBe('planted'); expect(r.fight.flights.list[0].held).toBeTruthy(); expect(r.b.blade).toBe(null); expect(r.p.state).toBe('up'); }
+  });
+  it.each(BLADES.map(b => [b.name, b] as const))('%s: half of it wounds, more of it wounds more, less than half bounces off; a guard takes some of it', (_, blade) => {
+    const after = (load: number, guard = false) => { const r = field({ gap: 2.5, blade }); r.hurl(load, {}, 0, guard, !guard); expect(r.q.dead).toBe(false); return { cost: r.hits[0].damage, stays: !!r.fight.flights.list[0].held }; };
+    const weak = after(.35), half = after(.52), more = after(.74), held = after(.6, true); expect(weak.cost).toBeLessThan(5); expect(weak.stays).toBe(false); expect(half.cost).toBeGreaterThan(20); expect(half.stays).toBe(true); expect(more.cost).toBeGreaterThan(half.cost); expect(held.cost).toBeLessThan(after(.6).cost); expect(held.stays).toBe(true);
+  });
+  it('from three quarters on it can kill: who is hurt already does not survive it', () => { const r = field({ gap: 2.5, blade: KNIFE }); r.q.health = 50; r.hurl(.8, {}, 0, false, true); expect(r.q.dead).toBe(true); });
+  it('it moves with the part it is in', () => { const r = field({ gap: 2.5, blade: KNIFE }); r.hurl(.55); const f = r.fight.flights.list[0], c = r.q.centre(3); let far = 0; r.run(1, undefined, () => ({ move: -1 }), () => { const tip = r.fight.flights.tip(f); far = Math.max(far, Math.min(...r.q.parts.map((_, i) => { const p = r.q.centre(i); return Math.hypot(tip.x - p.x, tip.y - p.y); }))); }); expect(Math.abs(r.q.centre(3).x - c.x)).toBeGreaterThan(.5); expect(far).toBeLessThan(.3); });
+  it.each([['dodge', { flip: true }], ['parry', { parry: true }]] as const)('even the deadly one: a %s in time saves him', (_, his) => { for (const blade of BLADES) for (const gap of [2.8, 5]) { const r = field({ gap, blade }); r.hurl(1, his); expect(r.q.health).toBe(100); expect(r.q.state).toBe('up'); expect(r.fight.flights.list[0].held).toBe(null); } });
+  it('hit while he gathers, he does not throw, and keeps it', () => { const r = field({ gap: .95 }); r.run(.5); r.run(1.3, t => ({ hurling: t > .5 }), t => ({ strike: Math.abs(t - .9) < DT / 2 }), () => { r.e.fists.since = 0; }); expect(r.hits.some(h => h.by === 1)).toBe(true); expect(r.knocks).not.toContain('thrown'); expect(r.b.blade).toBe(SWORD); });
+  it('then he fights with his hands, and near it he takes it back, also out of him', () => {
+    const r = field({ gap: 2.2, blade: SPEAR }); r.hurl(.55); r.b.input.blade = true; expect(r.b.away.has(SPEAR)).toBe(true); r.run(.1, () => ({ blade: false })); let was = 0, cost = 0; r.b.take(SPEAR); expect(r.b.blade).toBe(null);
+    let near = false; r.run(3, () => { near = !!r.b.within; return { move: near ? 0 : -.6 }; }); expect(near).toBe(true); r.run(.6, t => ({ hurling: Math.round(t / DT) % 80 < 3 && !r.b.blade }), undefined, () => { cost = Math.max(cost, was - r.q.health); was = r.q.health; }); expect(r.knocks).toContain('taken'); expect(r.b.blade).toBe(SPEAR); expect(r.b.away.size).toBe(0); expect(r.fight.flights.list).toHaveLength(0); expect(cost).toBeGreaterThan(0); expect(cost).toBeLessThan(6); expect(r.q.dead).toBe(false);
+  });
+  it('into the air it comes down and sticks, or lies there, and after a while he has it back', () => { for (const load of [.3, 1]) { const r = field({ gap: 40 }); let go = false; r.run(.7); r.run(4, () => ({ hurling: !(go ||= r.b.hurl.load >= load), aim: go ? null : { x: -.8, y: .6 } })); const f = r.fight.flights.list[0]; expect(f.state).toBe(load < .5 ? 'lies' : 'planted'); expect(f.at.y - course(f.at.x)).toBeGreaterThan(-.1); expect(f.at.y - course(f.at.x)).toBeLessThan(1); r.run(31); expect(r.fight.flights.list).toHaveLength(0); expect(r.b.away.size).toBe(0); } });
+  it('with bare hands the button draws the next one, until all three are gone', () => { const r = field({ gap: 12, blade: null }); r.run(.5); for (let i = 0; i < 4; i++) { let go = false; r.run(2.5, () => ({ hurling: !(go ||= r.b.hurl.load >= .6) })); r.run(.3); } expect(r.b.away.size).toBe(3); expect(r.b.blade).toBe(null); expect(r.fight.flights.list).toHaveLength(3); });
+  it('the partner throws his now and then, warns before, and never with all his strength; he gets out of the way about half the time', () => {
+    let thrown = 0, warned = 0, most = 0; for (const seed of [3, 9, 21, 44, 77, 505]) { const r = field({ gap: 4.5, mind: new Sparring(.5, seed) }); let red = false; r.run(12, () => ({ move: Math.abs(r.b.x - r.e.x) < 3.4 && !r.b.fists.caught ? .8 : 0 }), undefined, () => { red ||= r.e.hurl.alarm >= 2; const f = r.fight.flights.list.find(q => q.by === 1); if (f && !f.age) { most = Math.max(most, f.power); } if (r.e.hurl.stage === 'after' && f && f.age < DT * 1.5) { thrown++; warned += +red; } }); } expect(thrown).toBeGreaterThan(1); expect(warned).toBeGreaterThan(0); expect(most).toBeLessThan(.95);
+    let safe = 0, all = 0; for (const seed of [3, 9, 21, 44, 77, 505, 11, 12, 13, 14, 15, 16]) { const r = field({ gap: 4, mind: new Sparring(.5, seed) }); let go = false; r.run(1.6, t => ({ hurling: t > .4 && !(go ||= r.b.hurl.load >= .85) })); r.run(1.2, () => ({ hurling: !(go ||= r.b.hurl.load >= 1) })); all++; safe += +!r.q.dead; } expect(safe / all).toBeGreaterThan(.2); expect(safe / all).toBeLessThan(.9);
+  });
+});

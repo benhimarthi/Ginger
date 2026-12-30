@@ -1,4 +1,6 @@
 /** Everybody who can shoot or be shot, and the bullets between them. Each body has its own world of rigidbodies; the bullets go through all of them. */
+import { Flights, type Flying } from '../domain/flights';
+import { BITES, DEEP } from '../domain/body/hurl';
 import type { Vehicle } from '../domain/vehicle/vehicle';
 import { CARRIED, LETS_GO } from '../domain/combat/heave';
 import { clamp, type Vec } from '../domain/math';
@@ -47,33 +49,35 @@ export class Fight {
   /** The last hit by the player. */
   last: { who: Puppet; part: number; damage: number; down: boolean; dead: boolean; age: number; /** On his arms. */ blocked?: boolean; /** In the middle of his own blow. */ counter?: boolean } | null = null;
   readonly shots: Shots; private dead = new Map<Puppet, number>(); private calm = new Map<Puppet, number>();
-  constructor(private solid: (p: Vec) => boolean, /** The player first. */ public all: Puppet[], private homes: readonly { x: number; way: 1 | -1 }[] = [], /** Those who fight back, by their place among the others. */ private minds: readonly (Sparring | null)[] = []) { this.shots = new Shots(solid); }
+  constructor(private solid: (p: Vec) => boolean, /** The player first. */ public all: Puppet[], private homes: readonly { x: number; way: 1 | -1 }[] = [], /** Those who fight back, by their place among the others. */ private minds: readonly (Sparring | null)[] = []) { this.shots = new Shots(solid); this.flights = new Flights(solid); }
+  /** Blades that have left somebody's hand. */ readonly flights: Flights;
   /** Close enough to matter. */
   awake(p: Puppet) { return Math.abs(p.centre(0).x - this.all[0].centre(0).x) < NEAR; }
   /** Standing or lying where it belongs, with nothing left to work out. */
   resting(q: Puppet) { return (this.calm.get(q) ?? 0) > RESTS; }
   /** Before the player's own step: tells him what there is to aim at. */
   look() { const me = this.all[0]; me.brain.foes = this.all.slice(1).filter(q => !q.dead && this.awake(q)).map(q => q.centre(3));
-    const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, tool: q.brain.blade?.name, reach: q.brain.fists.tool?.reach ?? 0, coming: q.brain.fists.due !== null ? q.brain.fists.blow! : q.brain.fists.alarm === 3 ? q.brain.fists.opens! : undefined, down: q.state !== 'up', guarded: q.brain.fists.guards, gathers: q.brain.fists.gathers, flies: !!q.flung?.up, ahead: q.flung && q.flung.t < CATCH ? q.soon(SOON) : undefined }); let best: Puppet | null = null, least = Math.max(4, me.brain.sight), n = -1; const x = me.centre(0).x, f = me.brain.facing;
+    const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, tool: q.brain.blade?.name, reach: q.brain.fists.tool?.reach ?? 0, coming: q.brain.fists.due !== null ? q.brain.fists.blow! : q.brain.fists.alarm === 3 ? q.brain.fists.opens! : undefined, down: q.state !== 'up', guarded: q.brain.fists.guards, gathers: q.brain.fists.gathers || q.brain.hurl.gathers, flies: !!q.flung?.up, ahead: q.flung && q.flung.t < CATCH ? q.soon(SOON) : undefined }); let best: Puppet | null = null, least = Math.max(4, me.brain.sight), n = -1; const x = me.centre(0).x, f = me.brain.facing;
     this.all.forEach((q, i) => { if (!i || q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, away = Math.abs(u) + (u * f < 0 ? .8 : 0) + (q.state === 'up' ? 0 : .5) + (this.minds[i - 1] || me.brain.sight < 4 ? 0 : 99) /* stepping back from somebody, he does not take his eyes off him for a dummy */, d = q.flung && q.flung.t < CATCH ? away * .35 : away; if (d < least) { least = d; best = q; n = i - 1; } if (this.minds[i - 1]) q.brain.rival = me.dead ? null : seen(me, true); });
     me.brain.rival = best && seen(best, !!this.minds[n]);
     // Who could be caught with the hook, and whose hook is on its way to whom.
     let prey: Puppet | null = null, far = 8, k = -1; this.all.forEach((q, i) => { if (!i) return; const b = q.brain; b.prey = b.incoming = null; if (q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, d = Math.abs(u) + (u * f < 0 ? 4 : 0); if (q.state === 'up' && d < far) { far = d; prey = q; k = i - 1; } if (!me.dead && me.state === 'up') b.prey = { at: me.centre(3), hostile: !!this.minds[i - 1] }; });
-    const it = prey as Puppet | null; me.brain.prey = it && { at: it.centre(3), hostile: !!this.minds[k] }; me.brain.incoming = null; for (const q of this.all.slice(1)) if (q.brain.hook.lands !== null) me.brain.incoming = q.brain.hook.lands; if (it) it.brain.incoming = me.brain.hook.lands; }
+    const it = prey as Puppet | null; me.brain.prey = it && { at: it.centre(3), hostile: !!this.minds[k] }; me.brain.incoming = null; for (const q of this.all.slice(1)) if (q.brain.hook.lands !== null) me.brain.incoming = q.brain.hook.lands; if (it) it.brain.incoming = me.brain.hook.lands;
+    this.all.forEach((q, i) => { const t = q.state === 'up' && !q.dead ? this.flights.coming(i, q.centre(3).x) : null; if (t !== null && (!i || this.awake(q)) && (q.brain.incoming === null || t < q.brain.incoming)) q.brain.incoming = t; q.brain.within = this.flights.near(i, q.centre(0))?.blade ?? null; }); }
   /** After the player's own step: the others, and the bullets. */
   step(dt: number) {
     const [me, ...others] = this.all; if (this.last) this.last.age += dt;
     for (const [n, q] of others.entries()) {
       if (!this.awake(q)) continue;
       for (const b of me.blasts) if (b.age <= dt) this.calm.delete(q);
-      me.meets(q);
+      me.meets(q); if (q.brain.incoming !== null) this.calm.delete(q);
       const mind = !q.dead && q.state === 'up' ? this.minds[n] : null, busy = mind?.cares(q.brain); if (busy) { this.calm.delete(q); mind!.step(dt, q.brain, me.brain.fists.due, q.health); }
       if (!this.resting(q)) { q.step(dt); this.calm.set(q, q.still && !q.aches && (q.dead || !q.brain.input.move) ? (this.calm.get(q) ?? 0) + dt : 0); }
       for (const b of me.blasts) if (b.age <= dt) { const had = q.health, dead = q.dead; q.blast(b.at, b.size); const damage = Math.round(had - q.health); if (damage > 0 && !dead && !(this.last && this.last.age < .01 && this.last.damage > damage)) this.last = { who: q, part: -1, damage, down: q.state === 'down', dead: q.dead, age: 0 }; }
       if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && !busy && q.brain.fists.engaged) q.brain.input.move = 0; else if (home && !busy && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }
       const t = (this.dead.get(q) ?? 0) + dt; this.dead.set(q, t); if (t > BACK) { this.dead.delete(q); this.calm.delete(q); q.mend(); }
     }
-    this.strikes(dt); this.runsOver(); this.catches(dt); this.snares(dt); this.rams(); this.keepApart(dt);
+    this.strikes(dt); this.flies(dt); this.runsOver(); this.catches(dt); this.snares(dt); this.rams(); this.keepApart(dt);
     this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (!s || q.state !== 'up') return; this.shots.add(s, i); if (s.rocket) this.rear(i, s.from, s.dir, s.behind); });
     this.shots.step(dt, (a, b, by, rocket) => {
       let first: Met | null = null; if (rocket) { for (const m of [...me.brain.mounts, ...me.brain.rides]) { const t = m.met(a, b); if (t !== null && (!first || t < (first as Met).t)) first = { t, then: () => {} }; } }
@@ -82,6 +86,23 @@ export class Fight {
     });
     for (const { at, size } of this.shots.booms) me.booms.push({ at, size }); // his next step sets it off, for everybody
   }
+  /** Blades on their way: whoever is in it dodges, knocks it aside, or has it in him from then on. */
+  private flies(dt: number) {
+    this.flights.knocks = []; this.all.forEach((q, i) => { const { brain: b } = q; if (i && !this.awake(q)) return; if (b.hurl.thrown && q.state === 'up') { this.flights.add(b.hurl.thrown, i); b.hurl.thrown = null; } if (b.takes && q.state === 'up') { const f = this.flights.near(i, q.centre(0)); b.takes = false; if (f) { const out = this.all.find(p => p !== q && this.planted.get(f) === p); if (out && !out.dead) { this.calm.delete(out); out.pierced(3, f.at, { x: b.facing * -1, y: .1 }, Math.min(5, out.health - 1), 12); } this.flights.take(f); this.planted.delete(f); b.away.delete(f.blade); b.take(f.blade); } } });
+    const back = this.flights.step(dt, (a, c, f) => {
+      let best: { q: Puppet; part: number; t: number } | null = null; for (const [i, q] of this.all.entries()) if (i !== f.by && (!f.by || !i) && this.awake(q)) { const m = q.between(a, c); if (m && (!best || m.t < best.t)) best = { q, ...m }; } if (!best) return null; const { q, part: met, t } = best;
+      return { t, then: at => {
+        const { fists } = q.brain, way = Math.sign(f.vel.x) || 1, v = Math.hypot(f.vel.x, f.vel.y) || 1, dir = { x: f.vel.x / v, y: f.vel.y / v }, faces = q.brain.facing !== way, blow = (o: { damage: number; blocked?: boolean; steel?: 'cuts' | 'rings' }) => { this.blows.push({ at, by: f.by, who: q, push: 40 + 70 * f.power, age: 0, blocked: false, ...o }); if (!f.by) this.last = { who: q, part, damage: o.damage, down: q.state === 'down', dead: q.dead, age: 0, blocked: !!o.blocked }; }; let part = met; this.calm.delete(q);
+        if (q.state === 'up' && !q.dead) { if (fists.slipsThrown || q.risen) { fists.evade(); fists.spirit.gain('dodge'); return 'past'; } if (faces && fists.wardsThrown) { fists.evade(); fists.spirit.gain('parry'); blow({ damage: 0, blocked: true, steel: 'rings' }); return 'bounces'; } }
+        if (f.power < BITES) { const damage = q.struckBy(part, at, dir, 16, 3, false); blow({ damage }); return 'bounces'; }
+        const guards = q.state === 'up' && fists.guards && faces; if (guards && f.power < 1 && part <= 4) part = 9; /* his arm is in the way */ const k = (f.power - BITES) / (1 - BITES), hurts = f.power >= 1 || f.power >= DEEP && part === 4 ? 999 : (30 + 45 * k) * (part === 4 ? 1.5 : part < 4 ? 1 : .7);
+        const damage = q.pierced(part, at, dir, hurts, 60 + 60 * f.power); blow({ damage, steel: 'cuts' }); if (damage) { this.all[f.by].brain.fists.spirit.gain('hit', Math.min(damage, 30)); this.tally(q).end(); } this.planted.set(f, q);
+        let holds: (() => { at: Vec; turn: number } | null) | null = null; const a = Math.atan2(dir.y, dir.x), d = f.blade.long - .13, hand = { x: at.x - dir.x * d, y: at.y - dir.y * d }; return () => (holds ??= q.keeps(part, hand, a))();
+      } };
+    });
+    for (const f of back) { this.planted.delete(f); this.all[f.by]?.brain.away.delete(f.blade); }
+  }
+  /** Whom they are in. */ private planted = new Map<Flying, Puppet>();
   /** Fists and feet: what the limb really touches on its way is what it hits. */
   private tips = new Map<Puppet, Vec>(); /** The fastest fist or foot has been in this blow. */ private pace = new Map<Puppet, number>();
   /** Who is being thrown, and by whom. */

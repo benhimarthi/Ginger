@@ -27,11 +27,11 @@ export interface Held {
   /** The super move. */
   burst: boolean;
   /** The hand grenade: held to aim it, let go to throw. */
-  nade: boolean; aim: { x: number; y: number } | null;
+  nade: boolean; /** The blade in his hand, the same way. */ hurl: boolean; aim: { x: number; y: number } | null;
 }
 export interface Source { read(): Held }
 
-export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, parry: false, burst: false, gun: false, swap: false, stow: false, blade: false, nade: false, aim: null };
+export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, parry: false, burst: false, gun: false, swap: false, stow: false, blade: false, nade: false, hurl: false, aim: null };
 
 const DEAD = .18, WALK = .65;
 /** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */

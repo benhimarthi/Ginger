@@ -32,3 +32,10 @@ export function bladeView(S: Shapes, deep = 0) {
     },
   };
 }
+/** Those on their way, planted in something, or on the ground; the one he could take is ringed. */
+export function flightView(S: Shapes) {
+  const looks = Array.from({ length: 2 }, (_, i) => BLADES.map(b => ({ b, m: LOOK[b.name](S, b, i ? 1.2 : -.6) }))).flat();
+  return { draw(list: readonly { blade: Blade; by: number; at: { x: number; y: number }; turn: number }[]) {
+    const free = [...list]; for (const { b, m } of looks) { const i = free.findIndex(q => q.blade === b), q = i < 0 ? null : free.splice(i, 1)[0]; m.setEnabled(!!q); if (!q) continue; const f = Math.cos(q.turn) < 0 ? -1 : 1; put(m, q.at, f > 0 ? q.turn : q.turn - Math.PI); m.scaling.x = f; }
+  } };
+}

@@ -307,6 +307,19 @@ export class Puppet {
     this.punch(part, j, at); if (damage && !this.dead) this.wince(part, power); if (this.dead) this.last.result = 'shot dead'; return damage;
   }
 
+  /** Something thrown went in there, and stays. `hurts`: all he has left, or more: that is his end. Returns the damage. */
+  pierced(part: number, at: Vec, dir: Vec, hurts: number, push: number): number {
+    const loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(Math.min(hurts, this.health)), j = { x: dir.x * push, y: dir.y * push };
+    this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) { this.wounds.pierce(part, damage * 1.1); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; }
+    if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
+    if (this.dead) { this.fall(j.x / MASS * 1.4); this.punch(part, j, at); this.last.result = 'run through'; return damage; }
+    this.braced = .5; if (this.state === 'up') { this.brain.fists.hurt(.7); this.brain.drive(dir.x * 1.6 / this.brain.heavy); } this.punch(part, { x: j.x * .4, y: j.y * .4 }, at); this.wince(part, 1.4); return damage;
+  }
+  /** Keeps something that is in that part where it is: where it is now, or null once it has nothing to hold on to. */
+  keeps(part: number, at: Vec, turn: number): () => { at: Vec; turn: number } | null {
+    const q = this.parts[part], own = q.getLocalPoint(at), a = turn - q.getAngle(); let died = this.dead; return () => { if (died && !this.dead) return null; died ||= this.dead; const p = q.getWorldPoint(own); return { at: { x: p.x, y: p.y }, turn: q.getAngle() + a }; };
+  }
+
   /** Damage of the last blows, which wears off slowly: past FLOORS he goes down, and only then. */
   private shaken = 0; /** Seconds in which a blow only drives him back. */ private braced = 0;
   /** The hand or foot he strikes with, where it really is: from the elbow or knee to a little beyond it, and how fast. */
@@ -583,7 +596,7 @@ export class Puppet {
     this.fly(dt); if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, nade: false, tossing: false });
+        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, nade: false, tossing: false, hurling: false });
         if (!b.gettingUp) { this.state = 'up'; this.safe = SAFE; }
       }
       if (this.clutch) {

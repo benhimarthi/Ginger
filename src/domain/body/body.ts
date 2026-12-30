@@ -10,7 +10,7 @@
  */
 import type { Press } from '../combat/style';
 import { Fists, type Rival } from './fists';
-import { BLADES, type Blade } from '../combat/blades';
+import { BLADES, type Blade, type Grip } from '../combat/blades';
 import { FISTS } from '../combat/style';
 import { LASER, SCOPE } from './attachments';
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
@@ -56,6 +56,7 @@ import { Ride } from '../vehicle/ride';
 import type { Vehicle } from '../vehicle/vehicle';
 import { Heavy, STANDS as BEHIND } from './heavy';
 import { aimedAt, lob, Toss } from './toss';
+import { Hurl } from './hurl';
 import { Gun, AK47, BARREL, CARBINE, PISTOL, RPG, SHOTGUN } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
@@ -484,24 +485,42 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.thrown = null; this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
+    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.thrown = null; this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; if (this.hurl.busy) { input.run = input.sprint = 0; input.move *= .6; } const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
-    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.bladeOn(dt); this.fistsOn(dt); this.pose = this.fists.wield.hold(this.pose, this.mayFight ? smooth(this.fists.up) : 0, [!this.missing[2], !this.missing[3]], x => this.ground(x)); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
+    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.hurlOn(dt); this.bladeOn(dt); if (this.lays) this.fists.wield.lay(this.lays); this.fistsOn(dt); this.pose = this.fists.wield.hold(this.pose, this.lays ? 1 : this.mayFight ? smooth(this.fists.up) : 0, [!this.missing[2], !this.missing[3]], x => this.ground(x)); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
   }
   // ---------- blades ----------
   /** The one he fights with, or null: bare hands. */
   get blade() { return this.fists.wield.wants; }
-  take(b: Blade | null) { const { wield } = this.fists; if (b === wield.wants) return; wield.wants = b; if (b && this.armed) { this.gun.holster(); this.again = this.later = false; this.next = null; this.shootAsk = 0; } }
+  /** Those he has thrown: they are not his to draw until he has them back. */ readonly away = new Set<Blade>(); readonly hurl = new Hurl(); /** What everybody can see coming from him, 0 to 3. */ get alarm() { return this.fists.alarm || this.hurl.alarm; }
+  /** One of them within reach, and that he takes it. */ within: Blade | null = null; takes = false; private hurls = false;
+  take(b: Blade | null) { const { wield } = this.fists; if (b === wield.wants || b && this.away.has(b)) return; wield.wants = b; if (b && this.armed) { this.gun.holster(); this.again = this.later = false; this.next = null; this.shootAsk = 0; } }
   /** Hands and arms are busy with something it would be in the way of: until that is over he wears it. */
   private get holdsBlade() { return !this.handsFull && !this.gun.drawn && !this.armed && !this.toss.busy && !this.post && !this.roll && !this.perch && !this.move && !this.rungs && !(this.turn_ && !(this.turn_ instanceof Dash)); }
   private bladeOn(dt: number) {
-    const { input, fists } = this, { wield } = fists; if (input.blade) { input.blade = false; const at = this.blade ? BLADES.indexOf(this.blade) : -1; this.take(BLADES[at + 1] ?? null); } if (this.gun.drawn && this.gun.raised) wield.wants = null;
+    const { input, fists } = this, { wield } = fists; if (input.blade) { input.blade = false; const at = this.blade ? BLADES.indexOf(this.blade) : -1; this.take(BLADES.slice(at + 1).find(q => !this.away.has(q)) ?? null); } if (this.gun.drawn && this.gun.raised) wield.wants = null;
     wield.step(dt, this.holdsBlade); fists.adopt(wield.held?.style ?? FISTS);
   }
+  /** Throws what he has in his hand. With nothing in it he takes the one within reach, or draws the next. */
+  private hurlOn(dt: number) {
+    const { input, hurl, fists } = this, { wield } = fists, fresh = input.hurling && !this.hurls; this.hurls = input.hurling; hurl.thrown = null; this.takes = false;
+    if (fresh && !this.blade && !hurl.busy && this.handsFree && this.grounded) { if (this.within) this.takes = true; else this.take(BLADES.find(q => !this.away.has(q)) ?? null); }
+    const free = this.mayHurl && fists.doing !== 'hurt' && fists.doing !== 'dodge' && fists.doing !== 'parry' && !fists.caught; if (!free) { if (hurl.gathers) hurl.cancel(); if (!(hurl.stage as string | null)) return; }
+    if (!hurl.busy) { if (!input.hurling || this.takes || !wield.held || wield.out < 1 || fists.busy) return; hurl.start(wield.held, wield.grip); }
+    const s = mix(this.pose.shoulders[0], this.pose.shoulders[1], .5), { aim } = input, r = this.rival, near = aim ? null : r && !r.down && Math.abs(r.x - this.x) < 9 ? r.chest : this.foes.filter(q => Math.abs(q.x - s.x) < 14).sort((a, c) => Math.abs(a.x - s.x) + ((a.x - s.x) * this.facing < 0 ? 6 : 0) - Math.abs(c.x - s.x) - ((c.x - s.x) * this.facing < 0 ? 6 : 0))[0] ?? null;
+    if (aim) this.sent = { x: aim.x, y: aim.y }; else if (input.hurling) this.sent = null;
+    const way = this.sent ? this.sent.x : near ? near.x - s.x : this.facing, turned = way * this.facing >= 0; if (!turned && hurl.gathers && this.grounded && Math.abs(this.vx) < 1.1) this.turnBack();
+    this.pose = leaned(this.pose, hurl.lean); const c = mix(this.pose.shoulders[0], this.pose.shoulders[1], .5), g = hurl.grip(), { stage } = hurl;
+    hurl.step(dt, { holds: input.hurling, turned, skill: this.control, facing: this.facing, hand: { x: c.x + this.facing * g[0], y: c.y + g[1] }, to: near, way: this.sent, any: () => this.any() });
+    const { thrown } = hurl as Hurl; if (thrown) { this.away.add(thrown.blade); wield.lose(); fists.since = 0; } else if (stage !== 'after' && hurl.busy) this.lays = hurl.grip();
+    if (!hurl.busy || hurl.stage === 'after') this.lays = null;
+  }
+  private sent: Vec | null = null; private lays: Grip | null = null as Grip | null;
+  private get mayHurl() { return this.handsFree && !this.gun.drawn && !this.armed && !this.next && !this.toss.busy && !this.post && !this.sliding && (this.arms > 1 || !this.missing[2]); }
   // ---------- bare hands ----------
   readonly fists = new Fists(); /** The one he would hit. */ rival: Rival | null = null;
-  private get mayFight() { return this.handsFree && !this.gun.drawn && !this.armed && !this.next && !this.toss.busy && !this.post && !this.sliding; }
+  private get mayFight() { return !this.hurl.busy && this.handsFree && !this.gun.drawn && !this.armed && !this.next && !this.toss.busy && !this.post && !this.sliding; }
   /** Standing or walking about, so that somebody else can stand in his way. */
   get upright() { return !this.ride && this.grounded && !this.turn_ && !this.roll && !this.move && !this.rungs && !this.creep && !this.swim && !this.swing && !this.along && !this.cling && !this.hang && !this.zip && !this.glide && !this.perch && !this.limp && this.jumpT < 0; }
   /** Somebody stands there: he gets no further. */
@@ -1091,7 +1110,7 @@ export class Body {
   private rideOn(on: Ride, dt: number) {
     const { input } = this, q = on.on, two = q.spec.two, ask = { move: input.move, run: input.run, sprint: input.sprint, back: input.up, down: input.crouch, hop: input.jump, brake: input.jump || input.charge, skill: this.control };
     if (input.flip && !q.flying && Math.abs(q.speed) < 3 && !on.leaving) q.turnRound(); if (input.stow && on.t > .7) { input.stow = false; this.getOff(on); if (!this.ride) return; }
-    input.jump = input.flip = input.forth = input.back = input.hook = input.aiming = input.stow = input.shoot = input.swap = input.nade = input.tossing = input.blade = false; input.aim = null; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
+    input.jump = input.flip = input.forth = input.back = input.hook = input.aiming = input.stow = input.shoot = input.swap = input.nade = input.tossing = input.hurling = input.blade = false; input.aim = null; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
     const p = this.pose = on.step(dt, ask, this.control, [!this.missing[2], !this.missing[3]]); this.facing = p.facing; this.x = p.pelvis.x; this.vx = this.lastVx = q.v.x; this.height.x = p.pelvis.y; this.height.v = q.v.y; this.offX.reset(); this.lean.reset(.05); this.grounded = false;
     this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); }); this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
     if (on.done) { this.ride = null; on.drop(); const keep = this.input; this.place(this.x, this.facing, STAND); this.input = keep; return; }

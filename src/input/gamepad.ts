@@ -11,7 +11,7 @@ export function readPad(p: Pad): Held {
   return {
     move: cross || stick.move,
     run: Math.max(cross ? 0 : stick.run, squeezed(6)),
-    sprint: squeezed(7), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), burst: false, gun: on(11), swap: on(10), stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
+    sprint: squeezed(7), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), hurl: false, burst: false, gun: on(11), swap: on(10), stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
   };
 }
 
@@ -31,6 +31,7 @@ export class GamepadSource implements Source {
   id = '';
   /** The controller as it was at the last read. */
   pad: Pad | null = null;
+  /** He has a blade: what throws a grenade otherwise throws that. */ blade = false;
   private current = -1; private since: number | null = null;
 
   read(): Held {
@@ -39,7 +40,7 @@ export class GamepadSource implements Source {
     if (this.status !== 'blocked') this.status = p ? 'connected' : 'waiting';
     this.pad = p ?? null; this.id = p?.id ?? ''; this.current = p?.index ?? -1;
     if (!p) return NOTHING; const h = readPad(p), t = performance.now(), was = this.since; if (h.stow) this.since ??= t; else this.since = null; // held down it is the next blade, tapped the gun
-    return { ...h, stow: !h.stow && was !== null && t - was < HOLDS, blade: h.stow && t - this.since! >= HOLDS };
+    return { ...h, nade: h.nade && !this.blade, hurl: h.nade && this.blade, stow: !h.stow && was !== null && t - was < HOLDS, blade: h.stow && t - this.since! >= HOLDS };
   }
   private pads(): Gamepad[] {
     const policy = (document as any).permissionsPolicy ?? (document as any).featurePolicy;

@@ -1,7 +1,7 @@
 import { Flick } from './flick';
 import { crouches, NOTHING, reachesUp, pace, type Held, type Source } from './source';
 
-type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back' | 'hook' | 'parry' | 'burst' | 'gun' | 'swap' | 'stow' | 'blade' | 'nade';
+type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back' | 'hook' | 'parry' | 'burst' | 'gun' | 'swap' | 'stow' | 'blade' | 'nade' | 'hurl';
 
 /** Dragged this far from its button the grenade is thrown as hard as he can, px. */
 const FULL = 110;
@@ -31,7 +31,7 @@ export class ScreenPad implements Source {
       b.addEventListener('contextmenu', e => e.preventDefault());
     }
     // Dragged away from its button, the finger shows where the hook or the shot should go.
-    for (const h of [buttons.hook, buttons.gun, buttons.nade]) { let from: { x: number; y: number } | null = null;
+    for (const h of [buttons.hook, buttons.gun, buttons.nade, buttons.hurl]) { let from: { x: number; y: number } | null = null;
     h.addEventListener('pointerdown', e => { from = { x: e.clientX, y: e.clientY }; this.aim = null; });
     h.addEventListener('pointermove', e => { if (!from) return; const x = e.clientX - from.x, y = from.y - e.clientY; if (Math.hypot(x, y) > 14) { const k = h === buttons.nade ? 1 / Math.max(FULL, Math.hypot(x, y)) : 1; this.aim = { x: x * k, y: y * k }; } });
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) h.addEventListener(end, () => { from = null; }); }
@@ -43,9 +43,9 @@ export class ScreenPad implements Source {
     this.x = x / d; this.y = y / d; this.flicked = this.flick.read(this.x, e.timeStamp / 1000) || this.flicked;
   }
   read(): Held {
-    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), hook = hit('hook'), parry = hit('parry'), burst = hit('burst'), gun = hit('gun'), swap = hit('swap'), stow = hit('stow'), nade = hit('nade'), blade = hit('blade'), s = this.finger < 0 ? NOTHING : pace(this.x);
+    const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), hook = hit('hook'), parry = hit('parry'), burst = hit('burst'), gun = hit('gun'), swap = hit('swap'), stow = hit('stow'), nade = hit('nade'), hurl = hit('hurl'), blade = hit('blade'), s = this.finger < 0 ? NOTHING : pace(this.x);
     this.tapped.clear();
-    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: duck || crouches(this.x, this.y), duck, jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back, hook, parry, burst, gun, swap, stow, blade, nade, aim: hook || gun || nade ? this.aim : null };
+    return { move: s.move, run: on('run') ? 1 : s.run, sprint: +on('sprint'), crouch: duck || crouches(this.x, this.y), duck, jump, up: this.finger >= 0 && reachesUp(this.x, this.y), flip, forth, back, hook, parry, burst, gun, swap, stow, blade, nade, hurl, aim: hook || gun || nade || hurl ? this.aim : null };
   }
   /** Mirror the final input, whichever device it came from. */
   show(h: Held) {
