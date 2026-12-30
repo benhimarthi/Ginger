@@ -85,3 +85,14 @@ describe('kicks from the videos', () => {
   it('knee after knee with both hands behind his head', () => { const r = ring({ gap: .9 }); let held = 9; r.run(1.6, t => ({ move: t > .25 && t < .45 ? -.6 : 0, kick: once(t, .3, .7, 1.1) }), () => { if (r.b.fists.doing === 'strike') held = Math.min(held, Math.hypot(r.b.pose.hands[0].x - r.q.centre(4).x, r.b.pose.hands[0].y - r.q.centre(4).y)); }); expect(r.hits.length).toBeGreaterThan(2); r.hits.forEach(h => expect(h.part).toBeLessThan(3)); expect(held).toBeLessThan(.2); });
   it.each([.8, 1, 1.25, 1.5])('stick up and kick: a backflip whose leg catches him (from %s m); the held stick is no jump afterwards', gap => { const r = ring({ gap }); let turned = 0, last = r.b.pose.tilt, air = 0; r.run(3, t => ({ up: t > .2 && t < .6, jump: once(t, .21), charge: t > .2 && t < .6, kick: once(t, .35) }), t => { turned += Math.atan2(Math.sin(r.b.pose.tilt - last), Math.cos(r.b.pose.tilt - last)); last = r.b.pose.tilt; if (t > 1.7 && !r.b.grounded) air++; }); expect(Math.abs(turned)).toBeGreaterThan(5.5); expect(r.hits).toHaveLength(1); expect(r.hits[0].damage).toBeGreaterThan(12); expect(r.hits[0].part).toBeLessThan(5); expect(air).toBe(0); expect(r.p.state).toBe('up'); });
 });
+describe('nobody fights on the spot', () => {
+  it('kick after kick in the empty air: the other leg every time, it comes down in front, and he gets ahead', () => {
+    const r = ring({ gap: 9 }), x = r.b.x, legs: number[] = [], front: boolean[] = []; let busy = false;
+    r.run(3.9, t => ({ kick: once(t, .3, 1.3, 2.3) }), () => { const { fists, pose: p } = r.b; if (fists.busy && !busy) legs.push(fists.side); if (!fists.busy && busy) front.push((p.ankles[fists.side].x - p.ankles[1 - fists.side].x) * r.b.facing > .2); busy = fists.busy; });
+    expect(legs).toHaveLength(3); expect(legs[1]).not.toBe(legs[0]); expect(legs[2]).not.toBe(legs[1]); expect(front).toEqual([true, true, true]); expect(x - r.b.x).toBeGreaterThan(.6); expect(r.p.state).toBe('up');
+  });
+  it('three punches take him forward too, but never into the other one', () => {
+    const r = ring({ gap: 9 }), x = r.b.x; r.run(1.8, t => ({ strike: once(t, .3, .6, .9) })); expect(x - r.b.x).toBeGreaterThan(.4); expect(x - r.b.x).toBeLessThan(1.2);
+    const s = ring({ gap: 1 }); let least = 9; s.run(3, t => ({ strike: once(t, .3, .6), kick: once(t, 1.2, 1.9) }), () => { if (s.q.state === 'up') least = Math.min(least, s.p.centre(0).x - s.q.centre(0).x); }); expect(least).toBeGreaterThan(.4); expect(s.hits.length).toBeGreaterThan(2);
+  });
+});

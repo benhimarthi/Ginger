@@ -189,6 +189,8 @@ const GAP_TIME = .75, GAP_RISE = .67;
 /** Charge from which a running jump goes feet first instead of hurdling; also when it stays up for FLOAT seconds, over a drop. */
 const FEET = .12, FLOAT = .85;
 /** Charge from which it goes headlong into a roll, if it also gets this high, m, and there is this much to take up on landing, m/s. */
+/** From the front foot to the back one after a kick, and what he leaves between himself and the other one, m. */
+const STRIDE = .62, ROOM_LEFT = .9;
 const HEADLONG = .6, HIGH = .9, PLUNGE = 5.2;
 /** Jumping down at least this far, m, the body stretches out; stepping off, a landing faster than this, m/s, takes a hand. */
 const DEEP = .8, STEEP = 6;
@@ -484,15 +486,23 @@ export class Body {
   private get spars() { const { fists, rival: r, input } = this; return fists.busy || this.backs || fists.engaged && !!r && !r.down && Math.abs(r.x - this.x) < 1.8 && Math.max(input.run, input.sprint) < .5; }
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
   private squared = false;
+  private onto: number | null = null;
   private squareUp(dt: number) {
     this.squared = false;
     const { input, fists, rival: r } = this, f = (this.spun ? -this.facing : this.facing) as Facing;
     if (input.flip && this.fighting) { input.flip = false; const way = this.wants * f > .3 ? 'in' : 'back'; if (fists.dodge(way)) this.drive(f * (way === 'in' ? 1.2 : -3)); }
     if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
     const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && Math.abs(r!.belly.y - this.height.x) < 1;
+    // A kick ends in a step: the foot comes down ahead, and the body goes after it. How far depends on the room the other one leaves.
+    if (!spec || fists.doing !== 'recover') this.onto = null;
+    else if (spec.leg && spec.steps && this.onto === null) {
+      const { side } = fists, feet = this.footwork, was = feet.at(side), other = feet.at(1 - side), room = near && !r!.down ? Math.max(0, d - ROOM_LEFT) : 9, to = Math.min(Math.max((other - this.x) * f + STRIDE, (was - this.x) * f + spec.steps), room + STRIDE / 2);
+      this.onto = feet.comeDown(side, this.x + f * Math.max(to, (other - this.x) * f + .12)) - f * STRIDE / 2;
+    }
     if (spec) {
       input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;
-      if (lands !== null && near && d < (spec.spins ? 2.4 : 1.6)) { const v = clamp(((r!.x - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
+      if (lands !== null && near && d < (spec.spins ? 2.4 : 1.6)) { const v = clamp(((r!.x - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (this.onto !== null) { const v = near && d < ROOM_LEFT ? 0 : clamp((this.onto - this.x) * f / Math.max(.05, fists.time(3) - fists.t), 0, 3); this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
+      if (!spec.leg && spec.steps && lands !== null && !(near && d < ROOM_LEFT)) { const v = spec.steps / (fists.time(0) + fists.time(1)); if (this.vx * f < v) this.vx += f * Math.min(30 * dt, v - this.vx * f); } // and a punch takes him along
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
     // As long as the other one lives and is near, he never shows him his back, however fast he goes.
     const fights = !!r && this.upright && (fists.engaged || r.hostile) && Math.abs(r.belly.y - this.height.x) < 1 && !input.jump && !input.charge;
@@ -1866,7 +1876,7 @@ export class Body {
     // Climbing on all fours, the back stays about parallel to the rock, just clear of it.
     const along = Math.PI / 2 - Math.atan(Math.abs(slopeOf(this.ground, this.x + f * .25))) + 6 * RAD, climbing = (own: number, share: number) => lerp(own, along * share, c.scramble);
     const rest = (): Trunk => ({ pelvis: { x: 0, y: 0 }, tilt: climbing(mixed(lean * .45, 0) + hill * .55, .7), rel: [lean * .15 - .05, lean * .2 + .05 + breath, lean * .2 + .05 + breath].map((a, i) => climbing(mixed(a, i + 1) + hill * .15, .1)) });
-    const offset = { x: Math.sin(this.time * .55) * .008 * still, y: 0 }, grab = this.reach.pelvis;
+    const ready = this.fists.busy || !this.upright ? 0 : this.fists.up, offset = { x: Math.sin(this.time * .55) * .008 * still + Math.sin(this.time * 4.6) * .035 * ready, y: -.022 * ready * (1 + Math.sin(this.time * 9.2)) / 2 } /* ready to fight, he never stands still: from foot to foot */, grab = this.reach.pelvis;
     let trunk = rest(), leftover: Vec = { x: 0, y: 0 };
     for (let k = 0; k < 7; k++) {
       // Bend first...

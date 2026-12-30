@@ -14,6 +14,7 @@ export interface Blow {
   knee?: boolean; spins?: boolean; /** Takes hold of him and throws him over: no guard helps. */ grabs?: boolean;
   /** He goes up with it; or sits down on the other leg for it, and it takes the feet away. */
   leaps?: boolean; sweeps?: boolean; /** The leg whips up in the middle of a backflip. */ flips?: boolean;
+  /** So far it takes him forward, m; a foot that kicks comes down that much further on than it stood, or a step ahead of the other one. */ steps?: number;
   /** With both hands. */
   both?: boolean; /** How much more than others it drives him back. */ drives?: number;
 }
@@ -39,21 +40,21 @@ export function follow(s: Style, after: string | null, press: Press, how: How = 
 export const FISTS: Style = {
   name: 'Fists',
   moves: {
-    jab: { leg: false, front: true, path: 'straight', times: [.04, .07, .05, .14], push: 26, lifts: 0, damage: 5, aim: 'head', from: .84, speed: 6, drives: 1.8 },
-    cross: { leg: false, front: false, path: 'straight', times: [.07, .08, .06, .19], push: 48, lifts: .05, damage: 8, aim: 'head', from: .86, speed: 7, drives: 1.3 },
-    body: { leg: false, front: false, path: 'straight', times: [.07, .08, .06, .18], push: 44, lifts: 0, damage: 8, aim: 'belly', from: .82, speed: 7 },
-    hook: { leg: false, front: true, path: 'round', times: [.09, .085, .07, .2], push: 60, lifts: 0, damage: 10, aim: 'head', from: .8, speed: 7, drives: 1.1 },
-    uppercut: { leg: false, front: true, path: 'rising', times: [.12, .1, .08, .26], push: 74, lifts: .75, damage: 13, aim: 'head', from: .78, speed: 7 },
-    kick: { leg: true, front: true, path: 'straight', times: [.11, .07, .08, .22], push: 110, lifts: .1, damage: 15, aim: 'belly', from: .74, speed: 7 },
-    leap: { leg: true, front: false, path: 'straight', leaps: true, times: [.17, .13, .16, .24], push: 116, lifts: .3, damage: 15, aim: 'chest', from: .84, speed: 5 },
+    jab: { leg: false, front: true, steps: 0.16, path: 'straight', times: [.04, .07, .05, .14], push: 26, lifts: 0, damage: 5, aim: 'head', from: .84, speed: 6, drives: 1.8 },
+    cross: { leg: false, front: false, steps: 0.22, path: 'straight', times: [.07, .08, .06, .19], push: 48, lifts: .05, damage: 8, aim: 'head', from: .86, speed: 7, drives: 1.3 },
+    body: { leg: false, front: false, steps: 0.18, path: 'straight', times: [.07, .08, .06, .18], push: 44, lifts: 0, damage: 8, aim: 'belly', from: .82, speed: 7 },
+    hook: { leg: false, front: true, steps: 0.16, path: 'round', times: [.09, .085, .07, .2], push: 60, lifts: 0, damage: 10, aim: 'head', from: .8, speed: 7, drives: 1.1 },
+    uppercut: { leg: false, front: true, steps: 0.16, path: 'rising', times: [.12, .1, .08, .26], push: 74, lifts: .75, damage: 13, aim: 'head', from: .78, speed: 7 },
+    kick: { leg: true, front: true, steps: 0.3, path: 'straight', times: [.11, .07, .08, .22], push: 110, lifts: .1, damage: 15, aim: 'belly', from: .74, speed: 7 },
+    leap: { leg: true, front: false, steps: 0.3, path: 'straight', leaps: true, times: [.17, .13, .16, .24], push: 116, lifts: .3, damage: 15, aim: 'chest', from: .84, speed: 5 },
     flip: { leg: true, front: true, path: 'straight', flips: true, times: [.385, .2, .05, .505], push: 120, lifts: .9, damage: 19, aim: 'head', from: .7, speed: 6 },
-    low: { leg: true, front: false, path: 'straight', times: [.075, .07, .05, .17], push: 60, lifts: 0, damage: 9, aim: 'shin', from: .9, speed: 6 },
-    high: { leg: true, front: false, path: 'straight', times: [.12, .09, .07, .22], push: 88, lifts: .25, damage: 14, aim: 'head', from: .74, speed: 6 },
+    low: { leg: true, front: false, steps: 0.2, path: 'straight', times: [.075, .07, .05, .17], push: 60, lifts: 0, damage: 9, aim: 'shin', from: .9, speed: 6 },
+    high: { leg: true, front: false, steps: 0.3, path: 'straight', times: [.12, .09, .07, .22], push: 88, lifts: .25, damage: 14, aim: 'head', from: .74, speed: 6 },
     sweep: { leg: true, front: false, path: 'straight', sweeps: true, times: [.12, .1, .09, .24], push: 70, lifts: 0, damage: 10, aim: 'shin', from: .72, speed: 5 },
     fly: { leg: true, front: false, path: 'straight', times: [.07, .09, .42, .16], push: 120, lifts: .1, damage: 17, aim: 'chest', from: .8, speed: 4 },
     rise: { leg: false, front: true, path: 'rising', leaps: true, times: [.12, .13, .2, .26], push: 100, lifts: 1.2, damage: 17, aim: 'head', from: .56, speed: 5 },
     knee: { leg: true, front: false, path: 'straight', knee: true, times: [.13, .1, .09, .2], push: 74, lifts: .3, damage: 12, aim: 'belly', from: .56, speed: 2.6, drives: .3 },
-    spin: { leg: true, front: false, path: 'straight', spins: true, times: [.32, .1, .1, .34], push: 135, lifts: .15, damage: 21, aim: 'chest', from: 1, speed: 6, drives: 1.15 },
+    spin: { leg: true, front: false, steps: 0.3, path: 'straight', spins: true, times: [.32, .1, .1, .34], push: 135, lifts: .15, damage: 21, aim: 'chest', from: 1, speed: 6, drives: 1.15 },
     throw: { leg: false, front: true, path: 'straight', grabs: true, both: true, times: [.12, .1, .5, .25], push: 30, lifts: 0, damage: 12, aim: 'chest', from: .66, speed: 4 },
     shove: { leg: false, front: true, path: 'straight', times: [.09, .09, .1, .2], push: 70, lifts: 0, damage: 0, aim: 'chest', from: .78, speed: 5, both: true, drives: 1.7 },
   },

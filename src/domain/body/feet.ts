@@ -247,6 +247,11 @@ export class Feet {
   }
 
   // ---------- what the pelvis needs to know ----------
+  /** A foot that kicked comes down there, or before a wall or an edge: where that is. */
+  comeDown(i: number, x: number) {
+    const from = this.list[1 - i].x, way = Math.sign(x - from) || 1, far = Math.min(Math.abs(x - from), wallAhead(this.ground, from, way, 1.5).d - F.toe - .03, edgeAhead(this.ground, from, way, 1.5) - .1);
+    this.plant(i, from + way * Math.max(.05, far)); return this.list[i].x;
+  }
   /** Average ground height under both feet. */
   footing() {
     const [a, b] = this.list.map(q => this.ground(q.mode === 'swing' ? lerp(q.from.x, q.to, .5) : q.ankle.x));

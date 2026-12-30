@@ -23,7 +23,7 @@ export class Fists extends Fighter {
   /** The hand or leg he does it with, where that was when it began and where it goes, from its root; and what is behind it. */
   side: 0 | 1 = 0; power = 1; private from: Vec = { x: 0, y: 0 }; private to: Vec = { x: 1, y: 0 };
   /** A blow has just left. */
-  swung = false; private lead: 0 | 1 = 0;
+  swung = false; private lead: 0 | 1 = 0; /** The leg that kicked last, and how long ago: the next kick is the other one's. */ private kicked: 0 | 1 = 0; private ago = 9;
   /** Where it landed: there it stops, instead of going through him. */
   private spot: Vec | null = null;
   touch(at: Vec) { this.spot = at; this.land(); }
@@ -38,10 +38,10 @@ export class Fists extends Fighter {
   /** After the rest of the body has found its pose. `stands`: with the ground under him. */
   pose(dt: number, p: Pose, o: { skill: number; heavy: number; guard: boolean; arms: readonly boolean[]; lead: 0 | 1; low: boolean; into: boolean; high: boolean; stands: boolean; rival: Rival | null; floor(x: number): number }): Pose {
     const f = p.facing, was = this.doing, had = this.move; this.guard = o.guard; this.low = o.low && o.stands; this.into = o.into; this.up_ = o.high; this.air = !o.stands; this.pace = lerp(SLOW[0], SLOW[1], o.skill) * o.heavy ** .25; if (!this.busy && this.up < .1) this.lead = o.lead;
-    this.step(dt); this.swung = this.doing === 'strike' && was !== 'strike';
+    this.step(dt); this.ago += dt; this.swung = this.doing === 'strike' && was !== 'strike';
     if (this.doing === 'wind' && (was !== 'wind' || had !== this.move)) {
-      const b = this.blow!; let side = (b.leg ? b.front ? o.lead : 1 - o.lead : b.front ? this.lead : 1 - this.lead) as 0 | 1; if (!b.leg && !o.arms[side]) side = (1 - side) as 0 | 1; if (!b.leg && !o.arms[side]) { this.stop(); return p; }
-      const root = b.leg ? p.hips[side] : p.shoulders[side], end = b.leg ? p.ankles[side] : this.last?.[side] ?? p.hands[side]; this.side = side; this.from = { x: (end.x - root.x) * f, y: end.y - root.y }; this.power = lerp(FORCE[0], FORCE[1], o.skill) * this.strong; this.spot = null;
+      const b = this.blow!; let side = (b.leg ? b.front ? this.ago < 2.5 ? 1 - this.kicked : o.lead : 1 - o.lead : b.front ? this.lead : 1 - this.lead) as 0 | 1; if (!b.leg && !o.arms[side]) side = (1 - side) as 0 | 1; if (!b.leg && !o.arms[side]) { this.stop(); return p; }
+      const root = b.leg ? p.hips[side] : p.shoulders[side], end = b.leg ? p.ankles[side] : this.last?.[side] ?? p.hands[side]; this.side = side; if (b.leg) { this.kicked = side; this.ago = 0; } this.from = { x: (end.x - root.x) * f, y: end.y - root.y }; this.power = lerp(FORCE[0], FORCE[1], o.skill) * this.strong; this.spot = null;
     }
     if (this.blow?.flips) return p; // the whole body does that one
     this.up = clamp(this.up + (this.broken > 0 && !this.busy ? -dt / .15 : this.engaged ? dt / lerp(.2, .1, o.skill) : -dt / .35), 0, 1); this.close = clamp(this.close + (this.doing === 'guard' ? dt / lerp(.16, .08, o.skill) : -dt / .1), 0, 1);
@@ -58,6 +58,10 @@ export class Fists extends Fighter {
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, back = this.slip === 'back'; q = moved(leaned(q, (back ? -.42 : .62) * w, (back ? -.1 : .1) * w), -f * (back ? .12 : -.04) * w, (back ? -.05 : -.24) * w);
       if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], p.ankles[i], SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
+    }
+    if (s && !s.leg && !s.leaps && !s.grabs && o.stands) { // a punch comes from the back foot: weight on it first, then hips and weight over the front one, and the heel behind comes up
+      const on = (s.front ? .05 : .1) * there - .035 * wound, rear = (p.ankles[0].x - p.ankles[1].x) * f > 0 ? 1 : 0, heel = (s.front ? .35 : 1) * there; q = moved(q, f * on, -.02 * wound - .03 * there);
+      for (const i of [0, 1]) { const a = p.ankles[i], up = i === rear ? heel : 0, to = { x: a.x + f * .035 * up, y: a.y + .06 * up }; [q.knees[i], q.ankles[i]] = bend(q.hips[i], to, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i] - .55 * up; }
     }
     if (s?.leg && s.leaps) { // one knee comes up, he hops off the other foot, and that one kicks while the first goes down to land on
       const other = 1 - side, h0 = q.pelvis, w = cocks * (1 - goes); if (o.stands && goes < 1 && !back) q = moved(q, (p.ankles[side].x - h0.x) * .55 * w, -.07 * Math.sin(Math.PI * w));
