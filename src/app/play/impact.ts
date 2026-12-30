@@ -37,15 +37,15 @@ const REELING = 3.4;
 /** A body that comes down that fast, m/s, shakes the ground like a blow of so many N·s for each m/s. */
 const SLAMS = 3, SHAKES = 24;
 /** What a blow drives out on the far side of whom it hits: so many torn outlines of him, made of so many dashes, for so long, s. */
-const ECHOES = 2, DASHES = 7, GONE = .26;
+const ECHOES = 3, DASHES = 17, GONE = .26;
 
 const line = (a: Vec, b: Vec, w: number, ink: boolean): Stroke => ({ path: Array.from({ length: ALONG }, (_, k) => ({ x: lerp(a.x, b.x, k / (ALONG - 1)), y: lerp(a.y, b.y, k / (ALONG - 1)) })), w, ink, front: true });
 /** The outlines of what was hit, torn into dashes that all fly the way of the blow, each further out and more broken than the last. */
 function echoes(c: Vec, r: number, m: Mark): Stroke[] {
   const t = m.age / GONE; if (t >= 1) return []; const far = 1 - (1 - t) ** 3;
-  return Array.from({ length: ECHOES }, (_, e) => Array.from({ length: DASHES - e * 2 }, (_, i) => {
-    const n = DASHES - e * 2, a = lerp(-1.35, 1.35, (i + uneven(m.seed, i + e * 20)) / n), big = r * (1.05 + e * .3), x = c.x + m.way * (Math.cos(a) * big + (e * .85 + .15) * r * 1.5 * far * (.5 + m.weight)), y = c.y + Math.sin(a) * big, l = r * lerp(.35, 1, uneven(m.seed, i + e * 20 + 7)) * (1 - e * .2) * (.6 + .6 * m.weight);
-    return line({ x: x + m.way * l * .4, y }, { x: x - m.way * l * .6, y: y - Math.sin(a) * l * .15 }, r * lerp(.34, .16, e / 2) * (1 - t * .8), true);
+  return Array.from({ length: ECHOES }, (_, e) => Array.from({ length: DASHES - e * 4 }, (_, i) => {
+    const n = DASHES - e * 4, a = lerp(-1.5, 1.5, (i + .25 + .5 * uneven(m.seed, i + e * 20)) / n), big = r * (1.06 + e * .16), x = c.x + m.way * (Math.cos(a) * big + (e * 1.1 + .1) * r * far * (.6 + .9 * m.weight)), y = c.y + Math.sin(a) * big, l = r * lerp(.4, .8, uneven(m.seed, i + e * 20 + 7)) * (1 - e * .22) * (.7 + .5 * m.weight);
+    return line({ x: x + m.way * l * .4, y }, { x: x - m.way * l * .6, y: y - Math.sin(a) * l * .3 }, r * lerp(.17, .1, e / 2) * (1 - t * .8), true);
   })).flat();
 }
 
