@@ -11,16 +11,16 @@ export function readPad(p: Pad): Held {
   return {
     move: cross || stick.move,
     run: Math.max(cross ? 0 : stick.run, squeezed(6)),
-    sprint: squeezed(7), crouch: on(1) || on(13) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), gun: on(11), swap: on(10), stow: on(8), aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
+    sprint: squeezed(7), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), gun: on(11), swap: on(10), stow: on(8), aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
   };
 }
 
 const SONY = /054c|dualsense|dualshock|playstation/i, NINTENDO = /057e|nintendo|joy-con|pro controller/i;
 /** What the buttons are called on this controller. Browsers number them by position, not by letter. */
 export function buttonNames(id: string) {
-  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', hook: 'Square', gun: 'R3', swap: 'L3', stow: 'Create', nade: 'D-pad up', crouch: 'Circle', run: 'L2', sprint: 'R2', back: 'L1', forth: 'R1' };
-  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', hook: 'Y', gun: 'R stick', swap: 'L stick', stow: 'Minus', nade: 'D-pad up', crouch: 'A', run: 'ZL', sprint: 'ZR', back: 'L', forth: 'R' };
-  return { jump: 'A', flip: 'Y', hook: 'X', gun: 'RS', swap: 'LS', stow: 'View', nade: 'D-pad up', crouch: 'B', run: 'LT', sprint: 'RT', back: 'LB', forth: 'RB' };
+  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', hook: 'Square', gun: 'R3', swap: 'L3', stow: 'Create', nade: 'D-pad up', parry: 'D-pad down', crouch: 'Circle', run: 'L2', sprint: 'R2', back: 'L1', forth: 'R1' };
+  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', hook: 'Y', gun: 'R stick', swap: 'L stick', stow: 'Minus', nade: 'D-pad up', parry: 'D-pad down', crouch: 'A', run: 'ZL', sprint: 'ZR', back: 'L', forth: 'R' };
+  return { jump: 'A', flip: 'Y', hook: 'X', gun: 'RS', swap: 'LS', stow: 'View', nade: 'D-pad up', parry: 'D-pad down', crouch: 'B', run: 'LT', sprint: 'RT', back: 'LB', forth: 'RB' };
 }
 
 /** The first connected controller. A browser reveals it only after one of its buttons is pressed. */

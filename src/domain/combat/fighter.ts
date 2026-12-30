@@ -2,12 +2,14 @@
 import { Machine, type Table } from './machine';
 import { FISTS, follow, type Blow, type Press, type Style } from './style';
 
-/** rest: hands down. ready: hands up. guard: behind his arms. wind, strike, hold, recover: a blow drawn back, on its way, where it landed, coming home. dodge: out of the way of whatever comes. hurt: hit, he can do nothing. */
-export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'strike' | 'hold' | 'recover' | 'dodge' | 'hurt';
+/** rest: hands down. ready: hands up. guard: behind his arms. wind, strike, hold, recover: a blow drawn back, on its way, where it landed, coming home. dodge: out of the way of whatever comes. parry: his arm knocks it aside. hurt: hit, he can do nothing. */
+export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'strike' | 'hold' | 'recover' | 'dodge' | 'parry' | 'hurt';
 export type Slip = 'back' | 'spot' | 'in'; export type Form = 'duck' | 'sway' | 'lift';
 /** Seconds: two buttons this close are pressed together; a dodge lasts, and nothing lands for; a press during another move still counts for so long; a combination goes on if the next press comes within the second; hands stay up for the third. */
 const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, LINKS = .5, READY = 3;
 /** A guard gives way after so much damage caught on it, and for so long he cannot take it up again; it comes back after a moment without a blow, so much a second; and what it is worth when it is back. */
+/** A parry takes so long, and only this first part of it meets a blow, s. */
+const PARRIES = .34, MEETS = .22;
 const HOLDS = 42, BROKEN = 1.7, /** Nothing meets him for so long when he gets away, s. */ ESCAPES = .3, RESTS = 1.1, MENDS = .3, AGAIN = .6, /** Stunned by that, s. */ REELS = .6;
 /** So many moves in a row are a combination, and more than the second do not go into one. After it he has to get his breath back before he can strike again, s. */
 const PACKAGE = 3, FULL = 5, BREATH = 1;
@@ -23,6 +25,7 @@ const STATES: Table<Doing, Fighter> = {
   hold: { to: [{ go: 'recover', when: (c, t) => t >= c.time(2) }] },
   recover: { to: [{ go: 'wind', when: (c, t) => c.wants && t >= c.time(3) * (c.blow!.leg ? CHAINS.foot : CHAINS.hand) }, { go: 'ready', when: (c, t) => t >= c.time(3) }] },
   dodge: { to: [{ go: 'wind', when: (c, t) => c.wants && !c.passing && t >= DODGES * .7 }, { go: 'ready', when: (c, t) => t >= DODGES }] },
+  parry: { to: [{ go: 'wind', when: (c, t) => c.wants && c.evaded && t >= PARRIES * .5 }, { go: 'ready', when: (c, t) => t >= PARRIES }] },
   hurt: { enter: c => c.forget(), to: [{ go: 'ready', when: (c, t) => t >= c.dazed && !c.caught }] },
 };
 
@@ -71,10 +74,14 @@ export class Fighter {
   private last_: Press | null = null; private tapped = 9;
   /** A dodge: back out of reach, on the spot, or in under it and past him. False: he cannot, right now. In time for a blow, the next one may follow at once. */
   slip: Slip = 'back'; /** On the spot: bent under it, leant back from it, or off the ground over it. */ form: Form = 'sway';
-  dodge(way: Slip, form: Form = 'sway') { const { doing: d } = this; if (this.rests > 0 || d === 'strike' || d === 'hold' || d === 'hurt' || d === 'dodge' && !(this.evaded && this.t > SLIPS / 2) || this.passing) return false; this.forget(); this.slip = way; this.form = form; this.evaded = false; this.since = 0; this.rests = DODGES + .3; this.machine.go('dodge'); return true; }
+  dodge(way: Slip, form: Form = 'sway') { const { doing: d } = this; if (this.rests > 0 || d === 'strike' || d === 'hold' || d === 'hurt' || (d === 'dodge' || d === 'parry') && !(this.evaded && this.t > SLIPS / 2) || this.passing) return false; this.forget(); this.slip = way; this.form = form; this.evaded = false; this.since = 0; this.rests = DODGES + .3; this.machine.go('dodge'); return true; }
   private rests = 0;
   /** That blow goes past him now. Under it he is still open to what comes low, or takes hold of him. */
   slips(b: Blow) { return this.loose > 0 || this.doing === 'dodge' && this.t < SLIPS && !this.passing && (this.slip === 'back' || !b.grabs && (this.slip === 'in' ? b.aim !== 'shin' && !b.knee : (b.aim === 'shin') === (this.form === 'lift'))); }
+  /** Knocks the next blow aside: head high, or lower. False: he cannot, right now. */
+  high = true;
+  parry(high: boolean) { if (!this.dodge('spot')) return false; this.high = high; this.machine.go('parry'); return true; }
+  parries(b: Blow) { return this.doing === 'parry' && !this.evaded && this.t < MEETS && !b.grabs && !b.knee && !b.flips && b.aim !== 'shin'; }
   /** It was in time. */
   evaded = false; /** On his way past the other one, to behind him. */ passing = false; /** From there his next blow is a big one, for so long, s; and this one is. */ lurks = 0; big = false;
   evade() { this.evaded = true; this.rests = 0; this.counter = .8; }

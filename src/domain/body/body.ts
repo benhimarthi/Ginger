@@ -476,7 +476,7 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
+    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
     this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.fistsOn(dt); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
@@ -506,6 +506,7 @@ export class Body {
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
   private squared = false;
   private onto: number | null = null;
+  private parryOn() { const { input, fists, rival: r } = this; if (input.parry && this.fighting && fists.parry(!r?.coming || r.coming.aim === 'head')) this.driven = 0; input.parry = false; }
   /** Every other time he bends under a punch instead of leaning back from it. */
   private ducks = false;
   /** Past the other one, to behind him, and how far that is. False: there is no room. */

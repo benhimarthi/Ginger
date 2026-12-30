@@ -17,7 +17,7 @@ const REAR = { back: 1, size: .5 };
 const RESTS = 1;
 
 /** A dash runs into whoever is this near, m, shoves him, N·s, and leaves him open for so long, s. */
-const TOUCHES = .72, SHOVES = 62, /** Further away than this no combination holds him, m. */ HOLDS = 2.2, /** Whose blow somebody slipped under is off his balance for so long, s, and from behind he is sent flying so fast, m/s. */ STUMBLES = .75, COUNTERS = { x: 8.5, y: 3.8 }, OPEN = 2.5, /** Off a guard he bounces so fast, m/s, and is off his balance himself for so long, s. */ BOUNCES = 3.4, SHAKEN = 1.6;
+const TOUCHES = .72, SHOVES = 62, /** Further away than this no combination holds him, m. */ HOLDS = 2.2, /** Whose blow somebody slipped under is off his balance for so long, s, and from behind he is sent flying so fast, m/s. */ STUMBLES = .75, /** A blow knocked aside: how much further than usual the arm still meets it, m, the knock, N·s, and for how long whoever struck is open, s. */ PARRIED = { reach: .4, knock: 5, open: 1.3 }, COUNTERS = { x: 8.5, y: 3.8 }, OPEN = 2.5, /** Off a guard he bounces so fast, m/s, and is off his balance himself for so long, s. */ BOUNCES = 3.4, SHAKEN = 1.6;
 /** Somebody sent flying can be caught up with for so long, s; it takes about that long to be there. And hit again up there he goes up once more, m/s, and it hurts him less. */
 const CATCH = 1.6, SOON = .5, /** Hit in the middle of a jump he goes back so fast, m/s. */ KNOCKED = 2.2, JUGGLES = { x: 1.2, y: 3.2 }, SOFTER = .7;
 /** Two who stand keep this far apart, m. From this closing speed on, m/s, one knocks the other back. */
@@ -95,7 +95,12 @@ export class Fight {
   }
   /** He was quicker: the blow goes past him. In under it he comes up behind whoever struck, who stumbles after his own blow. */
   private evades(me: Puppet, q: Puppet, spec: Blow) {
-    const { fists } = q.brain, d = (q.centre(0).x - me.centre(0).x) * me.brain.facing; if (q.state !== 'up' || d < 0 || d > 1.7 || fists.doing !== 'dodge' || !fists.slips(spec)) return false;
+    const { fists } = q.brain, d = (q.centre(0).x - me.centre(0).x) * me.brain.facing; if (q.state !== 'up' || d < 0 || d > 1.7 || q.brain.facing === me.brain.facing && fists.doing === 'parry' || !(fists.doing === 'dodge' && fists.slips(spec) || fists.parries(spec))) return false;
+    if (fists.doing === 'parry') {
+      if (d > spec.from + PARRIED.reach) return false; const mine = me.brain.fists, f = me.brain.facing; if (mine.doing === 'strike' && mine.part < .5) return true; // not there yet
+      const { to: at } = me.limb(spec.leg, mine.side); mine.missed = true; fists.evade(); this.calm.delete(me); me.jarred(spec.leg, mine.side, { x: -f * PARRIED.knock * .5, y: (fists.high ? 1 : -1) * PARRIED.knock }); me.brain.drive(-f * 1.6); mine.unbalance(PARRIED.open); this.tally(me).end();
+      this.blows.push({ at, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: spec.push, age: 0 }); return true;
+    }
     me.brain.fists.missed = true; fists.evade(); if (fists.slip === 'in' && q.brain.facing !== me.brain.facing && q.brain.slipPast(me.brain.x)) me.brain.fists.unbalance(STUMBLES, .5); return true;
   }
   /** Who is caught in whose combination: from the second blow that got through until the last move is over, or until he is away from it. */

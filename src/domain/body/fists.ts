@@ -63,11 +63,12 @@ export class Fists extends Fighter {
       if (doing === 'hold') this.holding = { x: p.pelvis.x + f * heaves.at.x, y: Math.min(p.ankles[0].y, p.ankles[1].y) - SIZE.foot.height + heaves.at.y };
     }
     this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
-    this.puffs = clamp(this.puffs + (this.winded > .25 && !this.flying && !this.busy && doing !== 'hurt' && doing !== 'dodge' ? dt / .25 : -dt / .2), 0, 1); const puffs = smooth(this.puffs) * (1 - .6 * c), heaving = Math.sin(this.winded * 9); if (puffs) q = leaned(q, (.36 + .06 * heaving) * puffs, .16 * puffs); // out of breath, bent over it
+    this.puffs = clamp(this.puffs + (this.winded > .25 && !this.flying && !this.busy && doing !== 'hurt' && doing !== 'dodge' && doing !== 'parry' ? dt / .25 : -dt / .2), 0, 1); const puffs = smooth(this.puffs) * (1 - .6 * c), heaving = Math.sin(this.winded * 9); if (puffs) q = leaned(q, (.36 + .06 * heaving) * puffs, .16 * puffs); // out of breath, bent over it
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, { slip, form } = this, [lean, neck, dx, dy, up] = slip === 'back' ? [-.42, -.1, -.12, -.05, 0] : slip === 'in' ? this.passing ? [.85, -.35, 0, -.34, 0] : [.62, .1, .04, -.24, 0] : form === 'duck' ? [.7, -.3, -.1, -.3, 0] : form === 'sway' ? [-1, .1, -.24, -.14, 0] : [.2, -.1, -.04, .2, .42]; q = moved(leaned(q, lean * w, neck * w), f * dx * w, dy * w);
       if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: p.ankles[i].x - f * up * .2 * w, y: p.ankles[i].y + up * w }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
     }
+    if (doing === 'parry') { const w = Math.sin(Math.PI * clamp(this.t / .34, 0, 1)); q = leaned(q, (this.evaded ? .16 : .08) * w, .04 * w); } // into it with the shoulder
     if (s && !s.leg && !s.leaps && !s.grabs && o.stands) { // a punch comes from the back foot: weight on it first, then hips and weight over the front one, and the heel behind comes up
       const on = (s.front ? .05 : .1) * there - .035 * wound, rear = (p.ankles[0].x - p.ankles[1].x) * f > 0 ? 1 : 0, heel = (s.front ? .35 : 1) * there; q = moved(q, f * on, -.02 * wound - .03 * there);
       for (const i of [0, 1]) { const a = p.ankles[i], up = i === rear ? heel : 0, to = { x: a.x + f * .035 * up, y: a.y + .06 * up }; [q.knees[i], q.ankles[i]] = bend(q.hips[i], to, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i] - .55 * up; }
@@ -94,6 +95,9 @@ export class Fists extends Fighter {
     for (const i of [0, 1] as const) {
       if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) - (.32 - .04 * heaving) * puffs }); let to = mix(p.hands[i], ready, k); if (reels) to = mix(to, { x: sh.x + f * (n ? -.4 : .46), y: sh.y + .1 + .16 * (n ? wobble : -wobble) }, reels); // both arms out, for his balance
       if (s?.knee && o.rival && !o.rival.down) { const c = { x: o.rival.head.x + f * .05, y: o.rival.head.y - .06 - n * .07 }; if ((c.x - sh.x) * f > .1 && Math.hypot(c.x - sh.x, c.y - sh.y) < ARM * 1.25) to = mix(to, c, cocks * (1 - smooth(back * 2 - 1))); } // both hands behind his head, down onto the knee
+      if (doing === 'parry' && i === this.lead) { // from the inside out, right across where it comes; it stops short when there was nothing to meet
+        const { t, high } = this, out = smooth(clamp(t / .1, 0, 1)) * (1 - smooth(clamp((t - .2) / .14, 0, 1))), more = this.evaded ? 1 : .7, a = { x: sh.x + f * .24, y: sh.y + (high ? -.06 : .12) }, b = { x: sh.x + f * .5 * more, y: sh.y + (high ? .3 : -.26) * more }; to = mix(to, mix(a, b, smooth(clamp(t / .12, 0, 1))), out);
+      }
       if (s && !s.leg && (side === i || s.both)) {
         const up = s.path === 'rising', from = side === i ? { x: sh.x + f * this.from.x, y: sh.y + this.from.y } : ready, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : { x: sh.x + f * .08, y: sh.y - .04 };
         if (goes < .5) this.to = this.toward(sh, f, s, o.rival, ARM * (s.leaps ? .985 : up ? .9 : s.path === 'round' ? .94 : .985), up ? 32 : 14, up ? [-20, 62] : [-55, 50]);
