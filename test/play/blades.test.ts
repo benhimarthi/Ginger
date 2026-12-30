@@ -22,7 +22,13 @@ describe('blades', () => {
     expect(first(KNIFE, 1).t).toBeLessThan(first(SWORD, 1).t);
   });
   it.each(BLADES.map(b => [b.name, b] as const))('%s: four presses are a combination that hits every time', (_, blade) => { const r = duel({ gap: 1, blade }); r.run(2.6, t => ({ strike: at(t, .6, .9, 1.2, 1.5) })); expect(r.hits.length).toBeGreaterThan(3); expect(r.q.health).toBeLessThan(70); expect(r.q.dead).toBe(false); });
-  it.each(BLADES.map(b => [b.name, b] as const))('%s: fully charged, the whole series lands and sends him down', (_, blade) => { const r = duel({ gap: 1.1, blade }); let down = false; r.run(4, t => ({ strike: at(t, .6), punching: t >= .6 && t < 2 }), undefined, () => { down ||= r.q.state === 'down'; }); expect(r.hits.length).toBeGreaterThanOrEqual(blade.style.series!.punch.length - 1); expect(down).toBe(true); });
+  it.each(BLADES.map(b => [b.name, b] as const))('%s: fully charged, the whole series lands and he stumbles; the second one in a row sends him down', (_, blade) => {
+    const r = duel({ gap: 1.1, blade }); let down = false; const full = (from: number) => (t: number) => ({ move: t > from - 1.6 && t < from && r.q.centre(0).x < r.p.centre(0).x - 1.1 ? -1 : 0, strike: at(t, from), punching: t >= from && t < from + 1.4 }), look = () => { down ||= r.q.state === 'down'; };
+    r.run(4, full(.6), undefined, look); expect(r.hits.length).toBeGreaterThanOrEqual(blade.style.series!.punch.length - 1); expect(down).toBe(false); r.run(4, full(4.6), undefined, look); expect(down).toBe(true);
+  });
+  it.each(BLADES.map(b => [b.name, b] as const))('%s: four strokes leave him on his feet, four more do not, and only the last of them puts him down', (_, blade) => {
+    const r = duel({ gap: 1.1, blade }); let fell = 0; r.run(6, t => ({ move: t > 2.6 && t < 3.6 && r.q.centre(0).x < r.p.centre(0).x - 1.1 ? -1 : 0, strike: at(t, .6, .9, 1.2, 1.5, 3.6, 3.9, 4.2, 4.5) }), undefined, () => { if (!fell && r.q.state === 'down') fell = r.hits.length; }); expect(fell).toBeGreaterThanOrEqual(7);
+  });
   it.each(BLADES.map(b => [b.name, b] as const))('%s: the point never goes into the ground, and the second hand stays on the grip', (_, blade) => {
     const r = duel({ gap: 1.1, blade }); let lowest = 9, off = 0; r.run(3, t => ({ strike: at(t, .6, 1, 1.4, 1.8), crouch: t > .55 && t < 1.05 }), undefined, () => { const w = r.b.fists.wield, p = r.b.pose, h = p.hands[w.one]; if (!w.held) return; const tip = w.along(h, blade.long + w.slid, r.b.facing); lowest = Math.min(lowest, tip.y - course(tip.x));
       if (blade.second && r.b.fists.up > .99) { const o = p.hands[1 - w.one], dx = o.x - h.x, dy = o.y - h.y, f = r.b.facing; off = Math.max(off, Math.abs(-f * Math.sin(w.turn) * dx + Math.cos(w.turn) * dy)); } }); expect(lowest).toBeGreaterThan(-.02); expect(off).toBeLessThan(.12);

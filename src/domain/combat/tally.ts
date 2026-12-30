@@ -20,7 +20,7 @@ export class Tally {
 
 /** So long apart two blows belong to different combinations, s; how many that got through make one, and of a charged series; how many combinations he takes on his feet; and after how long nothing of it counts any more, s. */
 const APART = .95, MAKE = { free: 3, series: 2 } as const, STANDS = 1, FORGETS = 7;
-/** What somebody has taken from fists and feet without covering himself. Hard blows only make him stumble; it needs one whole combination after another to put him down. */
+/** What somebody has taken from fists, feet and blades without covering himself. Hard blows only make him stumble; it needs one whole combination after another to put him down. */
 export class Beating {
   private blows = 0; private age = 99; private counted = false;
   /** Whole combinations in a row that got through. */ combos = 0;
