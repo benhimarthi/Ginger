@@ -268,8 +268,14 @@ describe('a punch or a kick with the button held', () => {
     }
   });
   it('no guard holds all of it', () => { for (const w of ['strike', 'kick'] as const) { let broken = false; const { r } = hold(w, 1.35, { guard: true, each: r => { broken ||= r.q.brain.fists.broken > 0; } }); expect(100 - r.q.health).toBeGreaterThan(20); if (w === 'strike') expect(broken).toBe(true); } });
-  it.each(['strike', 'kick'] as const)('a hard blow, or a whole series, only makes him stumble backwards (%s)', w => {
-    for (const long of [.75, 1.35]) for (const control of [0, .5, 1]) { let down = false, x = 0, reels = 0; const { r } = hold(w, long, { control, each: (r, t) => { if (t < .1) x = r.q.centre(0).x; down ||= r.q.state !== 'up'; reels = Math.max(reels, r.q.brain.fists.unsteady); } }); expect(down).toBe(false); expect(reels).toBeGreaterThan(0); expect(x - r.q.centre(0).x).toBeGreaterThan(.4); expect(r.p.state).toBe('up'); }
+  it.each(['strike', 'kick'] as const)('a hard blow, or a whole series of punches, only makes him stumble backwards (%s)', w => {
+    for (const long of w === 'kick' ? [.75] : [.75, 1.35]) for (const control of [0, .5, 1]) { let down = false, x = 0, reels = 0; const { r } = hold(w, long, { control, each: (r, t) => { if (t < .1) x = r.q.centre(0).x; down ||= r.q.state !== 'up'; reels = Math.max(reels, r.q.brain.fists.unsteady); } }); expect(down).toBe(false); expect(reels).toBeGreaterThan(0); expect(x - r.q.centre(0).x).toBeGreaterThan(.4); expect(r.p.state).toBe('up'); }
+  });
+  it('the backflip kick finds his head, by itself and at the end of a series, and throws him down; behind his guard he stays up', () => {
+    for (const control of [.5, .75, 1]) for (const gap of [.7, .9, 1.1, 1.3]) for (const kind of ['alone', 'series', 'guarded']) {
+      const r = ring({ gap, control }); let down = false; r.run(4, t => kind === 'series' ? { kick: once(t, .3), kicking: t >= .3 && t < 2.1 } : { up: t > .2 && t < .5, kick: once(t, .3) }, () => { Object.assign(r.q.brain.input, IDLE, { guard: kind === 'guarded' }); down ||= r.q.state !== 'up'; });
+      expect(r.hits.at(-1)!.part, `${kind} ${control} ${gap}`).toBe(4); expect(down).toBe(kind !== 'guarded'); expect(r.p.state).toBe('up');
+    }
   });
   it('covering himself in between, he starts afresh; and so he does after a while', () => { const b = new Beating(), combo = () => { for (let k = 0; k < 3; k++) { b.add(); b.step(.4); } b.step(1); }; combo(); expect(b.spent).toBe(false); combo(); expect(b.spent).toBe(true); b.over(); expect(b.spent).toBe(false); combo(); b.step(8); combo(); expect(b.spent).toBe(false); for (let k = 0; k < 9; k++) { b.add(); b.step(1.1); } expect(b.combos).toBe(1); });
   it('for ever he cannot keep it: it goes by itself', () => { const { moves } = hold('strike', 9); expect(moves.at(-1)).toBe('upper'); });

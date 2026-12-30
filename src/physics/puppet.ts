@@ -289,9 +289,9 @@ export class Puppet {
   /** Nothing about it moves any more, apart from its breath. */
   get still() { return this.state !== 'rising' && this.parts.every(q => { const v = q.getLinearVelocity(); return Math.hypot(v.x, v.y) < .06 && Math.abs(q.getAngularVelocity()) < .5; }); }
   /** The first part between two points, and how far along, 0 to 1. */
-  between(a: Vec, b: Vec, /** Not his arms. */ trunk = false): { part: number; t: number } | null {
+  between(a: Vec, b: Vec, /** Not his arms. */ trunk = false, /** Nothing but his head. */ head = false): { part: number; t: number } | null {
     let best: { part: number; t: number } | null = null; const out = { normal: { x: 0, y: 0 }, fraction: 0 } as any, way = { p1: a, p2: b, maxFraction: 1 };
-    this.parts.forEach((q, part) => { if (trunk && part > HEAD && !isLeg(part)) return; for (let x = q.getFixtureList(); x; x = x.getNext()) if (x.rayCast(out, way, 0) && (!best || out.fraction < best.t)) best = { part, t: out.fraction }; });
+    this.parts.forEach((q, part) => { if (trunk && part > HEAD && !isLeg(part) || head && part !== HEAD) return; for (let x = q.getFixtureList(); x; x = x.getNext()) if (x.rayCast(out, way, 0) && (!best || out.fraction < best.t)) best = { part, t: out.fraction }; });
     if (!this.off(HEAD)) { // the neck has no shape of its own
       const n = this.parts[HEAD].getPosition(), h = this.centre(HEAD), u = { x: h.x - n.x, y: h.y - n.y }, w = { x: b.x - a.x, y: b.y - a.y }, c = w.x * u.y - w.y * u.x, t = ((n.x - a.x) * u.y - (n.y - a.y) * u.x) / c, k = ((n.x - a.x) * w.y - (n.y - a.y) * w.x) / c;
       if (Math.abs(c) > 1e-9 && t >= 0 && t <= 1 && k >= 0 && k <= 1 && (!best || t < (best as { t: number }).t)) best = { part: HEAD, t };
