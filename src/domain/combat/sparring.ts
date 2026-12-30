@@ -27,7 +27,9 @@ export const MIND: Tree<Sees, Act> = ask('is the other one down?', c => c.down,
         ask('am I out of breath?', c => c.winded, { picks: [[3, COVER], [2, RETREAT]] }, ask('does he hide behind his arms?', c => c.guarded, { picks: [[1, act(combo('throw him', 'throw'))], [2, act(combo('through his guard', 'strike', 'strike', 'kick'))], [2, act({ name: 'knee', secs: 1.4, holds: { move: 1 }, presses: [{ at: .22, what: 'kick', into: true }, { at: .6, what: 'kick' }, { at: 1.05, what: 'kick' }] })], [2, act(combo('low kick', 'low'))], [2, act(combo('kick', 'kick'))], [1, act(combo('kick and leap', 'kick', 'kick'))], [2, WAIT]] },
         ask('am I tired?', c => c.tired > 1, { picks: [[2, RETREAT], [2, COVER], [1, WAIT]] },
           ask('am I badly hurt?', c => c.health < 35, { picks: [[3, COVER], [2, RETREAT], [2, act(combo('one and away', 'strike'))], [1, act(combo('kick him off', 'kick'))]] },
-            { picks: [[2, act(combo('jab', 'strike'))], [3, act(combo('one two', 'strike', 'strike'))], [4, WHOLE], [2, act(combo('one two three', 'strike', 'strike', 'strike'))], [2, act(combo('kick', 'kick'))], [2, act(combo('jab and low kick', 'strike', 'low'))], [1, act(combo('hook and uppercut', 'hook', 'strike'))], [1, act(combo('kick and leap', 'kick', 'kick'))], [3, act({ name: 'three kicks', secs: 2.2, presses: [{ at: 0, what: 'kick' }, { at: .35, what: 'kick' }, { at: 1, what: 'kick' }] })], [1, act(combo('flip kick', 'flip'))], [2, act(combo('one two and high', 'strike', 'strike', 'kick'))], [1, act(combo('sweep', 'low'))], [1, act(combo('low and very high', 'low', 'kick'))], [2, act(combo('jab and knee', 'strike', 'knee'))], [1, act(combo('throw him', 'throw'))], [2, WAIT]] }))))))))))))));
+            { picks: [[2, act(combo('jab', 'strike'))], [3, act(combo('one two', 'strike', 'strike'))], [9, WHOLE], [2, act(combo('one two three', 'strike', 'strike', 'strike'))], [2, act(combo('kick', 'kick'))], [2, act(combo('jab and low kick', 'strike', 'low'))], [1, act(combo('hook and uppercut', 'hook', 'strike'))], [1, act(combo('kick and leap', 'kick', 'kick'))], [3, act({ name: 'three kicks', secs: 2.2, presses: [{ at: 0, what: 'kick' }, { at: .35, what: 'kick' }, { at: 1, what: 'kick' }] })], [1, act(combo('flip kick', 'flip'))], [2, act(combo('one two and high', 'strike', 'strike', 'kick'))], [1, act(combo('sweep', 'low'))], [1, act(combo('low and very high', 'low', 'kick'))], [2, act(combo('jab and knee', 'strike', 'knee'))], [1, act(combo('throw him', 'throw'))], [2, WAIT]] }))))))))))))));
+/** How often he dashes from one combination into the next, when he has the energy for it. */
+const CHAINS = .6;
 /** He goes for whoever is this near, m. */
 const SEES = 7;
 
@@ -53,10 +55,10 @@ export class Sparring {
   }
   /** The next move of it as soon as the last one is on its way home. Out of reach, or against a guard that holds, he often gives it up. */
   private goesOn(dt: number, b: Body, far: number, guarded: boolean) {
-    const { fists, input } = b, { doing } = fists, stop = () => { this.plan = []; this.t = this.now.secs; }; this.waited = fists.busy || this.begun ? 0 : this.waited + dt; if (this.waited > .4) stop(); /* nothing came of it */ else if (!this.plan.length) { if (!fists.busy && this.begun) stop(); }
+    const { fists, input } = b, { doing } = fists, stop = () => { this.plan = []; this.t = this.now.secs; }; this.waited = fists.busy || this.begun ? 0 : this.waited + dt; if (this.waited > (fists.linked > 0 ? 1 : .4)) stop(); /* nothing came of it */ else if (!this.plan.length) { if (!fists.busy && this.begun) stop(); }
     else if (this.pressed && fists.chain.length < this.pressed && this.begun || far > 1.6 || doing === 'hurt') stop();
     else if (this.begun && (!this.pressed || doing === 'recover')) {
-      if (this.pressed > 2 && guarded && this.any() < .35) { stop(); return; } const key = this.plan.shift()!; input[key.endsWith('P') ? 'strike' : 'kick'] = true; if (key[0] === 'v') input.crouch = true; if (key[0] === '>') input.move = b.facing * .5; this.pressed++; this.begun = false; this.tired += .15; return;
+      if (this.pressed > 2 && guarded && this.any() < .35) { stop(); return; } if (this.plan.length === 1 && fists.links && !guarded && this.any() < CHAINS) { const { combos } = fists.style; input.forth = true; this.plan = keysOf(combos[Math.floor(this.any() * combos.length)]); this.pressed = 0; this.t = 0; return; } const key = this.plan.shift()!; input[key.endsWith('P') ? 'strike' : 'kick'] = true; if (key[0] === 'v') input.crouch = true; if (key[0] === '>') input.move = b.facing * .5; this.pressed++; this.begun = false; this.tired += .15; return;
     }
     if (doing === 'wind') this.begun = true;
   }

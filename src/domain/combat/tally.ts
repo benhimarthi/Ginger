@@ -30,6 +30,8 @@ export class Beating {
     if (this.age > APART || this.ended) { this.blows = 0; this.counted = false; } this.blows++; this.age = 0; this.ended = last;
     if (!this.counted && this.blows >= (series ? MAKE.series : MAKE.free)) { this.counted = true; this.combos++; }
   }
+  /** Whatever comes now belongs to another combination. */
+  next() { this.ended = true; }
   /** The next one can put him down. */
   get spent() { return this.combos > STANDS; }
   /** In the middle of the last one: the longer it has gone on. */ get row() { return this.blows; }

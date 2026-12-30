@@ -1,3 +1,4 @@
+import { BLADES, type Blade } from '../../src/domain/combat/blades';
 import { FISTS } from '../../src/domain/combat/style';
 import { Beating, Tally } from '../../src/domain/combat/tally';
 import { describe, expect, it } from 'vitest';
@@ -397,4 +398,19 @@ describe('warnings and energy', () => {
   it('from too far away he keeps his energy', () => { const { r, mine } = all({ gap: 5 }); expect(mine).toHaveLength(0); expect(r.b.fists.spirit.full).toBe(true); });
   it('blows do not stop it', () => { const { r, down } = all({ gap: 1.5 }, { strike: true }); expect(down).toBe(true); expect(r.p.state).toBe('up'); });
   it('the partner uses his when it is full, and warns before', () => { let used = 0, warned = 0; for (const seed of [3, 44, 505]) { const r = ring({ gap: 1.4, mind: new Sparring(.5, seed) }); r.q.brain.fists.spirit.level = 1; let red = false; r.run(8, () => ({}), () => { const { fists } = r.q.brain; if (fists.unleashed && !used) used = 1; red ||= fists.unleashed && fists.alarm === 3; }); warned += +red; } expect(used).toBe(1); expect(warned).toBeGreaterThan(1); });
+});
+describe('a dash from one combination into the next', () => {
+  /** Plays `keys` over and over, with a dash after `upTo` of them, as often as he can; the other one tries everything as soon as he is hit. */
+  const chained = (o: { level: number; keys?: string; upTo?: number; blade?: Blade | null; away?: boolean; dashes?: number; secs?: number }) => {
+    const { keys = 'PPPPPPKKK', upTo = 7 } = o, r = ring(); r.b.take(o.blade ?? null); r.b.fists.spirit.level = o.level; r.q.brain.waits.back = o.away ? 0 : 99; let n = 0, was = '', links = 0, free = 0, begun = false, down = false, over = false;
+    r.run(o.secs ?? 9, t => { const f = r.b.fists, out: Partial<Commands> = {}; if (t > .4 && !over && (!begun && !n || f.doing === 'recover' && was !== 'recover' || n === 0 && links > 0 && !f.busy)) { begun = true; if (n === upTo && f.links && links < (o.dashes ?? 99)) { out.forth = true; n = 0; links++; } else if (n < keys.length) out[keys[n++] === 'P' ? 'strike' : 'kick'] = true; else over = true; } was = f.doing; return out; },
+      t => { const e = r.q.brain, hit = r.hits.some(h => h.damage); Object.assign(e.input, IDLE); if (!hit) { e.fists.since = 0; e.fists.broken = .2; } else if (!over && !down) { Object.assign(e.input, { guard: true, move: .6, strike: Math.round(t / DT) % 20 === 0, flip: Math.round(t / DT) % 33 === 0, back: !!o.away && links > 0 }); if (r.q.state === 'up' && !e.fists.caught) free += DT; } down ||= r.q.state !== 'up'; });
+    return { r, links, free, down, mine: r.hits.filter(h => !h.by && h.damage).length, his: r.hits.filter(h => h.by).length };
+  };
+  it('with a full bar he goes from one into the next at least five times, and the other one never gets a blow in', () => { const c = chained({ level: 1, dashes: 5, secs: 14 }); expect(c.links).toBe(5); expect(c.mine).toBeGreaterThan(35); expect(c.his).toBe(0); expect(c.free).toBeLessThan(.1); expect(c.down).toBe(true); });
+  it.each(BLADES.map(b => [b.name, b] as const))('also with the %s', (_, blade) => { const c = chained({ level: .6, keys: 'PPPPPP', upTo: 4, blade, dashes: 2, secs: 6 }); expect(c.links).toBe(2); expect(c.his).toBe(0); expect(c.mine).toBeGreaterThan(9); });
+  it('each costs a fifth of the bar, and no waiting', () => { const r = ring(); r.q.brain.waits.back = 99; r.b.fists.spirit.level = .5; let before = 0, after = 1; r.run(1.4, t => ({ strike: once(t, .3, .55), forth: once(t, .8) }), () => { r.q.brain.fists.since = 0; const { level } = r.b.fists.spirit; if (r.b.fists.linked > 0 && after === 1) after = level; else if (after === 1) before = level; }); expect(before - after).toBeCloseTo(.2, 1); expect(r.b.waits.forth).toBe(0); });
+  it('without the energy, or after the last blow, there is none', () => { const { fists } = ring().b; expect(fists.links).toBe(false); const c = chained({ level: 1, upTo: 9, secs: 4 }); expect(c.links).toBe(0); });
+  it('whoever still has his quick step back gets away from it', () => { const c = chained({ level: 1, away: true, dashes: 1, secs: 3 }); expect(c.r.q.brain.waits.back).toBeGreaterThan(3); expect(c.free).toBeGreaterThan(.2); });
+  it('the partner does it too', () => { let n = 0; for (const seed of [3, 9]) { const r = ring({ mind: new Sparring(.5, seed) }); let was = 0; r.run(15, () => ({}), () => { r.b.fists.since = 0; r.b.fists.broken = .2; r.b.waits.back = 99; r.q.brain.fists.spirit.level = Math.max(.5, Math.min(.9, r.q.brain.fists.spirit.level)); const { linked } = r.q.brain.fists; n += +(linked > 0 && !was); was = linked; }); } expect(n).toBeGreaterThan(1); });
 });

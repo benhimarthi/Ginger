@@ -95,7 +95,7 @@ const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
 /** In a fight the quick step back is there again sooner, s. */ const AWAY_AGAIN = 7;
 /** Seconds to get past somebody. */ const PASSES = .32;
-const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
+const /** Into somebody he has caught in a combination, for the next one. */ THROUGH: Burst = { far: 1, gather: .05, fade: 11, time: .26 }, FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
 /** Holding the button of the hook longer than this is aiming, s. */
 /** From this mastery on he keeps his feet, however far the hook drags him. */
@@ -729,7 +729,7 @@ export class Body {
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
     if (this.carried && !this.move && this.grounded) this.spring();
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
-    if (this.after > 0) this.chase(dt); if (this.tap.ask) this.dash();
+    if (this.after > 0) this.chase(dt); if (this.linkAsk > 0) this.link(); if (this.tap.ask) this.dash();
     if (this.flipAsk) this.somersault();
     if (!this.move && !this.turn_) this.overEdge();
     if (!this.move && !this.turn_) this.tackle();
@@ -1819,6 +1819,7 @@ export class Body {
   private tapped(dt: number) {
     const { input, tap, turn_: on } = this, way = input.forth ? 1 : input.back ? -1 : 0; input.forth = input.back = false;
     tap.t += dt; tap.ask = Math.max(0, tap.ask - dt);
+    this.linkAsk -= dt; if (way > 0 && this.fists.links && this.rival && !this.rival.down) { this.linkAsk = .5; return; } // paid with his energy, whatever the dash itself still has to wait
     if (!way) return;
     const second = way === tap.way && tap.t < DOUBLE && !tap.twice;
     if (way > 0 && this.rival?.ahead !== undefined && (this.rival.ahead - this.x) * this.facing > 0) { tap.way = 0; tap.ask = 0; this.after = .5; return; }
@@ -1841,6 +1842,13 @@ export class Body {
     if (this.roomToRoll()) { this.turn_ = null; this.lastVx = this.vx; this.dive(lead, 2, 'sprint', true); return; }
     this.vx = v; if (on) this.pushOn(on, ON);
   }
+  /** He means to dash into another combination, s: first the blow under way has to land. */
+  private linkAsk = 0;
+  private link() {
+    const { rival: r, facing: f } = this; if (!r || !this.fists.links) { this.linkAsk = 0; return; } if (!this.fists.breaks || !this.grounded || this.sliding || this.move || this.jumpT >= 0) return;
+    const far = Math.max(.45, this.clear(f, clamp((r.x - this.x) * f + .1, .5, 2.4))); if ((r.x - this.x) * f < 0 || !this.fists.renew()) return; this.linkAsk = 0; this.tap.ask = this.tap.way = 0; this.saved = null;
+    const on = this.turn_ = new Dash(this.pose, 1, this.footwork.foremost, { ...THROUGH, far }, Math.max(0, this.vx * f), .3, this.ground); on.twice = on.links = true; this.absorb = this.driven = 0; this.climbAsk = this.onward = false;
+  }
   /** He has sent somebody flying the way he looks: a dash catches up with him, and costs nothing. */
   private get chasable() { const { rival: r, facing: f } = this; return r?.ahead !== undefined && (r.ahead - this.x) * f > SHORT + .4 && !this.armed && !this.gun.drawn && !this.turn_; }
   /** For so long he still means to, s: first his leg has to come home. */
@@ -1851,7 +1859,7 @@ export class Body {
     if (back && !this.waits.back && this.upright) { this.fists.escape(); this.stun = this.driven = this.pushed = 0; }
   }
   /** On a dash forwards, and fast enough to knock somebody off his balance. */
-  get ramming() { return this.turn_ instanceof Dash && this.turn_.way > 0 && !this.turn_.chases && !this.turn_.halted && this.turn_.speed > 2.2; }
+  get ramming() { return this.turn_ instanceof Dash && this.turn_.way > 0 && !this.turn_.chases && !this.turn_.halted && this.turn_.speed > (this.turn_.links ? 1.2 : 2.2); }
   /** He has run into him: there it ends, and he is ready to strike. */
   rammed() { if (this.turn_ instanceof Dash) { this.turn_.halt(); this.onward = false; this.tap.twice = false; this.tap.way = this.tap.ask = 0; } }
   /** He ran into a guard and bounces off it, so fast, m/s. */

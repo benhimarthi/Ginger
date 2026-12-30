@@ -36,6 +36,8 @@ export class Dash {
   speed: number;
   /** The second, longer push: so fast that it leaves shadows. */
   twice = false;
+  /** From one combination into the next. */
+  links = false;
   /** After somebody he has sent flying. */
   chases = false;
   /** Still gathering when it was pushed on. */
