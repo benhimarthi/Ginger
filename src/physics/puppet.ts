@@ -53,6 +53,8 @@ const OFF_IT = .12;
 /** N·s / 60 of blows that add up to knock him down: three good punches, or two kicks. */
 const FLOORS = 34; /** What a blow does to where he stands, m/s for each N·s. */
 const DRIVES = .034;
+/** The speed a blow of that push sends him sliding at behind his guard, m/s per N·s. */
+const SLIDES = .027;
 export class Puppet {
   private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
   brain: Body;
@@ -324,7 +326,8 @@ export class Puppet {
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
     if (this.state === 'up') this.shaken += damage; if (!blocked) this.brain.fists.hurt(.1 + push / 400);
     if (this.state === 'up' && (this.dead || this.shaken > FLOORS)) { this.shaken = 0; this.fall(j.x / MASS * 1.4); }
-    if (this.state === 'up') this.brain.drive(dir.x * whole * (blocked ? .7 : 1) * (isLeg(part) ? .4 : 1) * drives * DRIVES / this.brain.heavy);
+    // On his guard: the harder the blow, the further he slides. Otherwise he staggers back.
+    if (this.state === 'up' && !(blocked && !opened && this.brain.braceFor(dir.x * whole * SLIDES / this.brain.heavy))) this.brain.drive(dir.x * whole * (blocked && !opened ? .7 : 1) * (isLeg(part) ? .4 : 1) * drives * DRIVES / this.brain.heavy);
     const goes = Math.min(1, 34 / push); if (this.state === 'up') { this.lean(j.x * (1 - goes) / MASS / this.brain.heavy); j.x *= goes; j.y *= goes; } // a hard one moves all of him, not only what it hit
     this.braced = .5; this.punch(blocked ? LIMB(0) + 4 : part, j, at); if (this.state === 'up' && !blocked) { if (part < 3) this.bent_ = Math.max(this.bent_, .45); else if (isLeg(part)) this.knee = Math.max(this.knee, .35); }
     if (this.dead) this.last.result = 'knocked out'; return damage;

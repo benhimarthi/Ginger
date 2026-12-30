@@ -117,3 +117,19 @@ describe('the arms in a kick', () => {
     expect(Object.keys(low)).toEqual(['kick', 'leap', 'crown']); for (const m of Object.keys(low)) { expect(low[m]).toBeGreaterThan(.3); expect(back[m]).toBeGreaterThan(.1); expect(guard[m]).toBeGreaterThan(0); } expect(jump).toBeLessThan(14);
   });
 });
+describe('a blow on his guard pushes him back, the harder the further', () => {
+  const pushed = (push: number) => {
+    const r = ring({ gap: 2.2 }), { q } = r, b = q.brain; let up = 9, slid = 0; r.run(.6, () => ({}), () => { b.input.guard = true; }); const x = b.x, face = b.facing;
+    q.struckBy(3, q.centre(3), { x: -1, y: 0 }, push, 8, true);
+    r.run(1.4, () => ({}), () => { b.input.guard = true; expect(b.facing).toBe(face); if (b.skidding) { slid++; up = Math.min(up, b.fists.up); const a = b.pose.ankles; expect(Math.max(a[0].y - course(a[0].x), a[1].y - course(a[1].x))).toBeLessThan(.25); } });
+    return { back: x - b.x, slid: slid * DT, up, state: q.state };
+  };
+  it('jab, cross, front kick, heavy high kick', () => {
+    const all = [28, 52, 120, 147].map(p => pushed(p)); for (let k = 1; k < 4; k++) expect(all[k].back).toBeGreaterThan(all[k - 1].back + .04);
+    expect(all[0].back).toBeLessThan(.3); expect(all[0].slid).toBe(0); expect(all[2].back).toBeGreaterThan(.7); expect(all[3].back).toBeGreaterThan(1.1); expect(all[3].back).toBeLessThan(1.8);
+    for (const a of all) expect(a.state).toBe('up'); for (const a of all.slice(2)) { expect(a.slid).toBeGreaterThan(.4); expect(a.up).toBeGreaterThan(.8); }
+  });
+  it('a kick on the guard sends him sliding, a punch does not', () => {
+    for (const what of ['kick', 'strike'] as const) { const r = ring({ gap: .95 }), b = r.q.brain; let slid = false; r.run(2, t => { b.input.guard = true; return { [what]: once(t, .5) }; }, () => { slid ||= b.skidding; }); expect(r.hits[0].blocked).toBe(true); expect(slid).toBe(what === 'kick'); expect(b.skidding).toBe(false); }
+  });
+});

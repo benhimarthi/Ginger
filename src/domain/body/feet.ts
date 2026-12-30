@@ -57,6 +57,8 @@ export class Feet {
   broad = 1;
   get wide() { return this.wide_; }
   set wide(on: boolean) { if (on !== this.wide_) this.shifts = true; this.wide_ = on; }
+  /** A blow on his guard pushes him back over the ground: he slides with his feet wide apart, not one before the other. */
+  braced = false;
   private wide_ = false; private shifts = false;
   private phase = 0;
   private stepRest = 0; private knelt = false; private wasKneel = 0;
@@ -134,10 +136,10 @@ export class Feet {
     this.list.forEach((q, i) => {
       if (q.mode !== 'slide') { q.x = q.ankle.x; q.mode = 'slide'; }
       const high = Math.max(0, q.ankle.y - this.roll(q.x, q.pitch, q.slope).y); // a foot caught in mid-step comes down
-      q.x = lerp(q.x + c.vx * c.dt, hip.x + f * (i === front ? .34 : .02), 1 - Math.exp(-c.dt * ((hip.x - q.x) * f > .25 ? 16 : 9)));
+      q.x = lerp(q.x + c.vx * c.dt, hip.x + f * (this.braced ? i === front ? .3 : -.38 : i === front ? .34 : .02), 1 - Math.exp(-c.dt * ((hip.x - q.x) * f > .25 ? 16 : 9)));
       const slope = this.slopeAt(q.x);
       q.slope = lerp(q.slope, slope, 1 - Math.exp(-c.dt * 25));
-      q.pitch = lerp(q.pitch, (i === front ? 9 : 2) * RAD, k);
+      q.pitch = lerp(q.pitch, (this.braced ? i === front ? 6 : -14 : i === front ? 9 : 2) * RAD, k);
       q.ankle = this.roll(q.x, q.pitch, q.slope);
       q.ankle.y += Math.max(0, high - 2.5 * c.dt);
       q.ankle = this.clear(q.ankle, q.pitch + q.slope);
