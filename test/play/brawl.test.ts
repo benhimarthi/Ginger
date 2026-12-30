@@ -136,15 +136,15 @@ describe('a blow on his guard pushes him back, the harder the further', () => {
 });
 describe('the lines of a blow, after the drawings', () => {
   const film = (keys: number[], what: 'kick' | 'strike', guard = false) => {
-    const r = ring({ gap: .95 }), i = new Impact(), seen = { before: 0, after: 0, far: 0, near: 0, late: 0, chips: 0, most: 0, all: 0 }; let met = -1;
+    const r = ring({ gap: .95 }), i = new Impact(), seen = { before: 0, after: 0, his: 0, late: 0, chips: 0, most: 0, all: 0 }; let met = -1;
     r.run(3, t => { r.q.brain.input.guard = guard; return { [what]: once(t, ...keys) }; }, t => {
       i.step(DT, r.fight, course); const { strokes: s } = i; seen.most = Math.max(seen.most, s.length); seen.chips = Math.max(seen.chips, i.chips.length); if (r.fight.blows.some(b => !b.age)) met = t;
       for (const l of s) for (const p of l.path) if (!Number.isFinite(p.x + p.y) || Math.hypot(p.x - r.b.x, p.y - r.b.pose.pelvis.y) > 4) throw new Error('a line went astray');
-      const front = s.filter(l => l.front); if (r.b.fists.doing === 'strike' && t > keys.at(-1)! && t - met > .3) seen.before = Math.max(seen.before, i.dashes.length); seen.all = Math.max(seen.all, i.dashes.length); if (met >= 0 && t - met > .02 && t - met < .06) { const x = r.q.pose().head.x; seen.far = Math.max(seen.far, front.filter(l => l.path[0].x < x - .15).length); } if (met >= 0 && t - met > .7) seen.late = Math.max(seen.late, s.length + i.marks.length + i.chips.length + i.dashes.length);
+      if (r.b.fists.doing === 'strike' && t > keys.at(-1)! && t - met > .3) seen.before = Math.max(seen.before, i.dashes.length); seen.all = Math.max(seen.all, i.dashes.length); seen.his = Math.max(seen.his, s.filter(l => l.tone).length); if (met >= 0 && t - met > .7) seen.late = Math.max(seen.late, s.length + i.marks.length + i.chips.length + i.dashes.length);
     }); return { ...seen, hits: r.hits.length };
   };
   it('the edge of the limb that strikes is torn, also the second time', () => { for (const w of ['kick', 'strike'] as const) for (const k of [[.4], [.4, 1.5]]) expect(film(k, w).before).toBeGreaterThan(9); });
-  it('torn outlines come out on the far side of him, and none through a guard', () => { expect(film([.4], 'strike').far).toBeGreaterThan(4); expect(film([.4], 'strike', true).far).toBe(0); });
+  it('nothing hangs from whoever is hit by a blow, even when it takes him down', () => { expect(film([.4], 'strike').his).toBe(0); const k = film([.3, .62, 1.2], 'kick'); expect(k.hits).toBe(3); expect(k.his).toBe(0); });
   it('the dashes hang behind: the side it goes to is only frayed', () => { const m = new Smear(), p = ring().b.pose, at = (x: number) => ({ ...p, head: { x: p.head.x + x, y: p.head.y } }); for (let k = 0; k < 30; k++) m.step(DT, at(k * DT * 8)); const d = m.dashes(w => w === 'trunk'), x = p.head.x + 29 * DT * 8; expect(d.length).toBeGreaterThan(8); for (const q of d) { if (q.light === undefined && q.b.x > q.a.x) expect(q.b.x - q.a.x).toBeLessThan(.06); expect(q.b.x).toBeLessThan(x + SIZE.head + .05); } const back = d.filter(q => q.b.x < q.a.x); expect(Math.max(...back.map(q => q.a.x - q.b.x))).toBeGreaterThan(.1); expect(d.some(q => q.light === 0)).toBe(true); });
   it('a kick throws more chips than a jab, and soon all of it is gone', () => { const k = film([.4], 'kick'), j = film([.4], 'strike'); expect(k.chips).toBeGreaterThan(j.chips + 1); expect(k.late).toBe(0); expect(j.late).toBe(0); expect(k.most).toBeLessThan(110); expect(k.all).toBeLessThan(420); });
 });
@@ -162,6 +162,11 @@ describe('a throw is heavy', () => {
   });
   it('the one he lifts is folded over his shoulder: head lower than the hips, legs hanging', () => { const l = during(.6, .68); expect(l.length).toBeGreaterThan(5); for (const s of l) { expect(s.head).toBeLessThan(s.hips); expect(s.feet).toBeLessThan(s.hips - .25); expect(s.head).toBeGreaterThan(.45); } });
   it('he comes down hard behind him, with torn edges', () => { expect(slam).toBeGreaterThan(3); expect(sprays).toBeGreaterThan(0); expect(torn).toBeGreaterThan(25); expect(tones).toEqual(new Set([2])); expect(seen.at(-1)!.back).toBeLessThan(-.5); });
+});
+describe('whoever is hit turns pale for a moment', () => {
+  const pale = (what: 'strike' | 'kick', guard = false) => { const r = ring(), i = new Impact(); let most = 0, long = 0, mine = 0, last = 1; if (guard) r.run(.2, () => ({}), () => { r.q.brain.input.guard = true; }); const t0 = guard ? .2 : 0; r.run(1.6, t => ({ [what]: once(t, t0 + .3) }), () => { i.step(DT, r.fight, course); last = i.pale(r.q); if (last) long += DT; most = Math.max(most, last); mine = Math.max(mine, i.pale(r.p)); }); return { most, long, mine, last }; };
+  it('more for a kick than for a punch, briefly, and never the one who strikes', () => { const p = pale('strike'), k = pale('kick'); expect(p.most).toBeGreaterThan(.2); expect(k.most).toBeGreaterThan(p.most); expect(k.most).toBeLessThanOrEqual(.55); for (const q of [p, k]) { expect(q.long).toBeLessThan(.12); expect(q.mine).toBe(0); expect(q.last).toBe(0); } });
+  it('not behind his guard', () => { expect(pale('strike', true).most).toBe(0); });
 });
 describe('the hardest blows', () => {
   const seen = (keys: number[], what: 'strike' | 'kick') => { const r = ring(), i = new Impact(); let great = 0, blows = 0, light = false; r.run(3.5, t => keys.some(k => once(t, k)) ? { [what]: true } : {}, () => { i.step(DT, r.fight, course); for (const m of i.marks) if (!m.age) { blows++; if (m.great) { great++; light ||= m.weight < .9 || m.blocked; } } }); return { great, blows, light }; };

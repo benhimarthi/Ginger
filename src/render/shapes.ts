@@ -53,6 +53,8 @@ export class Shapes {
   circle(hex: string, z: number, r: number) { const m = this.add(null, hex, z); m.scaling.set(r, r, 1); return m; }
   /** A soft light on the white behind everything: `power` says how strong. */
   halo(hex: string, z: number) { const m = this.add(HALO, hex, z); m.bright = true; m.setEnabled(false); return m; }
+  /** A soft cloud that one can see through: `visibility` below 1 says how thick. */
+  cloud(hex: string, z: number) { const m = this.halo(hex, z); m.visibility = .5; return m; }
   box(hex: string, z: number) { return this.add(BOX, hex, z); }
   /** Everything between a line of points, left to right, and a level bottom. */
   area(hex: string, z: number, top: Vec[], bottom: number) { return this.add({ xy: top.flatMap(p => [p.x, p.y, p.x, bottom]), ind: top.slice(1).flatMap((_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k)) }, hex, z); }

@@ -12,7 +12,9 @@ const STOPS = [.02, .14], CREEPS = .04;
 /** How far the hardest moves the picture, m; how fast it swings, and calms down. */
 const JOLT = .1, SWINGS = 62, CALMS = 11;
 /** The burst stays with the fist or foot for the first moment, then where that is, s. */
-const STICKS = .05, SHOWS = .3;
+const STICKS = .05, SHOWS = .45;
+/** Whoever is hit turns pale for so long, s: a little for a light blow, much for a hard one. */
+const PALES = .09, PALE = [.25, .55];
 /** How long a line behind a limb can get, s. */
 const HANGS = .13, /** and behind whoever is hit or thrown, s; */ DRAGS = .1;
 /** Of how many places a line is made. */
@@ -27,7 +29,7 @@ export const weight = (push: number) => clamp((push - LIGHT) / (HARD - LIGHT), 0
 /** A blow that has just landed, for the picture. */
 export interface Mark { at: Vec; age: number; blocked: boolean; /** Which way it went, and how hard: 0 to 1. */ way: number; weight: number; seed: number; /** One of the hardest, that got through. */ great: boolean; /** Where the shove came from. */ from: Vec }
 /** A line that a moving thing leaves: the newest place first, `w` wide there and pointed at its end. */
-export interface Stroke { path: Vec[]; w: number; ink: boolean; /** Before the figures, not behind them. */ front?: boolean; /** In whose colour: the player, one to practise on, or the partner; `far`: where it is nearly gone. */ tone?: number; far?: boolean }
+export interface Stroke { path: Vec[]; w: number; ink: boolean; /** In whose colour: the player, one to practise on, or the partner; `far`: where it is nearly gone. */ tone?: number; far?: boolean }
 /** Where a body hit the ground. */
 export interface Slam { at: Vec; age: number; hard: number; seed: number }
 export interface Chip { at: Vec; v: Vec; r: number; turn: number; age: number }
@@ -38,18 +40,6 @@ const LASTS = .1, CALM = 1.6, SOON = .3;
 const REELING = 3.4;
 /** A body that comes down that fast, m/s, shakes the ground like a blow of so many N·s for each m/s. */
 const SLAMS = 3, SHAKES = 24;
-/** What a blow drives out on the far side of whom it hits: so many torn outlines of him, made of so many dashes, for so long, s. */
-const ECHOES = 3, DASHES = 17, GONE = .26;
-
-const line = (a: Vec, b: Vec, w: number, ink: boolean): Stroke => ({ path: Array.from({ length: ALONG }, (_, k) => ({ x: lerp(a.x, b.x, k / (ALONG - 1)), y: lerp(a.y, b.y, k / (ALONG - 1)) })), w, ink, front: true });
-/** The outlines of what was hit, torn into dashes that all fly the way of the blow, each further out and more broken than the last. */
-function echoes(c: Vec, r: number, m: Mark): Stroke[] {
-  const t = m.age / GONE; if (t >= 1) return []; const far = 1 - (1 - t) ** 3;
-  return Array.from({ length: ECHOES }, (_, e) => Array.from({ length: DASHES - e * 4 }, (_, i) => {
-    const n = DASHES - e * 4, a = lerp(-1.5, 1.5, (i + .25 + .5 * uneven(m.seed, i + e * 20)) / n), big = r * (1.06 + e * .16), x = c.x + m.way * (Math.cos(a) * big + (e * 1.1 + .1) * r * far * (.6 + .9 * m.weight)), y = c.y + Math.sin(a) * big, l = r * lerp(.4, .8, uneven(m.seed, i + e * 20 + 7)) * (1 - e * .22) * (.7 + .5 * m.weight);
-    return line({ x: x + m.way * l * .4, y }, { x: x - m.way * l * .6, y: y - Math.sin(a) * l * .3 }, r * lerp(.17, .1, e / 2) * (1 - t * .8), true);
-  })).flat();
-}
 
 /** The two sides of what moved: the outer end, and how far in it goes. */
 interface Trace { out: Vec; in: Vec; age: number }
@@ -73,9 +63,9 @@ function strands(list: readonly Trace[], of: readonly Strand[], long: number, se
 }
 
 export class Impact {
-  marks: (Mark & { by: Puppet; tip: Vec | null; who: Puppet; head: boolean })[] = []; chips: Chip[] = [];
+  marks: (Mark & { by: Puppet; tip: Vec | null; who: Puppet })[] = []; chips: Chip[] = [];
   private landed = new Map<Puppet, number>();
-  private stop = 0; private age = 9; private power = 0; private way = 1; private count = 0; private swept = new Map<Puppet, Trace[]>(); slams: Slam[] = []; private tones: Puppet[] = []; private dragged = new Map<Puppet, Trace[][]>(); private smears = new Map<Puppet, Smear>(); private reeling = new Map<Puppet, number>(); /** The torn edges of whatever is fast. */ dashes: Dash[] = [];
+  private stop = 0; private age = 9; private power = 0; private way = 1; private count = 0; private swept = new Map<Puppet, Trace[]>(); slams: Slam[] = []; private tones: Puppet[] = []; private dragged = new Map<Puppet, Trace[][]>(); private smears = new Map<Puppet, Smear>(); private reeling = new Map<Puppet, number>(); private thrown = new Set<Puppet>(); /** The torn edges of whatever is fast. */ dashes: Dash[] = [];
   /** A blow has landed. */
   feel(push: number, way: number, blocked = false) {
     const k = weight(push) * (blocked ? .75 : 1); if (k <= 0) return;
@@ -94,9 +84,9 @@ export class Impact {
     for (const c of this.chips) { c.age += dt; c.v.y -= PULL * dt; c.at.x += c.v.x * dt; c.at.y += c.v.y * dt; c.turn += c.v.x * dt * 3; const y = floor(c.at.x, c.at.y + .3); if (c.at.y < y + c.r * .5) { c.at.y = y + c.r * .5; c.v.y *= -.3; c.v.x *= .5; } }
     this.chips = this.chips.filter(c => c.age < FLIES); for (const m of this.slams) m.age += dt; this.slams = this.slams.filter(m => m.age < SHOWS); this.tones = fight.all;
     for (const b of fight.blows) if (!b.age) {
-      if (b.grabs) { this.reeling.set(b.who, 0); continue; } // he only takes hold of him
+      if (b.grabs) { this.reeling.set(b.who, 0); this.thrown.add(b.who); continue; } // he only takes hold of him
       const by = fight.all[b.by], tip = this.end(by), way = Math.sign(b.at.x - by.centre(0).x) || 1, k = weight(b.push), seed = ++this.count, at = { ...(tip ?? b.at) }; this.feel(b.push, way, b.blocked);
-      this.marks.push({ at, age: 0, blocked: b.blocked, way, weight: k, seed, great: k > GREAT && !b.blocked, from: { x: by.centre(3).x, y: at.y }, by, tip, who: b.who, head: Math.abs(b.at.y - b.who.pose().head.y) < .24 }); this.landed.set(by, 0); this.reeling.set(b.who, 0);
+      this.marks.push({ at, age: 0, blocked: b.blocked, way, weight: k, seed, great: k > GREAT && !b.blocked, from: { x: by.centre(3).x, y: at.y }, by, tip, who: b.who }); this.landed.set(by, 0); this.reeling.set(b.who, 0);
       for (let i = 0; i < Math.round(CHIPS * k ** 1.5); i++) { const a = lerp(-.5, .8, uneven(seed, i + 40)), v = lerp(2, 6, uneven(seed, i + 60)) * (.6 + .4 * k); this.chips.push({ at: { ...at }, v: { x: Math.cos(a) * v * way, y: Math.sin(a) * v + .8 }, r: lerp(.018, .04, uneven(seed, i + 80)), turn: a, age: 0 }); }
       if (k > GREAT && !b.blocked) for (let i = 0; i < STONES; i++) { const x = b.who.centre(0).x + lerp(-1.3, 1.3, (i + uneven(seed, i)) / STONES), y = floor(x, at.y + .3); if (Number.isFinite(y)) this.chips.push({ at: { x, y: y + .04 }, v: { x: lerp(-1, 1, uneven(seed, i + 20)) + way, y: lerp(2, 4.2, uneven(seed, i + 30)) }, r: lerp(.02, .055, uneven(seed, i + 50) ** 2), turn: i, age: 0 }); }
       if (k > .6 && by.state === 'up' && by.brain.grounded) { const p = by.pose(), i = by.brain.fists.blow?.leg ? 1 - by.brain.fists.side : p.ankles[0].x * way < p.ankles[1].x * way ? 0 : 1; stirs(p.ankles[i].x, p.ankles[i].y, k); }
@@ -109,20 +99,22 @@ export class Impact {
       const met = this.landed.get(q); if (met !== undefined) this.landed.set(q, met + dt);
       if (!strikes || met !== undefined && met > LASTS) continue; const { side } = fists; this.follow(q, dt); this.dashes.push(...this.smears.get(q)!.dashes((what, i) => i === side && what === (s!.leg ? 'legs' : 'arms'), undefined, this.tone(q)));
     }
-    for (const [q, t] of this.reeling) { // all of him, until he has come to rest
-      this.follow(q, dt); const m = this.smears.get(q)!; this.dashes.push(...m.dashes(undefined, REELING, this.tone(q), false)); if (t > SOON && m.fastest < CALM && (q.state !== 'down' || t > 3) || t > 5) this.reeling.delete(q); else this.reeling.set(q, t + dt);
+    for (const [q, t] of this.reeling) { // all of him, until he has come to rest; but lines hang from him only when he is thrown: for a blow the burst says enough
+      this.follow(q, dt); const m = this.smears.get(q)!; const flies = this.thrown.has(q); if (flies) this.dashes.push(...m.dashes(undefined, REELING, this.tone(q), false)); if (t > SOON && m.fastest < CALM && (q.state !== 'down' || t > 3) || t > 5) { this.reeling.delete(q); this.thrown.delete(q); } else this.reeling.set(q, t + dt);
       const { hit, x, y } = q.landed; if (q.state === 'down' && hit > SLAMS) { this.feel(hit * SHAKES, 0); stirs(x, y, clamp(hit / 7, 0, 1)); const c = q.centre(3); this.slams.push({ at: { x: c.x, y: floor(c.x, c.y + .3) }, age: 0, hard: clamp(hit / 7, 0, 1), seed: ++this.count }); }
       const p = q.pose(), ends: [Vec, Vec][] = [[{ x: p.head.x, y: p.head.y + .1 }, { x: p.head.x, y: p.head.y - .1 }], [p.spine[3], p.pelvis], [p.knees[0], p.ankles[0]], [p.knees[1], p.ankles[1]]], was = this.dragged.get(q) ?? ends.map(() => []);
-      this.dragged.set(q, was.map((l, i) => [...l.filter(t => (t.age += dt) < DRAGS), { out: { ...ends[i][0] }, in: { ...ends[i][1] }, age: 0 }]));
+      this.dragged.set(q, was.map((l, i) => [...l.filter(t => (t.age += dt) < DRAGS), ...(flies ? [{ out: { ...ends[i][0] }, in: { ...ends[i][1] }, age: 0 }] : [])]));
     }
     for (const q of this.dragged.keys()) if (!this.reeling.has(q)) this.dragged.delete(q);
     for (const q of this.smears.keys()) if (!this.fresh.has(q)) this.smears.delete(q); this.fresh.clear();
   }
   private fresh = new Set<Puppet>();
   private follow(q: Puppet, dt: number) { if (this.fresh.has(q)) return; this.fresh.add(q); let m = this.smears.get(q); if (!m) this.smears.set(q, m = new Smear()); m.step(dt, q.pose()); }
+  /** How far he is washed out to white by a blow that has just got through, 0 to 1. */
+  pale(q: Puppet) { return this.marks.reduce((k, m) => m.who !== q || m.blocked || m.age > PALES ? k : Math.max(k, lerp(PALE[0], PALE[1], m.weight) * (1 - (m.age / PALES) ** 3)), 0); }
   private tone(q: Puppet) { const i = this.tones.indexOf(q); return i === 0 ? 0 : i === this.tones.length - 1 ? 2 : 1; }
-  /** The lines behind each striking foot or fist, and the outlines that fly out of who was hit. */
+  /** The lines behind each striking foot or fist, and behind whoever is thrown. */
   get strokes(): Stroke[] {
-    return [...this.marks.filter(m => !m.blocked && m.weight > .02).flatMap(m => { const p = m.who.pose(); return echoes(m.head ? p.head : { x: lerp(p.pelvis.x, p.head.x, .5), y: m.at.y }, m.head ? .13 : .17, m); }), ...[...this.swept].flatMap(([q, l]) => strands(l, LIMB, HANGS, 3, this.tone(q))), ...[...this.dragged].flatMap(([q, ls]) => ls.flatMap((l, i) => strands(l, BODY, DRAGS, i + 5, this.tone(q))))];
+    return [...[...this.swept].flatMap(([q, l]) => strands(l, LIMB, HANGS, 3, this.tone(q))), ...[...this.dragged].flatMap(([q, ls]) => ls.flatMap((l, i) => strands(l, BODY, DRAGS, i + 5, this.tone(q))))];
   }
 }

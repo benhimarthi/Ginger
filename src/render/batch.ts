@@ -30,7 +30,7 @@ const WARM: RGB = [1, .74, .36], SOAKS = .72;
 /** One shape in the batch. */
 export class Flat {
   readonly position = new XYZ(0, 0, 0); readonly scaling = new XYZ(1, 1, 1); readonly rotation = { z: 0 };
-  on = true; /** 1 = solid. */ visibility = 1; color: RGB; /** Its colour has changed. */ fresh = true; /** It is light itself: none falls on it. */ bright = false; /** For one that fades: how strong, 0 to 1. */ power = 1; /** Light fell on it in the last picture. */ lit = false;
+  on = true; /** How far its colour is washed out to white for a moment, 0 to 1. */ pale = 0; /** 1 = solid. */ visibility = 1; color: RGB; /** Its colour has changed. */ fresh = true; /** It is light itself: none falls on it. */ bright = false; /** It was washed out in the last picture. */ washed = false; /** For one that fades: how strong, 0 to 1. */ power = 1; /** Light fell on it in the last picture. */ lit = false;
   /** `form` null: a circle, as fine as its size needs. */
   constructor(private form: Form | null, hex: string, z: number) { this.color = rgb(hex); this.position.z = z; }
   setEnabled(on: boolean) { this.on = on; }
@@ -65,8 +65,8 @@ export class Batch {
       const f = who[n], g = was[n], { xy } = g, c = Math.cos(f.rotation.z), s = Math.sin(f.rotation.z), a = f.scaling.x, b = f.scaling.y, { x, y, z } = f.position, m = xy.length / 2; let L = Infinity, H = -Infinity, D = Infinity, U = -Infinity; // how far it reaches to each side
       for (let q = 0, o = v * 3; q < m; q++, o += 3) { const px = xy[q * 2] * a, py = xy[q * 2 + 1] * b, X = x + px * c - py * s, Y = y + px * s + py * c; pos[o] = X; pos[o + 1] = Y; if (X < L) L = X; if (X > H) H = X; if (Y < D) D = Y; if (Y > U) U = Y; pos[o + 2] = g.z ? z + g.z[q] : z; }
       let lit = false; if (!f.bright) for (const { at, reach } of lamps) if (at.x + reach > L && at.x - reach < H && at.y + reach > D && at.y - reach < U) { lit = true; break; }
-      const paint = !same || this.glass || lit || f.lit || !!g.a, [r, gr, bl] = f.color; f.lit = lit; if (paint) painted = true;
-      if (paint) for (let q = 0, o = v * 4; q < m; q++, o += 4) { const t = g.col; col[o] = t ? t[q * 3] * r : r; col[o + 1] = t ? t[q * 3 + 1] * gr : gr; col[o + 2] = t ? t[q * 3 + 2] * bl : bl; col[o + 3] = f.visibility; if (g.a) for (let e = 0; e < 3; e++) col[o + e] = 1 + (col[o + e] - 1) * g.a[q] * f.power; }
+      const paint = !same || this.glass || lit || f.lit || f.washed || f.pale > 0 || !!g.a, w = f.pale, r = f.color[0] + (1 - f.color[0]) * w, gr = f.color[1] + (1 - f.color[1]) * w, bl = f.color[2] + (1 - f.color[2]) * w; f.lit = lit; f.washed = w > 0; if (paint) painted = true;
+      if (paint) for (let q = 0, o = v * 4; q < m; q++, o += 4) { const t = g.col; col[o] = t ? t[q * 3] * r : r; col[o + 1] = t ? t[q * 3 + 1] * gr : gr; col[o + 2] = t ? t[q * 3 + 2] * bl : bl; col[o + 3] = f.visibility * (g.a && this.glass ? g.a[q] : 1); if (g.a && !this.glass) for (let e = 0; e < 3; e++) col[o + e] = 1 + (col[o + e] - 1) * g.a[q] * f.power; }
       if (lit) for (const { at, reach, power } of lamps) for (let q = 0, o = v * 4, p = v * 3; q < m; q++, o += 4, p += 3) { const dx = pos[p] - at.x, dy = pos[p + 1] - at.y, dd = dx * dx + dy * dy; if (dd >= reach * reach) continue; const by = (1 - Math.sqrt(dd) / reach) ** 1.4 * power * SOAKS; for (let e = 0; e < 3; e++) col[o + e] += (WARM[e] - col[o + e]) * by; }
       if (!same) { for (let q = 0; q < g.ind.length; q++) ind[i++] = v + g.ind[q]; f.fresh = false; }
       v += m;

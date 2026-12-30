@@ -64,5 +64,7 @@ export function characterView(shapes: Shapes, flat?: { hex: string; z: number } 
   };
   const fade = (alpha: number) => bodyMeshes.forEach(m => { m.visibility = alpha; });
   const show = (on: boolean) => bodyMeshes.forEach(m => m.setEnabled(on)), tint = (hex: string) => bodyMeshes.forEach(m => shapes.tint(m, hex));
-  return { draw, fade, show, tint };
+  /** Washed out to white, 0 to 1. */
+  const pale = (k: number) => bodyMeshes.forEach(m => { m.pale = k; });
+  return { draw, fade, show, tint, pale };
 }
