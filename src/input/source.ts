@@ -21,7 +21,7 @@ export interface Held {
   /** The grappling hook: held to choose a target, let go to throw. `aim` = which way it points, y upwards, or null. */
   hook: boolean;
   /** The firearm: held to take aim, let go to fire. */
-  gun: boolean; swap: boolean; stow: boolean;
+  gun: boolean; swap: boolean; stow: boolean; /** The next blade. */ blade: boolean;
   /** Knock a blow aside. */
   parry: boolean;
   /** The hand grenade: held to aim it, let go to throw. */
@@ -29,7 +29,7 @@ export interface Held {
 }
 export interface Source { read(): Held }
 
-export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, parry: false, gun: false, swap: false, stow: false, nade: false, aim: null };
+export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, parry: false, gun: false, swap: false, stow: false, blade: false, nade: false, aim: null };
 
 const DEAD = .18, WALK = .65;
 /** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */

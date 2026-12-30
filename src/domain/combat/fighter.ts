@@ -44,6 +44,8 @@ export class Fighter {
   since = 99;
   private asked: Press | null = null; private left = 0; private idle = 99;
   constructor(public style: Style = FISTS) {}
+  /** Something else in his hands, or nothing any more: another way of fighting. */
+  adopt(style: Style) { if (style === this.style) return; this.forget(); if (this.busy || this.doing !== 'rest') this.machine.go(this.engaged ? 'ready' : 'rest'); this.style = style; this.chain = []; this.move = null; }
 
   get doing() { return this.machine.at; }
   get t() { return this.machine.t; }
@@ -54,7 +56,7 @@ export class Fighter {
   /** For how long it has been, since the move began, s; how much strength is in it, 0 to 1; and the blow with that in it, once it is on its way. */
   holding_ = 0; load = 0; private loaded: Blow | null = null;
   /** He stays drawn back as long as the button of this blow is held. Not every blow is one to gather for. */
-  get waits() { const { button: b, blow: s } = this; return !!b && this.held[b] && !!this.style.held && !!s && (!!s.charges || !s.grabs && !s.flips && !s.sweeps && s.aim !== 'shin' && !(s.leaps && !s.leg) && !this.air && !this.low); }
+  get waits() { const { button: b, blow: s } = this; return !!b && this.held[b] && !!this.style.held && !!this.style.moves[this.style.held[b]].charges && !!s && (!!s.charges || !s.grabs && !s.flips && !s.sweeps && s.aim !== 'shin' && !(s.leaps && !s.leg) && !this.air && !this.low); }
   /** Gathering for a big one; and all his strength is in it. */
   get gathers() { return this.doing === 'charge' && !!this.blow?.charges; }
   get full() { return this.load >= 1 && !!(this.blow?.charges || this.blow?.series) && !!this.style.series; }
@@ -63,7 +65,7 @@ export class Fighter {
   /** The rest of the series is still to come. */
   get series() { return this.queue.length > 0; }
   /** What is stronger wins: gathered for before not, a leg before an arm. */
-  get rank() { const { blow: s } = this; return !s ? 0 : ((s.charges || s.series) && this.load >= STEADY ? 2 : 0) + +s.leg; }
+  get rank() { const { blow: s } = this; return !s ? 0 : ((s.charges || s.series) && this.load >= STEADY ? 2 : 0) + (s.cut ? 1.5 : +s.leg); }
   release() { const s = this.style.moves[this.move!], c = s.charges, k = this.load; this.loaded = c ? { ...s, push: s.push + (c.push - s.push) * k, damage: s.damage + (c.damage - s.damage) * k } : null; }
   get engaged() { return this.since < READY; }
   /** Seconds until he can strike again after a combination; as long as the other one is still flying from it, it is not over. */
@@ -86,7 +88,7 @@ export class Fighter {
   /** How far through this state, 0 to 1. */
   get part() { const n = ['wind', 'strike', 'hold', 'recover'].indexOf(this.doing); return this.doing === 'charge' ? 1 : n < 0 ? 0 : Math.min(1, this.t / this.time(n as 0 | 1 | 2 | 3)); }
   /** On its way, and has not hit anything yet. */
-  get live() { return !this.met && !this.missed && (this.doing === 'hold' || this.doing === 'strike' && (this.blow!.path === 'straight' && (!this.blow!.leg || this.blow!.flips) || this.part > (this.blow!.knee ? .85 : this.blow!.leg ? .8 : .6))); /* one from below goes up in front of him first, and a leg has to be nearly stretched */ }
+  get live() { return !this.met && !this.missed && (this.doing === 'hold' || this.doing === 'strike' && (this.blow!.cut ? !!this.blow!.cut.thrust || this.part > .3 : this.blow!.path === 'straight' && (!this.blow!.leg || this.blow!.flips) || this.part > (this.blow!.knee ? .85 : this.blow!.leg ? .8 : .6))); /* one from below goes up in front of him first, and a leg has to be nearly stretched */ }
   /** Seconds until it lands, or null. */
   get due() { return this.doing === 'wind' ? this.time(0) - this.t + this.time(1) : this.doing === 'charge' ? this.gathers ? null : this.time(1) : this.doing === 'strike' && !this.met ? this.time(1) - this.t : null; }
 

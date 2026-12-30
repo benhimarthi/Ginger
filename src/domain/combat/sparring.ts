@@ -2,9 +2,10 @@
 import type { Body } from '../body/body';
 import { IDLE, type Commands } from '../pose';
 import { decide, type Tree } from './decisions';
+import { BLADES } from './blades';
 
 /** What he knows when he decides: m, seconds until the other one's blow lands or null, and how he is himself. */
-interface Sees { far: number; coming: number | null; down: boolean; health: number; tired: number; quick: boolean; /** Seconds the other one has been on top of him. */ crowded: number; /** The other one hides behind his arms. */ guarded: boolean; /** He has to get his breath back, or his head clear, before he can strike. */ winded: boolean; /** In the middle of the other one's combination, and whether he has a quick step back to get out of it. */ caught: boolean; away: boolean; /** The other one's hook is about to catch him, and he sees it. */ hooked: boolean; /** His own is ready. */ hook: boolean; /** The other one gathers strength for a big blow. */ gathers: boolean }
+interface Sees { far: number; /** The same for the other one, with what he has in his hands. */ near: number; coming: number | null; down: boolean; health: number; tired: number; quick: boolean; /** Seconds the other one has been on top of him. */ crowded: number; /** The other one hides behind his arms. */ guarded: boolean; /** He has to get his breath back, or his head clear, before he can strike. */ winded: boolean; /** In the middle of the other one's combination, and whether he has a quick step back to get out of it. */ caught: boolean; away: boolean; /** The other one's hook is about to catch him, and he sees it. */ hooked: boolean; /** His own is ready. */ hook: boolean; /** The other one gathers strength for a big blow. */ gathers: boolean }
 /** Something to do for `secs`: the buttons he holds, with `move` + = towards the other one, and what he presses, when. */
 interface Act { name: string; secs: number; holds?: Partial<Commands>; /** Keeps that button down until then: a big one. */ gathers?: { what: 'punching' | 'kicking'; until: number }; presses?: readonly { at: number; what: 'strike' | 'kick' | 'shove' | 'flip' | 'throw' | 'jump' | 'back' | 'parry' | 'hook'; low?: boolean; /** Pressing on towards him. */ into?: boolean; up?: boolean }[] }
 
@@ -15,7 +16,7 @@ export const MIND: Tree<Sees, Act> = ask('is the other one down?', c => c.down,
   ask('am I too close?', c => c.far < 1.5, RETREAT, WAIT),
   ask('am I caught in a combination?', c => c.caught, ask('can I get away?', c => c.away, { picks: [[1, act({ name: 'get away', secs: .5, presses: [{ at: 0, what: 'back' }] })], [1, TAKE]] }, TAKE),
   ask('is a hook about to catch me, and do I see it?', c => c.hooked, { picks: [[2, act({ name: 'turn it round', secs: 1.9, presses: [{ at: 0, what: 'parry' }, { at: .85, what: 'strike' }, { at: 1.15, what: 'strike' }, { at: 1.45, what: 'kick' }] })], [1, DODGE]] },
-  ask('is a blow coming, and do I see it in time?', c => c.coming !== null && c.far < 1.3 && c.quick, { picks: [[3, COVER], [1, RETREAT], [3, DODGE], [1, UNDER], [1, PARRY]] },
+  ask('is a blow coming, and do I see it in time?', c => c.coming !== null && c.near < 1.3 && c.quick, { picks: [[3, COVER], [1, RETREAT], [3, DODGE], [1, UNDER], [1, PARRY]] },
     ask('does he gather strength for a big one?', c => c.gathers && c.far < 2.4, ask('can I stop him?', c => c.far < 1.2, { picks: [[3, act(combo('hit him before he is ready', 'strike', 'strike'))], [1, act(combo('kick him before he is ready', 'kick'))], [2, RETREAT], [1, COVER]] }, { picks: [[2, act({ name: 'get to him', secs: .15, holds: { move: 1 } })], [2, RETREAT], [1, WAIT]] }),
     ask('is he too close for too long?', c => c.crowded > .5, { picks: [[3, act({ name: 'push him off', secs: .5, presses: [{ at: 0, what: 'shove' }] })], [1, RETREAT]] },
     ask('could I hook him?', c => c.hook && c.far > 2.4 && c.far < 5.5, { picks: [[3, act({ name: 'walk up', secs: .2, holds: { move: 1 } })], [1, act({ name: 'hook him and strike', secs: 2, presses: [{ at: 0, what: 'hook' }, { at: 1, what: 'strike' }, { at: 1.3, what: 'strike' }, { at: 1.6, what: 'kick' }] })]] },
@@ -29,18 +30,20 @@ export const MIND: Tree<Sees, Act> = ask('is the other one down?', c => c.down,
 const SEES = 7;
 
 export class Sparring {
+  /** He takes the same blade as the other one. */ matches = true;
   now: Act = { name: 'wait', secs: 0 }; private t = 0; private pressed = 0; private tired = 0; private crowded = 0; private seen = false; private held = false; private quick = false; private near = false; private seed: number;
   constructor(/** How often he sees a blow coming, 0 to 1. */ private wits = .5, seed = 71) { this.seed = seed; }
   private any = () => { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; };
   cares(b: Body) { return !!b.rival && Math.abs(b.rival.x - b.x) < SEES; }
   step(dt: number, b: Body, coming: number | null, health: number) {
     const { rival: r, input } = b; Object.assign(input, IDLE); if (!r) return;
-    const far = Math.abs(r.x - b.x), way = Math.sign(r.x - b.x) || 1; this.t += dt; this.crowded = far < .9 && !r.down ? this.crowded + dt : 0; this.tired = Math.max(0, this.tired - .45 * dt);
+    if (this.matches && (r.tool ?? null) !== (b.blade?.name ?? null) && !b.fists.busy) b.take(BLADES.find(q => q.name === r.tool) ?? null); // a fair fight: whatever the other one has
+    const own = b.fists.tool?.reach ?? 0, his = r.reach ?? 0, far = Math.max(.3, Math.abs(r.x - b.x) - own) /* with something long he does as if the other one were nearer */, way = Math.sign(r.x - b.x) || 1; this.t += dt; this.crowded = Math.abs(r.x - b.x) < .9 && !r.down ? this.crowded + dt : 0; this.tired = Math.max(0, this.tired - .45 * dt);
     const fresh = coming !== null && !this.seen; this.seen = coming !== null; if (fresh) this.quick = this.any() < this.wits; // one chance for every blow
     const near = b.incoming !== null && b.incoming < .13, sees = near && !this.near && this.any() < this.wits; this.near = near;
     const { caught } = b.fists, turns = caught !== this.held; this.held = caught; // caught, or out of it: he thinks again at once
-    if (turns || sees && !b.fists.busy || this.t >= this.now.secs || fresh && this.quick && !b.fists.busy) { this.now = decide(MIND, { far, coming, down: r.down, health, tired: this.tired, quick: this.quick, crowded: this.crowded, guarded: r.guarded, winded: b.fists.winded > .3 || b.fists.dizzy > .1, caught, away: !b.waits.back, hooked: sees, hook: !b.waits.hook, gathers: !!r.gathers }, this.any); this.t = this.pressed = 0; }
-    const { holds, presses } = this.now; input.guard = far < 2.6 && this.pressed >= (presses?.length ?? 0); // his hands stay up unless he hits
+    if (turns || sees && !b.fists.busy || this.t >= this.now.secs || fresh && this.quick && !b.fists.busy) { this.now = decide(MIND, { far, near: Math.abs(r.x - b.x) - his, coming, down: r.down, health, tired: this.tired, quick: this.quick, crowded: this.crowded, guarded: r.guarded, winded: b.fists.winded > .3 || b.fists.dizzy > .1, caught, away: !b.waits.back, hooked: sees, hook: !b.waits.hook, gathers: !!r.gathers }, this.any); this.t = this.pressed = 0; }
+    const { holds, presses } = this.now; input.guard = far + own < 2.6 + his && this.pressed >= (presses?.length ?? 0); // his hands stay up unless he hits
     const { gathers: g } = this.now; if (g && this.t < g.until) { input[g.what] = true; input.guard = false; }
     if (holds) Object.assign(input, holds, { move: (holds.move ?? 0) * way }); if (!input.move && b.facing !== way && !b.fists.busy) input.move = way * .3;
     const p = presses?.[this.pressed]; if (p && this.t >= p.at) { if (p.what === 'throw') input.strike = input.kick = true; else if (p.what !== 'flip' || b.grounded) /* in the air it would be a flip as soon as he is down */ input[p.what] = true; if (p.into) input.move = way * .5; if (p.up) input.up = true; this.pressed++; this.tired += .4; } const next = presses?.[this.pressed]; input.crouch = !!(p?.low || next?.low && next.at - this.t < .15);

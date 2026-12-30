@@ -10,6 +10,8 @@
  */
 import type { Press } from '../combat/style';
 import { Fists, type Rival } from './fists';
+import { BLADES, type Blade } from '../combat/blades';
+import { FISTS } from '../combat/style';
 import { LASER, SCOPE } from './attachments';
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
 import { clamp, lerp, mix, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
@@ -481,7 +483,17 @@ export class Body {
     const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
-    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.fistsOn(dt); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
+    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.bladeOn(dt); this.fistsOn(dt); this.pose = this.fists.wield.hold(this.pose, this.mayFight ? smooth(this.fists.up) : 0, [!this.missing[2], !this.missing[3]], x => this.ground(x)); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
+  }
+  // ---------- blades ----------
+  /** The one he fights with, or null: bare hands. */
+  get blade() { return this.fists.wield.wants; }
+  take(b: Blade | null) { const { wield } = this.fists; if (b === wield.wants) return; wield.wants = b; if (b && this.armed) { this.gun.holster(); this.again = this.later = false; this.next = null; this.shootAsk = 0; } }
+  /** Hands and arms are busy with something it would be in the way of: until that is over he wears it. */
+  private get holdsBlade() { return !this.handsFull && !this.gun.drawn && !this.armed && !this.toss.busy && !this.post && !this.roll && !this.perch && !this.move && !this.rungs && !(this.turn_ && !(this.turn_ instanceof Dash)); }
+  private bladeOn(dt: number) {
+    const { input, fists } = this, { wield } = fists; if (input.blade) { input.blade = false; const at = this.blade ? BLADES.indexOf(this.blade) : -1; this.take(BLADES[at + 1] ?? null); } if (this.gun.drawn && this.gun.raised) wield.wants = null;
+    wield.step(dt, this.holdsBlade); fists.adopt(wield.held?.style ?? FISTS);
   }
   // ---------- bare hands ----------
   readonly fists = new Fists(); /** The one he would hit. */ rival: Rival | null = null;
@@ -527,7 +539,7 @@ export class Body {
     if (this.passes) { const on = this.passes; if (!fists.passing || !this.upright) this.passes = null; else { on.t += dt; input.move = input.run = input.sprint = 0; this.driven = 0; if (on.t >= PASSES) { this.passes = null; this.vx = this.lastVx = 0; fists.past(); if (r && (r.x - this.x) * f < 0) this.turnBack(); } else this.vx = f * on.far / PASSES; return false; } }
     if (this.pushed && this.skidBack(dt)) return this.vx * f < 0;
     if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
-    const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && (r!.flies || Math.abs(r!.belly.y - this.height.x) < 1);
+    const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < Math.max(2.4, (spec?.cut ? spec.from : 0) + .9) && (r!.flies || Math.abs(r!.belly.y - this.height.x) < 1);
     // A kick ends in a step: the foot comes down ahead, and the body goes after it. How far depends on the room the other one leaves.
     if (!spec || fists.doing !== 'recover') this.onto = null;
     else if (spec.leg && spec.steps && this.onto === null) {
@@ -535,9 +547,10 @@ export class Body {
       this.onto = feet.comeDown(side, this.x + f * Math.max(to, (other - this.x) * f + .12), fists.time(3) * .85) - f * STRIDE / 2;
     }
     if (spec) {
-      input.run = input.sprint = 0; const lands = fists.due, big = !!spec.charges || !!spec.series, far = big ? 2.3 : 1.6, hard = (big ? 90 : 30) * dt; if (fists.gathers) input.move *= .4; else if (spec.leg || lands !== null && near) input.move = 0; // gathering he can still creep along
+      input.run = input.sprint = 0; const lands = fists.due, big = !!spec.charges || !!spec.series, far = spec.cut ? spec.from + (big ? 1.4 : .75) : big ? 2.3 : 1.6, hard = (big ? 90 : 30) * dt; if (fists.gathers) input.move *= .4; else if (spec.leg || lands !== null && near) input.move = 0; // gathering he can still creep along
       if (lands !== null && near && d < far && !(spec.charges && fists.doing === 'wind')) { const v = clamp((((spec.series ? Math.max(r!.x * f, r![spec.aim].x * f) * f : r!.x) - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.charges ? 8.5 : spec.series ? 5 : spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -hard, hard); } else if (this.onto !== null) { const v = near && d < ROOM_LEFT ? 0 : clamp((this.onto - this.x) * f / Math.max(.05, fists.time(3) - fists.t), 0, 3); this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg && !fists.gathers) { const on = spec.steps && fists.doing === 'strike' ? DRIVEN * f : 0; this.vx += clamp(on - this.vx, -14 * dt, 14 * dt); } // all of him goes into it
-      if (!spec.leg && spec.steps && lands !== null && !(near && d < ROOM_LEFT)) { const v = spec.steps / (fists.time(0) + fists.time(1)); if (this.vx * f < v) this.vx += f * Math.min(30 * dt, v - this.vx * f); } // and a punch takes him along
+      if (!spec.leg && spec.steps && lands !== null && !(near && d < (spec.cut ? spec.from - .1 : ROOM_LEFT))) { const v = spec.steps / (fists.time(0) + fists.time(1)); if (this.vx * f < v) this.vx += f * Math.min(30 * dt, v - this.vx * f); } // and a punch takes him along
+      const room = spec.cut && !spec.cut.haft && near && !r!.down && (lands !== null || fists.gathers) ? spec.from - .18 - d : 0; if (room > 0) { const v = -clamp(room * 9, 0, 2.2); if (this.vx * f > v) this.vx -= f * Math.min(26 * dt, this.vx * f - v); } // too close for something that long: he gives ground
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
     // As long as the other one lives and is near, he never shows him his back, however fast he goes.
     const fights = !!r && this.upright && (fists.engaged || r.hostile) && Math.abs(r.belly.y - this.height.x) < 1 && !input.jump && !input.charge;

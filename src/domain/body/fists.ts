@@ -5,12 +5,14 @@ import { ARM, LEG, SIZE } from '../anatomy';
 import { clamp, lerp, mix, RAD, rotate, smooth, type Facing, type Vec } from '../math';
 import type { Pose } from '../pose';
 import { Fighter } from '../combat/fighter';
+import type { BladeName } from '../combat/blades';
 import type { Blow } from '../combat/style';
 import { bend, moved } from './figure';
 import { leaned } from './trunk';
+import { Wield } from './wield';
 
 /** The one he is up against, by the places to aim for. */
-export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; /** Where the blow he has under way is meant to land, and if it is a foot. */ coming?: { aim: string; leg: boolean }; down: boolean; guarded: boolean; /** He gathers strength for a big one. */ gathers?: boolean; /** Sent flying: still in the air. */ flies?: boolean; /** And where he will be a moment from now: there one can dash after him. */ ahead?: number }
+export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; /** What he has in his hands, and how much further he gets with it, m. */ tool?: BladeName; reach?: number; /** Where the blow he has under way is meant to land, and if it is a foot. */ coming?: { aim: string; leg: boolean }; down: boolean; guarded: boolean; /** He gathers strength for a big one. */ gathers?: boolean; /** Sent flying: still in the air. */ flies?: boolean; /** And where he will be a moment from now: there one can dash after him. */ ahead?: number }
 /** A beginner needs this many times as long for a blow, a master the second; and what is behind it, the same way. */
 const SLOW = [1.35, .8], FORCE = [.75, 1.15];
 /** Where the hands are held, from the shoulders: ready, and close before the face; the one in front first. */
@@ -19,6 +21,9 @@ const SWINGS = 8;
 const GUARD: Vec[] = [{ x: .32, y: .06 }, { x: .2, y: .03 }], CLOSE: Vec[] = [{ x: .25, y: .19 }, { x: .2, y: .1 }];
 
 export class Fists extends Fighter {
+  /** The blade he fights with, if he has one. */
+  readonly wield = new Wield(); get tool() { return this.wield.held; }
+
   /** Hands up, and close before his face, 0 to 1. */
   up = 0; close = 0;
   /** The hand or leg he does it with, where that was when it began and where it goes, from its root; and what is behind it. */
@@ -46,7 +51,7 @@ export class Fists extends Fighter {
     }
     if (this.blow?.flips) return p; // the whole body does that one
     this.up = clamp(this.up + (this.broken > 0 && !this.busy ? -dt / .15 : this.engaged ? dt / lerp(.2, .1, o.skill) : -dt / .35), 0, 1); this.close = clamp(this.close + (this.doing === 'guard' ? dt / lerp(.16, .08, o.skill) : -dt / .1), 0, 1);
-    if (!this.up) { this.last = this.feet = null; return p; }
+    if (!this.up) { this.last = this.feet = null; this.wield.fight(dt, { cut: null, move: null, stage: null, u: 0, close: 0, parry: 0, high: false, at: null, sways: 0, load: 0 }); return p; }
     const { blow: s, side, doing, part } = this, k = smooth(this.up), c = smooth(this.close), after = doing === 'hold' || doing === 'recover';
     const e = s?.leg ? HEAVY : FIST, cocks = !s ? 0 : doing === 'wind' ? settle(part, e.gather) : 1, goes = !s ? 0 : doing === 'recover' ? 1 : after || doing === 'strike' ? reach(e, after, part) : 0, back = doing === 'recover' ? snap(part, e.home) : 0; // drawn back, on its way, and coming home
     const there = goes * (1 - back), wound = cocks * (1 - goes), big = !!s?.charges, load = this.load, kept = (this.coil = big ? 1 : clamp(this.coil - dt / .09, 0, 1)) * +!big * +!!s?.series, shakes = this.gathers ? load * Math.sin(this.t * 74) : 0;
@@ -93,8 +98,12 @@ export class Fists extends Fighter {
     }
     // The shoulder behind the fist comes forward, the other one goes back.
     const turn = s && !s.leg && !s.both ? (-.5 * wound + there) * (s.path === 'round' ? .12 : big ? .13 : .075) : 0, ahead = s && !s.leg ? side : this.lead, twist = [0, 1].map(i => f * (i === ahead ? 1 : -1) * (turn || .025 * k)); q.shoulders = q.shoulders.map((v, i) => ({ x: v.x + twist[i], y: v.y })); q.elbows = q.elbows.map((v, i) => ({ x: v.x + twist[i], y: v.y }));
+    const tool = this.wield.blade && this.wield.out > .3 ? this.wield.blade : null, main = o.arms[0] ? 0 : 1; if (tool) {
+      const m = mix(q.shoulders[0], q.shoulders[1], .5), r = o.rival, aim = s?.cut && r && (r.x - m.x) * f > 0 && (r.x - m.x) * f < 3 ? r.down ? r.chest : r[s.aim] : null, t = this.t;
+      this.wield.fight(dt, { cut: s?.cut ?? null, move: this.move, stage: s && doing !== 'rest' ? doing as 'wind' : null, u: doing === 'wind' ? cocks : doing === 'strike' ? goes : doing === 'recover' ? back : part, close: c, parry: doing === 'parry' ? smooth(clamp(t / .1, 0, 1)) * (1 - smooth(clamp((t - .2) / .14, 0, 1))) : 0, high: this.high, at: aim && { x: (aim.x - m.x) * f, y: aim.y - m.y }, sways: .012 * Math.sin(this.since * 7) - (.24 - .04 * heaving) * puffs, load });
+    }
     for (const i of [0, 1] as const) {
-      if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) - (.32 - .04 * heaving) * puffs }); let to = mix(p.hands[i], ready, k); if (reels) to = mix(to, { x: sh.x + f * (n ? -.4 : .46), y: sh.y + .1 + .16 * (n ? wobble : -wobble) }, reels); // both arms out, for his balance
+      if (!o.arms[i]) continue; if (tool && !reels && (i === main || tool.second)) { q.hands[i] = p.hands[i]; q.elbows[i] = p.elbows[i]; continue; } /* his hands follow the blade */ const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) - (.32 - .04 * heaving) * puffs }); let to = mix(p.hands[i], ready, k); if (reels) to = mix(to, { x: sh.x + f * (n ? -.4 : .46), y: sh.y + .1 + .16 * (n ? wobble : -wobble) }, reels); // both arms out, for his balance
       if (s && (big || s.series) && !s.leg && side !== i) { if (this.other && doing === 'wind') to = mix({ x: sh.x + f * this.other.x, y: sh.y + this.other.y }, to, cocks); if (big) to = { x: to.x + f * .14 * wound, y: to.y - .02 * wound }; } // the other one points at him
       if (s?.knee && o.rival && !o.rival.down) { const c = { x: o.rival.head.x + f * .05, y: o.rival.head.y - .06 - n * .07 }; if ((c.x - sh.x) * f > .1 && Math.hypot(c.x - sh.x, c.y - sh.y) < ARM * 1.25) to = mix(to, c, cocks * (1 - smooth(back * 2 - 1))); } // both hands behind his head, down onto the knee
       if (doing === 'parry' && i === this.lead) { // from the inside out, right across where it comes; it stops short when there was nothing to meet

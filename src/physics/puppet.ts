@@ -312,6 +312,11 @@ export class Puppet {
     const i = LIMB(side) + (knee ? 0 : leg ? 1 : 4), q = this.parts[i], a = q.getPosition(), b = this.far(i), u = q.getLinearVelocityFromWorldPoint(b), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, on = leg ? .1 : .05;
     return { from: { x: a.x, y: a.y }, to: { x: b.x + (b.x - a.x) / l * on, y: b.y + (b.y - a.y) / l * on }, v: Math.hypot(u.x, u.y) };
   }
+  /** What he has in his hands, where it really is: from where it is sharp to its point. */
+  blade(): { from: Vec; to: Vec; hand: Vec } | null {
+    const { wield } = this.brain.fists, b = wield.held; if (!b || this.off(LIMB(wield.one) + 4)) return null; const h = this.far(LIMB(wield.one) + 4), hand = { x: h.x, y: h.y }, f = this.brain.facing;
+    return { hand, from: wield.along(hand, b.edge, f), to: wield.along(hand, b.long + wield.slid, f) };
+  }
   /** His feet are gone from under him: down on one knee. */
   swept() { if (this.state === 'up' && !this.brain.fists.steady) { this.knee = Math.max(this.knee, .9); this.brain.fists.hurt(.6); this.brain.sag(); } }
   /** Sent flying by the last blow of a combination: how long ago, s, how often he was hit again up there, and whether he still is. */
@@ -348,9 +353,9 @@ export class Puppet {
   /** Getting up, and for a moment after it, everything ends on his arms and costs him nothing, until he strikes himself. */
   private safe = 0; get risen() { return !this.dead && (this.state === 'rising' || this.state === 'up' && this.safe > 0); }
   /** A fist or a foot landed there. `blocked`: on his arms. Returns the damage. */
-  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1, /** Late in a combination it costs less health, but shakes him no less. */ worth = 1): number {
+  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1, /** Late in a combination it costs less health, but shakes him no less. */ worth = 1, /** With something sharp. */ cuts = false): number {
     blocked ||= this.risen; const opened = blocked && !this.dead && !this.risen && this.brain.fists.wear(hurts * lerp(1.2, .8, this.brain.control)), whole = push; if (blocked) { push *= .4; hurts *= this.risen ? 0 : .2; } const loose = this.off(part), steady = this.brain.fists.steady && this.state === 'up' && !this.dead, full = loose || this.dead ? 0 : hurts / this.brain.heavy ** .5, damage = Math.round(full * worth), j = { x: dir.x * push, y: dir.y * push };
-    this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) this.blasted = this.fell = this.scraped = this.slammed = this.tore = null;
+    this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage && cuts) this.wounds.pierce(part, damage * 1.1); if (damage) this.blasted = this.fell = this.scraped = this.slammed = this.tore = null;
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
     if (steady && this.health > 0) { this.punch(part, { x: j.x * .15, y: j.y * .15 }, at); return damage; } // too much strength in him already: it hurts, and that is all
     if (this.state === 'up') this.shaken += Math.round(full); if (!blocked) { this.brain.fists.hurt(.1 + push / 400); if (hurts) this.brain.fists.daze(); }

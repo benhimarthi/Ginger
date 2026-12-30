@@ -87,16 +87,16 @@ export class Impact {
   /** Where the picture is off its place. */
   get jolt(): Vec { const a = this.power ** 2 * JOLT * Math.exp(-CALMS * this.age); return a < .001 ? { x: 0, y: 0 } : { x: this.way * a * Math.cos(this.age * SWINGS), y: -a * .5 * Math.sin(this.age * SWINGS * 1.3) }; }
   /** The fist or the sole that strikes. */
-  private end(q: Puppet): Vec | null { const { fists } = q.brain, s = fists.blow; if (!s || s.sweeps || s.knee || s.grabs) return null; const p = q.pose(), e = (s.leg ? p.ankles : p.hands)[fists.side]; return { ...e }; }
+  private end(q: Puppet): Vec | null { const { fists } = q.brain, s = fists.blow; if (!s || s.sweeps || s.knee || s.grabs) return null; const steel = s.cut && !s.cut.haft ? q.blade() : null; if (steel) return steel.to; const p = q.pose(), e = (s.leg ? p.ankles : p.hands)[fists.side]; return { ...e }; }
   /** After each step of the game. `floor`: the ground there. `stirs`: a hard blow stirs up the ground under who gave it. */
   step(dt: number, fight: Fight, floor: (x: number, y: number) => number = () => -Infinity, stirs: (x: number, y: number, hard: number) => void = () => {}) {
-    for (const m of this.marks) { m.age += dt; const { fists } = m.by.brain, tip = !m.clash && m.age < STICKS && (fists.doing === 'strike' || fists.doing === 'hold') ? this.end(m.by) : null; if (tip && m.tip) { m.at.x += tip.x - m.tip.x; m.at.y += tip.y - m.tip.y; } m.tip = tip; }
+    for (const m of this.marks) { m.age += dt; const { fists } = m.by.brain, tip = m.tip && !m.clash && m.age < STICKS && (fists.doing === 'strike' || fists.doing === 'hold') ? this.end(m.by) : null; if (tip && m.tip) { m.at.x += tip.x - m.tip.x; m.at.y += tip.y - m.tip.y; } m.tip = tip; }
     this.marks = this.marks.filter(m => m.age < SHOWS);
     for (const c of this.chips) { c.age += dt; c.v.y -= PULL * dt; c.at.x += c.v.x * dt; c.at.y += c.v.y * dt; c.turn += c.v.x * dt * 3; const y = floor(c.at.x, c.at.y + .3); if (c.at.y < y + c.r * .5) { c.at.y = y + c.r * .5; c.v.y *= -.3; c.v.x *= .5; } }
     this.chips = this.chips.filter(c => c.age < FLIES); for (const m of this.slams) m.age += dt; this.slams = this.slams.filter(m => m.age < SHOWS);
     for (const b of fight.blows) if (!b.age) {
       if (b.grabs) { this.reeling.set(b.who, 0); this.thrown.add(b.who); continue; } // he only takes hold of him
-      const by = fight.all[b.by], tip = b.clash ? null : this.end(by), way = Math.sign(b.at.x - by.centre(0).x) || 1, k = weight(b.push), great = !b.blocked && (k > GREAT || !!b.hurls), seed = ++this.count, at = { ...(tip ?? b.at) }; this.feel(b.push, way, b.blocked);
+      const by = fight.all[b.by], cuts = !!b.steel && !by.brain.fists.blow?.cut?.thrust, tip = b.clash || cuts ? null : this.end(by), /* an edge goes on through him, the mark stays where it went in */ way = Math.sign(b.at.x - by.centre(0).x) || 1, k = weight(b.push), great = !b.blocked && (k > GREAT || !!b.hurls), seed = ++this.count, at = { ...(tip ?? b.at) }; this.feel(b.push, way, b.blocked);
       this.marks.push({ at, age: 0, blocked: b.blocked, way, weight: k, seed, great, from: { x: by.centre(3).x, y: at.y }, by, tip, clash: !!b.clash, who: b.who, head: Math.abs(b.at.y - b.who.pose().head.y) < .24 }); this.landed.set(by, 0); if (!b.clash) this.reeling.set(b.who, 0);
       for (let i = 0; i < Math.round(CHIPS * k ** 1.5); i++) { const a = lerp(-.5, .8, uneven(seed, i + 40)), v = lerp(2, 6, uneven(seed, i + 60)) * (.6 + .4 * k); this.chips.push({ at: { ...at }, v: { x: Math.cos(a) * v * way, y: Math.sin(a) * v + .8 }, r: lerp(.018, .04, uneven(seed, i + 80)), turn: a, age: 0 }); }
       if (great) for (let i = 0; i < STONES; i++) { const x = b.who.centre(0).x + lerp(-1.3, 1.3, (i + uneven(seed, i)) / STONES), y = floor(x, at.y + .3); if (Number.isFinite(y)) this.chips.push({ at: { x, y: y + .04 }, v: { x: lerp(-1, 1, uneven(seed, i + 20)) + way, y: lerp(2, 4.2, uneven(seed, i + 30)) }, r: lerp(.02, .055, uneven(seed, i + 50) ** 2), turn: i, age: 0 }); }
@@ -105,7 +105,7 @@ export class Impact {
     this.dashes = this.marks.flatMap(m => m.blocked || m.clash ? [] : hairs(m, m.head, m.who.pose()));
     for (const q of fight.all) {
       const { fists } = q.brain, s = fists.blow, strikes = q.state === 'up' && !!s && !s.grabs && !s.both && (fists.doing === 'strike' || fists.doing === 'hold'), was = this.swept.get(q); if (!s || fists.doing === 'wind') this.landed.delete(q); if (!strikes && !was) continue;
-      const list = (was ?? []).filter(p => (p.age += dt) < HANGS); if (strikes) { const p = q.pose(), i = fists.side; list.push(s!.leg ? { in: { ...p.knees[i] }, out: { ...p.ankles[i] }, age: 0 } : { in: { ...p.elbows[i] }, out: { ...p.hands[i] }, age: 0 }); }
+      const list = (was ?? []).filter(p => (p.age += dt) < HANGS); if (strikes) { const p = q.pose(), i = fists.side, steel = s!.cut && !s!.cut.haft ? q.blade() : null; list.push(steel ? { in: { x: (steel.from.x + steel.to.x) / 2, y: (steel.from.y + steel.to.y) / 2 }, out: steel.to, age: 0 } : s!.leg ? { in: { ...p.knees[i] }, out: { ...p.ankles[i] }, age: 0 } : { in: { ...p.elbows[i] }, out: { ...p.hands[i] }, age: 0 }); }
       list.length ? this.swept.set(q, list) : this.swept.delete(q);
       const met = this.landed.get(q); if (met !== undefined) this.landed.set(q, met + dt);
       if (!strikes || met !== undefined && met > LASTS) continue; const { side } = fists; this.follow(q, dt); this.dashes.push(...this.smears.get(q)!.dashes((what, i) => i === side && what === (s!.leg ? 'legs' : 'arms')));

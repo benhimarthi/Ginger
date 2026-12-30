@@ -1,5 +1,7 @@
 /** A way of fighting: its moves, and how one leads to the next. Bare hands are one; a sword or a spear would be another. */
+import type { Cut } from './blades';
 export interface Blow {
+  /** With what he has in his hands: the way that goes. */ cut?: Cut;
   leg: boolean; /** With the hand or the foot in front. */ front: boolean;
   /** Straight at it, up from below, or round from the side. */
   path: 'straight' | 'rising' | 'round';
