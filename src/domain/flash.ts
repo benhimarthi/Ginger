@@ -1,5 +1,5 @@
 /** What leaves the muzzle with a shot, after two drawn sheets of muzzle flashes: fire in the shape its gun gives it, sparks, and smoke that hangs in the air for a moment. */
-import type { Vec } from './math';
+import { clamp, type Vec } from './math';
 
 interface Look {
   /** The fire: how long and how wide to each side, m, where along it it is widest (0 to 1), how pointed it ends, and for how long, s. */
@@ -30,7 +30,7 @@ export interface Flame { /** Where the muzzle is by now; the flame stays on it. 
 export interface Spark { at: Vec; go: Vec; t: number; lasts: number }
 export interface Cloud { at: Vec; go: Vec; r: number; t: number; lasts: number }
 /** So many at most at a time; the picture keeps room for just these. */
-export const MOST = { flames: 10, sparks: 40, clouds: 36, lights: 2 };
+export const MOST = { flames: 10, sparks: 48, clouds: 36, lights: 2 };
 const turned = (d: Vec, a: number): Vec => ({ x: d.x * Math.cos(a) - d.y * Math.sin(a), y: d.x * Math.sin(a) + d.y * Math.cos(a) });
 
 export class Flashes {
@@ -49,6 +49,13 @@ export class Flashes {
   }
   /** Brightest at once, then it dies away. */
   get lights(): Light[] { return this.shines.map(({ at, reach, t, lasts }) => ({ at, reach, power: (1 - t / lasts) ** 1.5 })); }
+  /** A bullet hits something hard: sparks fly off it, away from where it came, and a little dust. */
+  strike(at: Vec, out: Vec, dir: Vec, power: number) {
+    const R = this.any, n = Math.round(clamp(2.5 + 3 * power, 3, 9)), in_ = dir.x * out.x + dir.y * out.y, off = { x: dir.x - 1.7 * in_ * out.x, y: dir.y - 1.7 * in_ * out.y };
+    for (let i = 0; i < n; i++) { const d = turned(off, (R() - .5) * 1.7), v = (3 + 6 * R()) * Math.min(1.3, .7 + .2 * power), into = Math.min(0, d.x * out.x + d.y * out.y); this.sparks.push({ at: { x: at.x + out.x * .02, y: at.y + out.y * .02 }, go: { x: (d.x - 1.8 * into * out.x) * v + out.x * .8, y: (d.y - 1.8 * into * out.y) * v + out.y * .8 }, t: 0, lasts: .12 + .16 * R() }); }
+    for (let i = 0; i < 2; i++) this.clouds.push({ at: { x: at.x + out.x * .04, y: at.y + out.y * .04 }, go: { x: out.x * (.6 + R()) + (R() - .5) * .5, y: out.y * (.6 + R()) + (R() - .5) * .5 }, r: .035 + .025 * R() * Math.min(2, power), t: 0, lasts: .4 + .3 * R() });
+    if (this.sparks.length > MOST.sparks) this.sparks.splice(0, this.sparks.length - MOST.sparks); if (this.clouds.length > MOST.clouds) this.clouds.splice(0, this.clouds.length - MOST.clouds);
+  }
   step(dt: number) {
     for (const f of this.flames) { f.t += dt; if (f.hold) f.at = f.hold(); else { f.at.x += f.go.x * dt; f.at.y += f.go.y * dt; } }
     for (const s of this.shines) { s.t += dt; s.at.x += s.go.x * dt; s.at.y += s.go.y * dt; } this.shines = this.shines.filter(s => s.t < s.lasts);

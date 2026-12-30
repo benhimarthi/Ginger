@@ -93,6 +93,8 @@ Hand grenades: a `Toss` (`src/domain/body/toss.ts`) goes through reach, pin, win
 
 Drawing: every shape is a `Flat` in a `Batch` (`src/render/batch.ts`), one mesh for all that moves, one for what does not and one for what is see-through; `Shapes.ease` lowers the sharpness when the graphics chip cannot follow.
 
+What guns leave behind: `Litter` (`src/domain/litter.ts`) has the empty cases and dropped magazines that bounce and lie there, and the bullet holes; `Flashes.strike` throws the sparks where a bullet hits. `laser` and `scope` in `Firearm` say what helps him aim.
+
 Muzzle flashes: `FLASHES` (`src/domain/flash.ts`) says for every firearm what its fire, sparks and smoke look like and how far its light reaches; `Batch.lamps` lets that light fall on the shapes around it.
 
 Limp bodies: `LIMP` (`src/physics/parts.ts`) holds the human joint limits; they close in from the pose he fell in (`Puppet.slacken`, `close`), and `withhold` turns back what a hard knock pushed past them.

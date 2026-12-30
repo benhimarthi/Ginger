@@ -30,7 +30,7 @@ export class Debris {
     puppet.brain.waters.find(w => w.over(h.x))?.bubble({ x: h.x + puppet.brain.facing * .13, y: h.y }, choking ? 2 : 4);
   }
   /** Bullets that have just gone into a wall or the ground. */
-  hits(shots: Shots) { for (const m of shots.marks) if (!m.age && !m.flesh) { this.shards.strike(m.at, 3.4, m.way, .5); this.dust.land(m.at.x, m.at.y, 2.4); } }
+  hits(shots: Shots) { for (const m of shots.marks) if (!m.age && !m.flesh) { this.dust.land(m.at.x, m.at.y, 2.4); } }
   /** After each step of the character. */
   step(dt: number, puppet: Puppet) {
     const { dust, shards } = this, { brain: b, landed: l, struck: s } = puppet, up = puppet.state === 'up';

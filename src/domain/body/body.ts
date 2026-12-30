@@ -495,7 +495,7 @@ export class Body {
     const fire = !away && !wrong && !dash && (input.shoot || this.later); if (!away && !wrong && !dash || !this.shootAsk && !dash) this.later = false; input.shoot = false;
     if (!gun.drawn && !(able && (points || fire || gun.raised))) { gun.fired = null; gun.clicked = false; gun.step(dt, p, { able: false, point: null, holds: false, fire: false, arms: [false, false], skill: 1, moves: 0, heavy: 1, any: () => .5 }); return; }
     // Hips and legs go on with what they do; only what is above them leans into the shot, and back with the kick.
-    const k = smooth(gun.out) * (1 - smooth(gun.carried)), q = this.pose = leaned(this.pose, k * (LEANS - gun.points * .14 - 3.2 * gun.pushed), k * .22);
+    const k = smooth(gun.out) * (1 - smooth(gun.carried)), q = this.pose = leaned(this.pose, k * (LEANS - gun.points * .14 - 2.7 * gun.pushed), k * .22);
     gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: points || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any(), away, pulls: points && !wrong && !away, ground: this.ground, speed: Math.abs(this.vx) });
   }
   // ---------- the hand grenade ----------

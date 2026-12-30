@@ -1,6 +1,7 @@
 /** Listens to what the body does and says how it sounds: feet and hands that come down, whooshes, falls and blasts. Like the dust it only watches. */
 import { clamp, lerp, type Vec } from '../../domain/math';
 import type { Puppet } from '../../physics/puppet';
+import type { Litter } from '../../domain/litter';
 import type { Fight } from '../../physics/fight';
 import type { Speaker } from '../../sound/player';
 
@@ -23,9 +24,10 @@ export class Foley {
   private wing = false; private loop = false; private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
   private loads = 0; private gun: unknown = null; private bolt = 0; private rounds = 0; private low = new Set<Puppet>();
   /** Shots, what they hit, the magazine, and those who fall. */
-  guns(fight: Fight) {
+  guns(fight: Fight, litter?: Litter) {
     const [me, ...others] = fight.all, x = me.centre(0).x, { gun } = me.brain, pan = (at: number) => clamp((at - x) / 10, -.7, .7), far = (at: number) => 1 / (1 + Math.abs(at - x) / 14);
     for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') { const { kind } = q.brain.gun, force = kind.power * (kind.pellets?.count ?? 1); this.hit('shot', .75 * Math.min(1.3, Math.sqrt(force)) * far(q.centre(0).x), 1 / Math.sqrt(force), pan(q.centre(0).x)); }
+    for (const c of litter?.clinks ?? []) c.magazine ? this.hit('mag', clamp(c.v / 6, .15, .6) * far(c.at.x), .75, pan(c.at.x)) : this.hit('rung', clamp(c.v / 30, .03, .13) * far(c.at.x), 2.6, pan(c.at.x)); // brass on the ground
     if (gun.clicked) this.hit('mag', .4, 1.5); if (gun !== this.gun) { if (this.gun) this.hit('rack', .4, 1.2); this.gun = gun; }
     const w = gun.working ?? 0; if (this.bolt < .2 && w >= .2 || this.bolt < .7 && w >= .7) this.hit('rack', .7, w < .6 ? .85 : .95); this.bolt = w; if (gun.kind.works && gun === this.gun && gun.rounds > this.rounds) this.hit('mag', .5, 1.5); this.rounds = gun.rounds;
     const l = gun.kind.works ? 0 : gun.loading ?? 0; if (this.loads < .5 && l >= .5) this.hit('mag', .8); if (this.loads < .84 && l >= .84) this.hit('rack', .6); this.loads = l;

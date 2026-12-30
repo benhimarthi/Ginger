@@ -46,13 +46,12 @@ export class Fight {
     const at = { x: from.x - dir.x * (behind + REAR.back), y: from.y - dir.y * (behind + REAR.back) };
     this.all.forEach((q, i) => { if (i === by || !this.awake(q) || Math.hypot(q.centre(1).x - at.x, q.centre(1).y - at.y) > 1.4) return; this.calm.delete(q); q.blast(at, REAR.size); });
   }
-  /** How far a shot of the player would go from there, m. */
-  reach(from: Vec, dir: Vec) {
-    for (let d = 0; d < 12; d += .3) {
-      const a = { x: from.x + dir.x * d, y: from.y + dir.y * d }, b = { x: a.x + dir.x * .3, y: a.y + dir.y * .3 }; if (this.solid(a)) return d;
-      for (const q of this.all.slice(1)) { const m = this.awake(q) && q.between(a, b); if (m) return d + m.t * .3; }
-    }
-    return 12;
+  /** How far a shot of the player would go from there, m, up to `far`. */
+  reach(from: Vec, dir: Vec, far = 12) {
+    const at = (d: number): Vec => ({ x: from.x + dir.x * d, y: from.y + dir.y * d }); let end = far;
+    for (let d = 0; d < far; d += .3) if (this.solid(at(d))) { let lo = Math.max(0, d - .3), hi = d; for (let n = 0; n < 6; n++) { const m = (lo + hi) / 2; if (this.solid(at(m))) hi = m; else lo = m; } end = lo; break; }
+    if (end > .01) { const to = at(end); let t = 1; for (const q of this.all.slice(1)) { const m = this.awake(q) && q.between(from, to); if (m && m.t < t) t = m.t; } end *= t; }
+    return end;
   }
   /** Knocked away it walks back to its place, and turns to where it looked. */
   private goHome(q: Puppet, home: { x: number; way: 1 | -1 }) {

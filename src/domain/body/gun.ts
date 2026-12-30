@@ -24,6 +24,10 @@ export interface Firearm {
   rocket?: Rocket;
   /** From the hand to the muzzle, along the barrel and above it, m. */
   muzzle: { out: number; up: number };
+  /** Where its magazine sits, seen from the hand, m, and along which angle it is long, rad: he drops the empty one. */
+  magazine?: { x: number; y: number; axis: number };
+  /** A red beam shows where it points; or a scope: how far he sees with it, m. */
+  laser?: boolean; scope?: number;
   /** Where he wears it, how far in front of the shoulders he holds it with both hands, with one and while loading, m, and how much slower it is to draw. */
   worn: 'thigh' | 'back'; reach: readonly [number, number, number]; draw: number;
   /** From the first hand to where the other one holds it and to its magazine, along the barrel and down, m. */
@@ -33,13 +37,13 @@ export interface Firearm {
   /** How fast its bullets fly, m/s, and how far, m. */
   speed: number; range: number;
 }
-export const PISTOL: Firearm = { name: 'Pistol', rounds: 12, again: .16, loads: [2, 1.05], muzzle: { out: .2, up: .055 }, worn: 'thigh', reach: [.53, .57, .33], draw: 1, fore: { out: -.015, down: .035 }, well: { out: -.015, down: .035 }, kick: 1, spread: 1, power: 1, speed: 75, range: 60 };
+export const PISTOL: Firearm = { name: 'Pistol', rounds: 12, laser: true, magazine: { x: -.043, y: -.055, axis: 1.27 }, again: .16, loads: [2, 1.05], muzzle: { out: .2, up: .055 }, worn: 'thigh', reach: [.53, .57, .33], draw: 1, fore: { out: -.015, down: .035 }, well: { out: -.015, down: .035 }, kick: 1, spread: 1, power: 1, speed: 75, range: 60 };
 /** Bolt action, after a Karabiner 98k, the stock in his shoulder: after every shot he works the bolt by hand, and it is loaded round by round. Five shots, but each hits three times as hard, straighter and further. */
-export const CARBINE: Firearm = { name: 'Carbine', rounds: 5, again: .12, loads: [.8, .45], action: 'bolt', works: [1.35, .65], muzzle: { out: .7, up: .05 }, worn: 'back', reach: [.28, .3, .25], draw: 1.6, fore: { out: .27, down: -.012 }, well: { out: .05, down: -.1 }, kick: 1.5, spread: .25, power: 3.2, speed: 140, range: 110 };
+export const CARBINE: Firearm = { name: 'Carbine', rounds: 5, scope: 24, again: .12, loads: [.8, .45], action: 'bolt', works: [1.35, .65], muzzle: { out: .7, up: .05 }, worn: 'back', reach: [.28, .3, .25], draw: 1.6, fore: { out: .27, down: -.012 }, well: { out: .05, down: -.1 }, kick: 1.5, spread: .25, power: 3.2, speed: 140, range: 110 };
 /** Pump action: up close nothing hits harder, further away the pellets spread and lose their force. */
 export const SHOTGUN: Firearm = { name: 'Shotgun', rounds: 6, again: .1, loads: [.75, .42], action: 'pump', works: [.85, .42], pellets: { count: 8, cone: 4 * RAD, fades: 4 }, stow: { off: .065, lean: -4 * RAD, up: .13 }, muzzle: { out: .52, up: .05 }, worn: 'back', reach: [.28, .3, .24], draw: 1.4, fore: { out: .29, down: -.015 }, well: { out: .09, down: .035 }, kick: 1.9, spread: .7, power: .5, speed: 85, range: 24 };
 /** Fires ten rounds a second while the trigger is held. A master keeps it on the target; in a beginner's hands it climbs. */
-export const AK47: Firearm = { name: 'AK-47', rounds: 30, again: .1, auto: true, loads: [2.7, 1.45], stow: { off: .105, lean: -6 * RAD, up: .1 }, muzzle: { out: .56, up: .05 }, worn: 'back', reach: [.28, .3, .24], draw: 1.4, fore: { out: .25, down: -.012 }, well: { out: .1, down: .09 }, kick: .25, spread: .75, power: 1.1, speed: 110, range: 80 };
+export const AK47: Firearm = { name: 'AK-47', rounds: 30, laser: true, magazine: { x: .13, y: -.06, axis: -1.03 }, again: .1, auto: true, loads: [2.7, 1.45], stow: { off: .105, lean: -6 * RAD, up: .1 }, muzzle: { out: .56, up: .05 }, worn: 'back', reach: [.28, .3, .24], draw: 1.4, fore: { out: .25, down: -.012 }, well: { out: .1, down: .09 }, kick: .25, spread: .75, power: 1.1, speed: 110, range: 80 };
 /** After an RPG-7: one rocket at a time, on his shoulder. It flies slowly enough to be seen, and whoever is near where it hits is blown away, he too. The gas that leaves behind him takes the kick. */
 export const RPG: Firearm = { name: 'RPG', rounds: 1, again: .5, loads: [4, 2.2], rocket: { size: 1.7, push: 45, top: 48 }, stow: { off: .06, lean: 7 * RAD, up: .28 }, rests: { out: .2, down: .05, tilt: 21 * RAD }, muzzle: { out: .36, up: .075 }, worn: 'back', reach: [.2, .22, .06], draw: 2.2, fore: { out: .15, down: 0 }, well: { out: .4, down: -.04 }, kick: .3, spread: .45, power: 3.5, speed: 16, range: 75 };
 /** He carries this many firearms at most. */
@@ -56,6 +60,8 @@ const WRIST = [.65, -18 * RAD] as const;
 const LOW = { out: .1, down: .3, tilt: -27 * RAD }, RUNS = { out: .1, down: .25, tilt: 6 * RAD };
 /** How far it goes along with the swing his arms would have, and how much it rocks with it, rad per m. */
 const ROCKS = { along: .09, tilt: .24 };
+/** How far the shoulders go along when the hands are pushed back. */
+const GIVES = .35;
 /** How far off the shots go at worst, rad: a beginner's hands, on the move, in the air, with one hand. */
 const SHAKES = 5.5 * RAD, STEADY = .5 * RAD;
 
@@ -165,6 +171,7 @@ export class Gun {
     const loose = this.kind.spread * lerp(SHAKES, STEADY, skill) * (both ? 1 : 1.7) * (1 + 1.6 * o.moves), sway = loose * .45 * (Math.sin(this.t * 2.3) * .7 + Math.sin(this.t * 5.7 + 1) * .3);
     const l = this.kind.works ? smooth(this.low) : this.loading === null ? 0 : smooth(Math.min(this.loading, 1 - this.loading) / .16), k = smooth(this.out);
     this.tilt = lerp(this.kind.worn === 'thigh' ? -70 * RAD : this.stowed(p).tilt, lerp(this.aim + sway + up.x, carry?.tilt ?? 0, hangs), k) + l * .35 + this.bolt.back * (1 - l) * .05;
+    { const g = back.x * GIVES, x = -Math.cos(this.aim) * g * f, y = -Math.sin(this.aim) * g; p.shoulders = [0, 1].map(i => ({ x: p.shoulders[i].x + x, y: p.shoulders[i].y + y })) as Pose['shoulders']; } // the shoulders give way
     const s = p.shoulders[one], c = mix(p.shoulders[0], p.shoulders[1], .5), { kind } = this, high = BARREL - kind.muzzle.up, reach = lerp(kind.reach[both ? 0 : 1], kind.reach[2], l) - back.x, at = { x: c.x + Math.cos(this.aim + sway * .6 + up.x * .55) * reach * f, y: c.y + Math.sin(this.aim + sway * .6 + up.x * .55) * reach + high - l * .16 };
     // Out of the holster, up along the body and forward.
     const hip = this.stowed(p).at, mid = { x: c.x + f * .2, y: c.y - .24 }, own = p.hands[one], way = k < .5 ? mix(hip, mid, smooth(k * 2)) : mix(mid, carry ? mix(at, carry.at, hangs) : at, smooth(k * 2 - 1)), take = smooth(this.out / .25);
@@ -185,6 +192,6 @@ export class Gun {
     this.asked = 0; if (!this.rounds) { this.clicked = true; this.loading = 0; return; }
     const off = this.tilt + (o.any() * 2 - 1) * loose * .5; this.fired = { from: this.muzzle(f), dir: { x: Math.cos(off) * f, y: Math.sin(off) }, power: kind.power, speed: kind.speed, range: kind.range, behind: kind.muzzle.out + .2, rocket: kind.rocket }; this.since = 0; this.rounds--; this.burst++; this.cocked = !kind.works;
     if (kind.pellets) { const { count, cone, fades } = kind.pellets, wide = cone * lerp(1.35, 1, skill); this.fired.fades = fades; this.fired.more = Array.from({ length: count - 1 }, (_, i) => { const a = off + wide * ((i + .5 + (o.any() - .5) * .8) / (count - 1) * 2 - 1); return { x: Math.cos(a) * f, y: Math.sin(a) }; }); }
-    const kick = this.kind.kick * lerp(1.9, .75, skill) * (both ? 1 : 1.6) / Math.sqrt(o.heavy); up.v += 8.5 * kick; back.v += 3.8 * kick; if (!this.rounds && kind.action !== 'bolt') this.loading = 0;
+    const kick = this.kind.kick * lerp(1.9, .75, skill) * (both ? 1 : 1.6) / Math.sqrt(o.heavy); up.v += 8.5 * kick; back.v += (kind.auto ? 7 : kind.worn === 'thigh' ? 6.2 : 4.8) * kick; if (!this.rounds && kind.action !== 'bolt') this.loading = 0;
   }
 }
