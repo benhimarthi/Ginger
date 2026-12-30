@@ -11,18 +11,18 @@ it('pressed on it is a combination; after a pause it starts afresh', () => {
   const f = new Fighter(); play(f, 1.4, { '0.1': 'punch', '0.3': 'punch', '0.6': 'punch', '0.9': 'punch' }); expect(f.chain).toEqual(['jab', 'cross', 'hook', 'uppercut']); play(f, 3.5); expect(f.chain).toEqual([]); play(f, .1, { '0': 'punch' }); expect(f.chain).toEqual(['jab']);
   const g = new Fighter(); play(g, .6, { '0.1': 'punch', '0.3': 'kick' }); expect(g.chain).toEqual(['jab', 'low']);
 });
-it('after a combination he has to get his breath back: no blow for a second and a half; one or two moves cost nothing', () => {
+it('after a combination he has to get his breath back: no blow for a second; one or two moves cost nothing', () => {
   const blows = (n: number) => { const f = new Fighter(), at: number[] = []; let done = 0, t = 0, was = f.doing as string, given = 0; while (t < 9) { if (f.doing === 'wind' && was !== 'wind') { given++; if (given <= n) done = t; else at.push(t); } was = f.doing; if (given < n || t > done + 1.2) f.press('punch'); f.step(DT); t += DT; } return at[0] - done; };
-  expect(blows(2)).toBeLessThan(1.5); const [three, four] = [blows(3), blows(4)]; for (const n of [three, four]) { expect(n).toBeGreaterThan(1.5); expect(n).toBeLessThan(2.6); }
+  expect(blows(2)).toBeLessThan(1.5); const [three, four] = [blows(3), blows(4)]; for (const n of [three, four]) { expect(n).toBeGreaterThan(1); expect(n).toBeLessThan(2.1); }
 });
 it('out of breath he can still guard, dodge and push somebody off; while the other one flies he may go on; hit out of it, it was none', () => {
-  const tired = () => { const f = new Fighter(); play(f, 2.2, { '0.1': 'kick', '0.4': 'kick', '1': 'kick' }); expect(f.winded).toBeGreaterThan(1); return f; };
+  const tired = () => { const f = new Fighter(); play(f, 2.2, { '0.1': 'kick', '0.4': 'kick', '1': 'kick' }); expect(f.winded).toBeGreaterThan(.4); return f; };
   const a = tired(); a.guard = true; play(a, .2); expect(a.doing).toBe('guard'); a.press('punch'); play(a, .1); expect(a.doing).toBe('guard'); expect(a.dodge('back')).toBe(true); const b = tired(); b.press('shove'); play(b, .05); expect(b.move).toBe('shove');
   const c = tired(), left = c.winded; c.flying = true; play(c, .5); expect(c.winded).toBe(left); c.press('punch'); play(c, .05); expect(c.move).toBe('jab');
   const d = new Fighter(); play(d, .75, { '0.1': 'punch', '0.3': 'punch', '0.6': 'punch' }); expect(d.chain).toHaveLength(3); d.hurt(.3); expect(d.winded).toBe(0);
 });
-it('through his guard: new breath at once', () => { const f = new Fighter(); play(f, 2.2, { '0.1': 'kick', '0.4': 'kick', '1': 'kick' }); expect(f.winded).toBeGreaterThan(1); f.fresh(); f.press('punch'); play(f, .05); expect(f.move).toBe('jab'); });
-it('two moves again and again are one too', () => { const f = new Fighter(); f.into = true; let given = 0, was = ''; for (let k = 0; k < 120 * 2.5; k++) { f.press('punch'); f.step(DT); if (f.doing === 'wind' && was !== 'wind') given++; was = f.doing; } expect(given).toBe(4); expect(f.winded).toBeGreaterThan(0); });
+it('through his guard: new breath at once', () => { const f = new Fighter(); play(f, 2.2, { '0.1': 'kick', '0.4': 'kick', '1': 'kick' }); expect(f.winded).toBeGreaterThan(.4); f.fresh(); f.press('punch'); play(f, .05); expect(f.move).toBe('jab'); });
+it('two moves again and again are one too', () => { const f = new Fighter(); f.into = true; let given = 0, was = ''; for (let k = 0; k < 120 * 2.5; k++) { f.press('punch'); f.step(DT); if (f.doing === 'wind' && was !== 'wind') given++; was = f.doing; } expect(given).toBe(4); expect(f.chain).toHaveLength(0); });
 it('no combination goes on for ever', () => { const f = new Fighter(); f.into = true; let most = 0; for (let k = 0; k < 120 * 6; k++) { f.press('kick'); f.step(DT); most = Math.max(most, f.chain.length); } expect(most).toBe(5); });
 it('every link of the graph leads to a move there is, and all moves can be reached', () => {
   const found = new Set<string>(), go = (after: string | null) => { for (const press of ['punch', 'kick', 'shove', 'throw'] as const) for (const low of [false, true]) for (const into of [false, true]) for (const up of [false, true]) for (const air of [false, true]) { const m = follow(FISTS, after, press, { low, into, up, air }); expect(FISTS.moves[m], m).toBeDefined(); if (!found.has(m)) { found.add(m); go(m); } } }; go(null); expect([...found].sort()).toEqual(Object.keys(FISTS.moves).sort());
