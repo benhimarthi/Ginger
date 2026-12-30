@@ -14,6 +14,7 @@ export class Spirit {
   /** All of it, or nothing. */
   spend() { if (!this.full) return false; this.level = 0; return true; }
   get links() { return this.level >= LINK - 1e-9; }
+  linksAfter(damage: number) { return this.level + GAINS.hit * damage >= LINK; }
   /** Enough for one more dash into the next combination: it is paid. */
   link() { if (!this.links) return false; this.level = Math.max(0, this.level - LINK); return true; }
   empty() { this.level = 0; }
