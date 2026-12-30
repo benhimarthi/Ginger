@@ -10,7 +10,7 @@ import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { SIZE } from '../anatomy';
 
 /** Where a flip goes: over an obstacle at this speed, or from (nearly) standing this far backwards on open ground. */
-export type Way = { over: Obstacle; run: number } | { back: number; run: number };
+export type Way = { over: Obstacle; run: number } | { back: number; run: number; /** With a leg that whips up on the way. */ kick?: boolean; /** And so far forward it gets while pushing off. */ closer?: number };
 
 const both = (a: number, spread = 0) => [a + spread, a - spread];
 /** Trunk lean, bend of each spine joint, head, thighs, knees, feet, arms, elbows; degrees as in Shape. */
@@ -42,12 +42,26 @@ const BACK: Style = {
   ],
   hold: null, room: .58,
 };
+/** The flip kick: up off both feet, one knee first, the leg in front snaps out as he goes over and is carried up by the turn. */
+const pair = (s: Shape, thigh: [number, number], knee: [number, number]): Shape => ({ ...s, thigh, knee });
+const KICK: Style = {
+  crouch: shape(26, 8, -18, 74, 78, 4, -40, 30),
+  air: [
+    [0, shape(-6, -3, -8, 12, 18, -30, 100, 24)],
+    [.09, pair(shape(-6, -6, -8, 0, 0, -20, 130, 30), [58, 40], [92, 62])],
+    [.2, pair(shape(-6, -9, -14, 0, 0, -8, 158, 24), [84, 34], [6, 74])],   // out, at his chin
+    [.36, pair(shape(-4, -6, -10, 0, 0, -20, 160, 34), [58, 66], [10, 74])],
+    [.55, pair(shape(2, 6, 0, 0, 0, -20, 120, 54), [56, 84], [60, 84])],
+    ...BACK.air.slice(-2),
+  ],
+  hold: null, room: .58,
+};
 /** The time a full turn takes. */
 const TURN = .95, LONGEST = 1.1;
 /** Bringing the feet together takes this long, then the body passes this far over them. */
 const HOP = .13, OVER = .6;
 /** From standing: time to sink and push off, and in the air. */
-const SINK = .46, HIGH = .86;
+const SINK = .46, HIGH = .86, /** The same for a flip kick: there is no time to gather for long. */ QUICK = .28;
 /** Way covered on the ground before take-off, at this speed. */
 const runIn = (speed: number, d = Infinity) => speed * HOP + clamp(d - speed * HOP - 1.22, .38, OVER); // less of it close to the obstacle, or the feet catch on it
 
@@ -92,13 +106,13 @@ export class Flip {
   /** Speed to go on with. */
   private leave: number; private hop: number; private run: number;
   constructor(pose: Pose, way: Way, readonly lead: number, protected g: number, /** 1 = forwards, -1 = backwards. */ protected turn: 1 | -1, protected ground: Ground) {
-    const f = pose.facing, foot = SIZE.foot.height; this.from = shapeOf(pose, lead); this.style = turn > 0 ? FRONT : BACK;
+    const f = pose.facing, foot = SIZE.foot.height; this.from = shapeOf(pose, lead); const kicks = 'back' in way && !!way.kick; this.style = kicks ? KICK : turn > 0 ? FRONT : BACK;
     const { run } = way, o = 'over' in way ? way.over : null; this.run = run;
     this.start = { ...pose.com }; this.x = pose.com.x; this.speed = run;
     this.feet = pose.ankles.map((a, i) => ({ a: { ...a }, sole: pose.soles[i] }));
     const { air } = this.style, off = build(air[0][1], lead, 0, f), end = build(air[air.length - 1][1], lead, 0, f), lean = middle(off.ankles).x - off.com.x, before = o ? runIn(run, (o.edge - pose.com.x) * f) : 0;
-    const feet = o ? pose.com.x + f * before + lean : middle(pose.ankles).x + f * run * .22, x = feet - lean;
-    this.pre = o ? before / run : SINK; this.hop = o ? HOP : .2;
+    const feet = o ? pose.com.x + f * before + lean : middle(pose.ankles).x + f * (run * .22 + ('back' in way && way.closer || 0)), x = feet - lean;
+    this.pre = o ? before / run : kicks ? QUICK : SINK; this.hop = o ? HOP : kicks ? .13 : .2;
     this.stand = [0, 1].map(i => { const at = feet + f * (i === lead ? .05 : -.05); return { x: at, y: ground(at) + foot }; });
     this.a = { x, y: ground(feet) + foot + .05 + off.com.y - middle(off.ankles).y };
     const to = 'over' in way ? way.over.edge + f * flipLanding(way.over, run) : x - f * way.back;

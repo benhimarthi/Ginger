@@ -19,10 +19,10 @@ it('guard up as long as asked, but a punch goes first', () => { const f = new Fi
 it('another weapon is only another set of moves', () => { const sword: Style = { name: 'Sword', moves: { cut: FISTS.moves.jab, thrust: FISTS.moves.cross }, start: { punch: 'cut' }, links: { cut: { punch: 'thrust' } } }, f = new Fighter(sword); play(f, .5, { '0.1': 'punch', '0.3': 'punch' }); expect(f.chain).toEqual(['cut', 'thrust']); });
 it('the tree: questions first, then chance by its weights', () => {
   const t: Tree<number, string> = { name: 'big?', asks: c => c > 5, yes: { does: 'a' }, no: { picks: [[1, { does: 'b' }], [3, { does: 'c' }]] } }; expect(decide(t, 9, () => .5)).toBe('a'); expect(decide(t, 1, () => .1)).toBe('b'); expect(decide(t, 1, () => .9)).toBe('c');
-  const sees = { far: .9, coming: null, down: false, health: 100, tired: 0, quick: false, crowded: 0, guarded: false }; expect(decide(MIND, { ...sees, far: 4 }, () => .5).name).toBe('walk up'); expect(decide(MIND, { ...sees, coming: .1, quick: true }, () => .1).name).toBe('cover up'); expect(decide(MIND, { ...sees, down: true }, () => .5).name).toBe('step back'); expect(decide(MIND, { ...sees, far: .8, crowded: .6 }, () => .2).name).toBe('push him off'); expect(decide(MIND, sees, () => .3).presses!.length).toBeGreaterThan(1);
+  const sees = { far: .9, coming: null, down: false, health: 100, tired: 0, quick: false, crowded: 0, guarded: false }; expect(decide(MIND, { ...sees, far: 4 }, () => .5).name).toBe('walk up'); expect(decide(MIND, { ...sees, coming: .1, quick: true }, () => .1).name).toBe('cover up'); expect(decide(MIND, { ...sees, down: true }, () => .5).name).toBe('step back'); expect(decide(MIND, { ...sees, far: .8, crowded: .6 }, () => .2).name).toBe('push him off'); expect(decide(MIND, sees, () => .15).presses!.length).toBeGreaterThan(1);
 });
-it('two kicks end in a spin; close up and pressing on, the same buttons are hook and knee', () => {
-  const f = new Fighter(); play(f, 1, { '0.1': 'kick', '0.4': 'kick' }); expect(f.chain).toEqual(['kick', 'spin']);
+it('front kick, jumping kick, spin; knee after knee; close up and pressing on, the same buttons are hook and knee', () => {
+  const f = new Fighter(); play(f, 1.6, { '0.1': 'kick', '0.4': 'kick', '1': 'kick' }); expect(f.chain).toEqual(['kick', 'leap', 'spin']); const n = new Fighter(); n.into = true; play(n, 1.2, { '0.1': 'kick', '0.5': 'kick', '0.9': 'kick' }); expect(n.chain).toEqual(['knee', 'knee', 'knee']);
   for (const [press, move] of [['punch', 'hook'], ['kick', 'knee']] as const) { const g = new Fighter(); g.into = true; play(g, .3, { '0.1': press }); expect(g.move).toBe(move); }
 });
 it('punch and kick together are a throw, in either order; one after the other they are not', () => {

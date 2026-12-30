@@ -73,7 +73,7 @@ export class Fight {
       // An uppercut: also the way the fist itself went since the last step, and once it is up, the whole arm.
       this.pace.set(me, v); const was = this.tips.get(me); this.tips.set(me, to); const lines: Vec[] = spec.path === 'rising' ? [from, ...(was ? [was] : []), ...(fists.doing === 'hold' ? [root] : [])] : [from];
       let best: { q: Puppet; part: number; t: number; from: Vec } | null = null; for (const from of lines) for (const q of this.all) if (q !== me && this.awake(q) && (!by || q === this.all[0])) { const m = q.between(from, to, true); if (m && (spec.path !== 'rising' || m.part === 4 || fists.doing === 'hold') /* on its way up only the chin counts */ && (!best || m.t < best.t)) best = { q, from, ...m }; } if (!best) return;
-      if (best.q.brain.fists.slips(spec)) { best.q.brain.fists.counter = .8; return; }
+      if (spec.flips && best.part > 4) return; if (spec.knee && best.q.state === 'up') best.part = Math.min(best.part, 1); /* up there it is the belly, whatever it brushed on the way */ if (best.q.brain.fists.slips(spec)) { best.q.brain.fists.counter = .8; return; }
       if (spec.grabs) { const { q } = best; if (q.state !== 'up' || !q.brain.upright) return; fists.land(); this.calm.delete(q); const damage = q.grabbed(spec.damage * fists.power); this.holds.push({ by: me, q, f }); this.blows.push({ at: q.centre(3), by, who: q, damage, blocked: false, push: spec.push, age: 0 }); if (!by) this.last = { who: q, part: 3, damage, down: true, dead: q.dead, age: 0, blocked: false }; return; }
       const { q, part, t, from: o } = best, at = { x: o.x + (to.x - o.x) * t, y: o.y + (to.y - o.y) * t }, power = fists.power * clamp(v / spec.speed, .5, 1.15), blocked = q.state === 'up' && q.brain.fists.guards && q.brain.facing !== f && (part <= 4 || spec.aim !== 'shin'); /* only what is meant for the legs goes under it */
       const a = Math.atan2(spec.lifts, 1), dir = { x: Math.cos(a) * f, y: Math.sin(a) }, push = spec.push * power; fists.touch(at); this.calm.delete(q); me.jarred(spec.leg, side, { x: -dir.x * push * .12, y: -dir.y * push * .12 });
@@ -82,7 +82,7 @@ export class Fight {
   }
   /** Nobody walks through anybody: they stop at each other, and at a run he knocks the other one back. */
   private keepApart(dt: number) {
-    const [me, ...others] = this.all, a = me.brain; const stands = (q: Puppet) => q.state === 'up' && q.brain.upright, rises = (q: Puppet) => q.state === 'rising'; if (!stands(me) && !rises(me)) return;
+    const [me, ...others] = this.all, a = me.brain; const stands = (q: Puppet) => q.state === 'up' && (q.brain.upright || q.brain.hopping), rises = (q: Puppet) => q.state === 'rising'; if (!stands(me) && !rises(me)) return;
     for (const [n, q] of others.entries()) {
       const b = q.brain; if (!this.awake(q) || !(stands(q) || rises(q) && stands(me))) continue; const d = b.x - a.x, way = Math.sign(d) || 1, near = Math.abs(me.centre(0).y - q.centre(0).y) < .7, real = (q.centre(0).x - me.centre(0).x) * way, fight = !!this.minds[n] || a.fists.engaged || b.fists.engaged, over = (fight ? [a, b].some(q => q.fists.blow?.knee || q.fists.blow?.grabs) ? CLOSE : SPACE : APART) + (a.fists.kicks ? 0 : .22 * Math.max(a.ducked, b.ducked)) - Math.min(Math.abs(d), Math.abs(d) < 1.5 ? (b.pose.pelvis.x - a.pose.pelvis.x) * way : 9) /* from hip to hip: he leans into a blow */; if (!near) continue;
       // Reeling from a blow, a body can swing back further than where he stands: then it meets the other one.
