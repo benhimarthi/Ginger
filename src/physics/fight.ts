@@ -98,7 +98,7 @@ export class Fight {
   private brushed = new Map<Puppet, { of: Blow; m: { part: number; t: number } }>();
   /** A flip kick is meant for the head: only when it has gone past that without touching it does it count where it touched him first. */
   private heel(me: Puppet, q: Puppet, from: Vec, to: Vec) {
-    const of = me.brain.fists.blow!, c = q.centre(4), w = { x: to.x - from.x, y: to.y - from.y }, k = clamp(((c.x - from.x) * w.x + (c.y - from.y) * w.y) / (w.x * w.x + w.y * w.y || 1), 0, 1), head = to.y < c.y - .2 ? null /* the foot itself is to be up there, not only his shin */ : q.between(from, to, true, true) ?? (Math.hypot(from.x + w.x * k - c.x, from.y + w.y * k - c.y) < THICK * (me.brain.fists.unleashed ? 2 : 1) ? { part: 4, t: k } : null); if (head) { this.brushed.delete(me); return head; }
+    const of = me.brain.fists.blow!, c = q.centre(4), w = { x: to.x - from.x, y: to.y - from.y }, k = clamp(((c.x - from.x) * w.x + (c.y - from.y) * w.y) / (w.x * w.x + w.y * w.y || 1), 0, 1), head = to.y < c.y - .2 ? null /* the foot itself is to be up there, not only his shin */ : q.between(from, to, true, true) ?? (Math.hypot(from.x + w.x * k - c.x, from.y + w.y * k - c.y) < THICK * (me.brain.fists.unleashed ? 2 : of.series ? 1.3 : 1) ? { part: 4, t: k } : null); if (head) { this.brushed.delete(me); return head; }
     if (this.brushed.get(me)?.of !== of || me.brain.fists.doing === 'strike' && me.brain.fists.part < .1) this.brushed.delete(me); const body = q.between(from, to, true); if (body && body.part < 4 && !this.brushed.has(me)) this.brushed.set(me, { of, m: body });
     if (to.y < q.centre(4).y + .6 && me.brain.fists.doing !== 'hold') return null; const m = this.brushed.get(me)?.m ?? null; this.brushed.delete(me); return m;
   }

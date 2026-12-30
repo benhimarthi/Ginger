@@ -363,6 +363,10 @@ describe('the dash into somebody', () => {
   it('a dash into nobody opens nobody', () => { const { r, open } = ram(5.5, false); expect(r.hits).toHaveLength(0); expect(open).toBe(0); });
 });
 
+it.each([.25, .5, 1])('the backflip kick at the end of a charged series finds the head from almost anywhere, once the kicks before it have (mastery %s)', control => {
+  let n = 0, missed = 0; for (const him of [{}, { move: 1 }, { move: -1 }]) for (const gap of [.74, .8, .87, .95, 1.03, 1.1, 1.2, 1.3]) { const r = ring({ gap, control }); let begun = false, down = false; r.run(3.2, t => ({ kick: once(t, .3), kicking: t >= .3 && t < 1.7 }), () => { Object.assign(r.q.brain.input, IDLE, him); begun ||= r.b.fists.move === 'somersault'; down ||= r.q.state !== 'up'; }); if (begun && r.hits.filter(h => !h.by).length > 1) { n++; missed += +!down; } } // walking out of reach before it starts he is not hit at all
+  expect(n).toBeGreaterThan(15); expect(missed).toBeLessThan(2);
+});
 describe('the backflip kick has priority', () => {
   const does: Record<string, (t: number) => Partial<Commands>> = { punch: t => ({ strike: once(t, 0) }), kick: t => ({ kick: once(t, 0) }), throw: t => ({ strike: once(t, 0), kick: once(t, 0) }), combination: t => ({ strike: once(t, 0, .3, .6) }), 'charged kick': t => ({ kick: once(t, -.9), kicking: t > -.9 && t < .4 }) };
   it.each(Object.keys(does))('against a %s, started before, with or after it', name => {
