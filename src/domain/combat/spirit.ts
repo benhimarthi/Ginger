@@ -5,7 +5,7 @@ import { clamp } from '../math';
 const GAINS = { hit: .009, block: .04, parry: .16, dodge: .1, hurt: .004 } as const;
 
 /** What a dash in the middle of a combination takes, so that another one can follow. */
-export const LINK = .2;
+export const LINK = 1 / 3;
 
 export class Spirit {
   /** 0 to 1. */ level = 0;
