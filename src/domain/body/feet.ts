@@ -46,6 +46,12 @@ export class Feet {
   /** Where the last step before a leap has to land, in time to push off. */
   mark: number | null = null;
   /** He stands with his feet wide apart, one ahead of the other. */
+  /** One of them is busy kicking: the other one stays where it is. */
+  firm = false;
+  /** He moves in his fighting stance: the foot on the side he goes to steps first, the other one follows, and they never pass each other. */
+  shuffles = false;
+  /** How much further apart than usual. */
+  broad = 1;
   get wide() { return this.wide_; }
   set wide(on: boolean) { if (on !== this.wide_) this.shifts = true; this.wide_ = on; }
   private wide_ = false; private shifts = false;
@@ -143,7 +149,7 @@ export class Feet {
 
   private advanceGait(c: Frame) {
     const was = this.moving, [a, b] = this.list;
-    this.moving = c.grounded && !c.stay && c.speed > (was ? .12 : .3);
+    this.moving = c.grounded && !c.stay && !this.shuffles && c.speed > (was ? .12 : .3);
     if (!this.moving) return;
     if (!was) {
       // Start with the trailing foot, or carry on if one is already in the air.
@@ -182,11 +188,12 @@ export class Feet {
     }
     // Keep aiming at where the body will be, so the foot lands under it.
     if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * (lerp(.08, lerp(.16, .11, c.sprint), r) - AHEAD * c.duck);
+    if (this.shuffles) q.to = this.post(i, c, (1.5 - Math.min(1, q.t)) * q.dur);
     // Never onto a wall: stop short of it.
     const wall = wallAhead(this.ground, c.x, c.dir, 1.2).d; if (wall < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, wall - F.toe - .03);
     // Nor over a deep edge: the last step is on it, then the body goes over.
     const edge = edgeAhead(this.ground, c.x, c.dir, 1.2); if (edge < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, edge - .06);
-    const strike = (c.vx * f < 0 ? -22 * clamp(-c.vx * f - .1, 0, 1) : lerp(18, 4, r) * clamp(c.vx * f / 1.2, 0, 1)) * RAD; // going backwards the toes come down first
+    const strike = (c.vx * f < 0 ? -22 * clamp(-c.vx * f - .1, 0, 1) : lerp(18, 4, r) * clamp(c.vx * f / 1.2, 0, 1)) * (this.shuffles ? .3 : 1) * RAD; // going backwards the toes come down first
     q.strike = strike;
     if (q.t >= 1) { this.plant(i, q.to, strike); return; }
     const slope = this.slopeAt(q.to), end = this.roll(q.to, strike, slope), t = q.t, dy = end.y - q.from.y;
@@ -214,15 +221,23 @@ export class Feet {
     q.ankle = this.clear(q.ankle, q.pitch + q.slope);
   }
 
+  /** Where a foot belongs in the fighting stance, `ahead` seconds from now. */
+  private post(i: number, c: Frame, ahead: number) { const [a, b] = this.list, front = (a.x - b.x) * c.facing >= 0 ? 0 : 1; return c.x + c.vx * ahead + c.facing * APART[i === front ? 0 : 1] * this.broad; }
+  private shuffle(c: Frame) {
+    if (!c.grounded || c.stay || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
+    const goes = c.speed > .15 ? c.dir : 0, off = this.list.map((q, i) => { const d = this.post(i, c, 0) - q.x; return Math.abs(d) + (goes && d * goes > 0 && (q.x - this.list[1 - i].x) * goes > 0 ? .04 : 0); }), i = off[0] > off[1] ? 0 : 1;
+    if (off[i] > (this.firm ? .3 : goes ? .1 : .06)) this.lift(i, clamp(.2 - .035 * c.speed, .1, .2) * Math.sqrt(c.heavy), this.post(i, c, .2));
+  }
   /** Standing: if a foot is no longer where the body needs it, take a step. */
   private keepBalance(c: Frame) {
+    if (this.shuffles) { this.shuffle(c); return; }
     const [a, b] = this.list, f = c.facing;
     this.stepRest -= c.dt;
     // Going down the foot slides back at once; coming up it stays until the hips are half way.
     this.knelt = c.kneel > this.wasKneel + 1e-5 && c.kneel > .02 || this.knelt && c.kneel > .45; this.wasKneel = c.kneel;
-    if (!c.grounded || c.stay || this.moving || this.stepRest >= 0 || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
+    if (!c.grounded || c.stay || this.firm || this.moving || this.stepRest >= 0 || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
     const front = (a.x - b.x) * f >= 0 ? 0 : 1, kneeling = this.knelt, home = (i: number) => {
-      const x = c.x + f * APART[i === front ? 0 : 1]; if (this.wide_ && !kneeling && Math.abs(this.ground(x) - this.ground(c.x)) < .14) return x; // not over an edge or on another stair
+      const x = c.x + f * APART[i === front ? 0 : 1] * this.broad; if (this.wide_ && !kneeling && Math.abs(this.ground(x) - this.ground(c.x)) < .14) return x; // not over an edge or on another stair
       return c.x + f * (i === front ? .11 : kneeling ? KNEELS : -.1);
     };
     const off = this.list.map((q, i) => Math.abs(home(i) - q.x)), worst = off[0] > off[1] ? 0 : 1;

@@ -106,7 +106,9 @@ const READY: Shape = { tilt: 13, rel: [7, 6, 5], head: -26, thigh: [57, -8], kne
 /** How far the chest leans forward behind a gun, rad. */
 const LEANS = 5 * RAD;
 /** And how far his knees give there, as a share of a crouch. */
-const SQUATS = .22;
+/** Shuffling in a fight: m/s, and with the run button. */
+const STRAFE = [1.5, 2.3];
+const SQUATS = .22, /** Lower still with his fists up. */ FIGHTS = .42;
 /** Walking backwards behind it, and as fast as he can, m/s. */
 const BACKS = [1.05, 1.9]; /** Within so many m of somebody he fights he keeps his eyes on him. */
 const FACES = 3.6;
@@ -456,12 +458,15 @@ export class Body {
 
   /** Pointing a gun one way he walks the other way backwards. */
   get backing() { return this.backs; }
+  /** In a fight he does not walk or run but shuffles, forwards and backwards, in his stance. */
+  private strafes = false;
   private backs = false; private wants = 0;
   /** He points his gun, or has only just shot. */
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
     const { input } = this, { move } = input; this.wants = move; this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
+    this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
     this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.fistsOn(dt); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
   }
@@ -478,17 +483,20 @@ export class Body {
   /** Face to face with somebody, and not on the run: to duck is only to duck. */
   private get spars() { const { fists, rival: r, input } = this; return fists.busy || this.backs || fists.engaged && !!r && !r.down && Math.abs(r.x - this.x) < 1.8 && Math.max(input.run, input.sprint) < .5; }
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
+  private squared = false;
   private squareUp(dt: number) {
+    this.squared = false;
     const { input, fists, rival: r } = this, f = (this.spun ? -this.facing : this.facing) as Facing;
     if (input.flip && this.fighting) { input.flip = false; const way = this.wants * f > .3 ? 'in' : 'back'; if (fists.dodge(way)) this.drive(f * (way === 'in' ? 1.2 : -3)); }
     if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
     const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && Math.abs(r!.belly.y - this.height.x) < 1;
     if (spec) {
       input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;
-      if (lands !== null && near && d < (spec.spins ? 2.4 : 1.6)) { const v = clamp((d - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
+      if (lands !== null && near && d < (spec.spins ? 2.4 : 1.6)) { const v = clamp(((r!.x - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
     // As long as the other one lives and is near, he never shows him his back, however fast he goes.
     const fights = !!r && this.upright && (fists.engaged || r.hostile) && Math.abs(r.belly.y - this.height.x) < 1 && !input.jump && !input.charge;
+    this.squared = fights && Math.abs(d) < FACES;
     if (fights && d < -.25 && d > -FACES && input.move * f >= 0 && !fists.busy) { if (this.vx * f > 3.5) { input.move = 0; return false; } this.turnBack(); return input.move * f > 0; }
     return fights && d > 0 && d < FACES && input.move * f < 0;
   }
@@ -503,12 +511,16 @@ export class Body {
   private spinRound(to: boolean) { if (to !== this.spun) { this.spun = to; this.turnBack(); } }
   /** Somebody to fight is within reach: some buttons mean something else then. */
   get fighting() { const { rival: r, fists } = this; return this.mayFight && this.upright && !!r && !r.down && (r.hostile || fists.engaged) && Math.abs(r.x - this.x) < 2.4; }
+  private leapt = false;
+  /** His legs were taken from under him: deep down on them, and up again. */
+  sag() { if (this.grounded) this.absorb = 1; }
   private fistsOn(dt: number) {
     if (!this.mayFight || !this.upright) this.spinRound(false);
     const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick, asks = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (!this.mayFight) { fists.rest(dt); return; }
     const d = r ? (r.x - this.x) * this.facing : 9; if ((asks || input.guard) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
     if (asks) fists.press(asks); if (both) fists.press('kick'); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
-    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: input.guard || this.backs && !this.driven, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r }); this.spinRound(fists.turned);
+    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: input.guard || this.backs && !this.driven, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, high: input.up && this.grounded, low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) }); this.spinRound(fists.turned);
+    if (fists.blow?.leaps && !this.leapt && fists.doing === 'hold' && this.grounded && this.upright) { this.grounded = false; this.vx = this.lastVx = this.facing * .9; this.height.v = 3.3; this.flight = { since: 0, left: .6, lead: -1 }; this.footwork.leaveGround(); this.leapt = true; } if (!fists.busy) this.leapt = false; // off the ground with it
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
   readonly guns = [new Gun(PISTOL, [LASER]), new Gun(CARBINE, [SCOPE]), new Gun(SHOTGUN), new Gun(AK47, [LASER]), new Gun(RPG)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
@@ -616,7 +628,7 @@ export class Body {
   /** What keeps his hands for longer; after that it stays away. */
   private get handsFull() { return !this.hook.free || this.input.aiming || this.line.wanted || !!(this.taut || this.swing || this.cling || this.along || this.glide || this.zip || this.rungs || this.creep || this.hang || this.swim) || !this.arms; }
   private act(dt: number) {
-    this.footwork.wide = !!this.post && !this.post.hauled && !this.input.move && Math.abs(this.vx) < .5 || (this.gun.raised && this.gun.drawn && this.gun.carried < .5 || this.toss.busy && this.toss.held || this.fists.up > .3 && !this.fists.kicks) && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
+    this.footwork.firm = !!this.fists.blow?.leg; this.footwork.shuffles = this.strafes; this.footwork.broad = lerp(1, 1.4, this.fists.up); this.footwork.wide = !!this.post && !this.post.hauled && !this.input.move && Math.abs(this.vx) < .5 || (this.gun.raised && this.gun.drawn && this.gun.carried < .5 || this.toss.busy && this.toss.held || this.fists.up > .3 && !this.fists.kicks) && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
     this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = this.slammed = 0; this.torn = this.slipped = null; this.skids = false;
     this.time += dt; this.decks.settle(this.height.x); this.squeeze();
     this.followTargets(dt);
@@ -1093,7 +1105,8 @@ export class Body {
     const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
     const holds = this.arms < 2 ? lerp(1, ONE_HOLD, scramble) : 1, hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
     this.settling &&= this.grounded && this.absorb > SETTLED && this.jumpT < 0;
-    const want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease * holds * (1 - .5 * smooth(this.wading / STAND)) : this.pull;
+    let want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease * holds * (1 - .5 * smooth(this.wading / STAND)) : this.pull;
+    if (this.squared && this.grounded) want = clamp(want, -STRAFE[1], STRAFE[1]) * (Math.max(input.run, input.sprint) > .5 ? 1 : STRAFE[0] / STRAFE[1]);
     // In the air there is little to push against, and nothing at all that slows down a body flying the way it wants to go.
     const grip = !this.grounded && (this.flight.over || this.flight.free) ? 0 : (this.grounded ? (Math.abs(want) < Math.abs(this.vx) ? 7 : 5.5) : want * this.vx > 0 && Math.abs(want) < Math.abs(this.vx) ? .2 : 1.5) * this.agility * hz * (1 - .7 * this.stun) * (this.burst && this.grounded ? 1 + .35 * this.bursting : 1);
     this.stun = Math.max(0, this.stun - dt * 1.3);
@@ -1111,7 +1124,7 @@ export class Body {
     this.behindT = !manual && aim && this.grounded && (aim.x - this.x) * this.facing < -.3 ? this.behindT + dt : 0;
     if (this.behindT > .25) { this.flip(); this.behindT = 0; }
 
-    const facing = this.facing, speed = Math.abs(this.vx), ahead = this.backs || this.gun.drawn && this.vx * facing < -.1 ? 0 : 1 /* the measured movements only go forward */, drive = speed / ease; // the same effort, whatever speed it gives
+    const facing = this.facing, speed = Math.abs(this.vx), ahead = this.backs || this.strafes || this.gun.drawn && this.vx * facing < -.1 ? 0 : 1 /* the measured movements only go forward */, drive = speed / ease; // the same effort, whatever speed it gives
     // Crouched on purpose: standing it goes down on a knee, moving it creeps or scurries.
     const duck = clamp(this.duck.step(input.crouch && this.grounded && this.jumpT < 0 && !this.sliding ? 1 - scramble : 0, 2.6 * hz, 1, dt), 0, 1);
     const kneel = clamp(this.kneel.step(duck > .3 && input.crouch && !manual && !this.pull && speed < .3 && this.roomToKneel() ? 1 : 0, 2 * hz, 1, dt), 0, 1);
@@ -1833,7 +1846,7 @@ export class Body {
     const { facing: f, run: r, still, hz, dt } = c, { footwork: feet, input } = this, jumping = this.jumpT >= 0;
     const planted = feet.planted;
     const footing = this.sliding ? (this.floor.reset(this.ground(this.x)), this.floor.x) : this.floor.step(!this.grounded ? this.ground(this.x) : feet.moving ? feet.path(this.x + this.vx * .05) : feet.footing(), feet.moving ? 6 : 3, 1, dt);
-    const crouch = this.crouch.step(input.crouch ? 1 : Math.max(c.scramble * lerp(.95, .45, clamp((Math.abs(slopeOf(this.ground, this.x)) - HOLD) / .5, 0, 1)), jumping ? (Math.abs(this.vx) > LEAP ? .3 + .4 * this.charge : 1 + .25 * this.charge) : Math.max(this.stun * .35, this.footwork.wide || this.backs ? SQUATS : 0), this.absorb), (jumping || this.absorb ? 4.5 : 2.4) * hz, .95, dt);
+    const crouch = this.crouch.step(input.crouch ? 1 : Math.max(c.scramble * lerp(.95, .45, clamp((Math.abs(slopeOf(this.ground, this.x)) - HOLD) / .5, 0, 1)), jumping ? (Math.abs(this.vx) > LEAP ? .3 + .4 * this.charge : 1 + .25 * this.charge) : Math.max(this.stun * .35, this.footwork.wide || this.backs ? lerp(SQUATS, FIGHTS, this.fists.up) : 0), this.absorb), (jumping || this.absorb ? 4.5 : 2.4) * hz, .95, dt);
     const lean = this.lean.step(
       this.leaping ? airLean(this.flight) : clamp(this.vx * f * .035, -.08, .05) + r * .13 + clamp(c.accel * f * .022, -.16, .16) + crouch * .42 + c.duck * .24 * (1 - still) + c.kneel * .32 + c.burst * .75 + (this.touch ? 1.2 : this.slam * (this.catch === 'hands' ? 1.25 : .85)) + this.stun * .15 + (this.grounded ? 0 : this.holding ? -.25 : airLean(this.flight)), (this.touch ? 6.5 : c.burst ? 5 : this.grounded && !this.slam ? 2.2 : this.holding ? 5 : 3.5) * hz, .8, dt);
     const breath = Math.sin(this.time * 1.7) * .012 * (still * .7 + .3);
@@ -1872,12 +1885,13 @@ export class Body {
       offset.x = clamp(offset.x + mx, -.26, .26);
       offset.y = clamp(offset.y + my, .4 - (baseY - footing), .07);
       // Deep down, the hips must stay behind the feet or the knees would go into the floor.
-      if (planted.length && !feet.moving) {
+      const goes = feet.moving || this.strafes && Math.abs(this.vx) > .3; // under way the hips are over where he is going, not between his feet
+      if (planted.length && !goes) {
         const deep = clamp((.75 - (baseY + offset.y - footing)) / .25, 0, 1);
         const over = (this.x + offset.x - middle) * f + .1 * deep;
         if (deep > 0 && over > 0) offset.x -= f * over * deep;
       }
-      if (feet.moving) offset.x = offset.x * .5 + f * c.burst * .08; // bursting off, the hips drive forward over the foot that pushes
+      if (goes) offset.x = offset.x * .5 + f * c.burst * .08; // bursting off, the hips drive forward over the foot that pushes
     }
     // Whatever bending could not reach, walking must.
     const pulled = Object.keys(this.reach).some(k => !k.startsWith('foot')), gap = Math.abs(leftover.x);

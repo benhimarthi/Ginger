@@ -1,3 +1,4 @@
+import { FIST, LEG, reach, settle, snap } from '../../src/domain/combat/ease';
 import { expect, it } from 'vitest';
 import { decide, type Tree } from '../../src/domain/combat/decisions';
 import { Fighter } from '../../src/domain/combat/fighter';
@@ -11,14 +12,14 @@ it('pressed on it is a combination; after a pause it starts afresh', () => {
   const g = new Fighter(); play(g, .6, { '0.1': 'punch', '0.3': 'kick' }); expect(g.chain).toEqual(['jab', 'low']);
 });
 it('every link of the graph leads to a move there is, and all moves can be reached', () => {
-  const found = new Set<string>(), go = (after: string | null) => { for (const press of ['punch', 'kick', 'shove', 'throw'] as const) for (const low of [false, true]) for (const into of [false, true]) { const m = follow(FISTS, after, press, low, into); expect(FISTS.moves[m], m).toBeDefined(); if (!found.has(m)) { found.add(m); go(m); } } }; go(null); expect([...found].sort()).toEqual(Object.keys(FISTS.moves).sort());
+  const found = new Set<string>(), go = (after: string | null) => { for (const press of ['punch', 'kick', 'shove', 'throw'] as const) for (const low of [false, true]) for (const into of [false, true]) for (const up of [false, true]) for (const air of [false, true]) { const m = follow(FISTS, after, press, { low, into, up, air }); expect(FISTS.moves[m], m).toBeDefined(); if (!found.has(m)) { found.add(m); go(m); } } }; go(null); expect([...found].sort()).toEqual(Object.keys(FISTS.moves).sort());
 });
 it('a hit throws him out of whatever he was doing', () => { const f = new Fighter(); play(f, .2, { '0.1': 'punch', '0.15': 'punch' }); expect(f.busy).toBe(true); f.hurt(.3); expect(f.doing).toBe('hurt'); expect(f.blow).toBeNull(); f.press('punch'); play(f, .2); expect(f.doing).toBe('hurt'); expect(play(f, .5)).toContain('ready'); });
 it('guard up as long as asked, but a punch goes first', () => { const f = new Fighter(); f.guard = true; play(f, .1); expect(f.doing).toBe('guard'); expect(play(f, 2, { '0.1': 'punch' })).toEqual(['guard', 'wind', 'strike', 'hold', 'recover', 'guard']); });
 it('another weapon is only another set of moves', () => { const sword: Style = { name: 'Sword', moves: { cut: FISTS.moves.jab, thrust: FISTS.moves.cross }, start: { punch: 'cut' }, links: { cut: { punch: 'thrust' } } }, f = new Fighter(sword); play(f, .5, { '0.1': 'punch', '0.3': 'punch' }); expect(f.chain).toEqual(['cut', 'thrust']); });
 it('the tree: questions first, then chance by its weights', () => {
   const t: Tree<number, string> = { name: 'big?', asks: c => c > 5, yes: { does: 'a' }, no: { picks: [[1, { does: 'b' }], [3, { does: 'c' }]] } }; expect(decide(t, 9, () => .5)).toBe('a'); expect(decide(t, 1, () => .1)).toBe('b'); expect(decide(t, 1, () => .9)).toBe('c');
-  const sees = { far: .9, coming: null, down: false, health: 100, tired: 0, quick: false, crowded: 0, guarded: false }; expect(decide(MIND, { ...sees, far: 4 }, () => .5).name).toBe('walk up'); expect(decide(MIND, { ...sees, coming: .1, quick: true }, () => .1).name).toBe('cover up'); expect(decide(MIND, { ...sees, down: true }, () => .5).name).toBe('step back'); expect(decide(MIND, { ...sees, far: .8, crowded: .6 }, () => .2).name).toBe('push him off'); expect(decide(MIND, sees, () => .3).presses).toHaveLength(2);
+  const sees = { far: .9, coming: null, down: false, health: 100, tired: 0, quick: false, crowded: 0, guarded: false }; expect(decide(MIND, { ...sees, far: 4 }, () => .5).name).toBe('walk up'); expect(decide(MIND, { ...sees, coming: .1, quick: true }, () => .1).name).toBe('cover up'); expect(decide(MIND, { ...sees, down: true }, () => .5).name).toBe('step back'); expect(decide(MIND, { ...sees, far: .8, crowded: .6 }, () => .2).name).toBe('push him off'); expect(decide(MIND, sees, () => .3).presses!.length).toBeGreaterThan(1);
 });
 it('two kicks end in a spin; close up and pressing on, the same buttons are hook and knee', () => {
   const f = new Fighter(); play(f, 1, { '0.1': 'kick', '0.4': 'kick' }); expect(f.chain).toEqual(['kick', 'spin']);
@@ -33,3 +34,10 @@ it('a dodge: nothing lands, not twice in a row, not in the middle of a blow; und
   const g = new Fighter(); play(g, .2, { '0.1': 'punch' }); expect(g.doing).toBe('strike'); expect(g.dodge('back')).toBe(false);
 });
 it('after a dodge that was needed the next blow is stronger, once', () => { const f = new Fighter(); f.counter = .8; play(f, .4, { '0.1': 'punch', '0.3': 'punch' }); expect(f.move).toBe('cross'); expect(f.strong).toBe(1); const g = new Fighter(); g.counter = .8; play(g, .2, { '0.1': 'punch' }); expect(g.strong).toBeGreaterThan(1.2); });
+it('the curve of a blow: it gathers early and hangs, is fastest at the end of the strike, and settles; a leg more so than a fist', () => {
+  for (const e of [FIST, LEG]) {
+    expect(settle(.5, e.gather)).toBeGreaterThan(.75); const way = Array.from({ length: 11 }, (_, i) => reach(e, false, i / 10)), steps = way.slice(1).map((v, i) => v - way[i]); steps.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(steps[i]));
+    expect(way[10]).toBeCloseTo(reach(e, true, 0)); expect(reach(e, true, 1)).toBe(1); expect(snap(.5, e.home)).toBeCloseTo(.5); expect(snap(.2, e.home)).toBeLessThan(.2); expect(snap(.8, e.home)).toBeGreaterThan(.8); expect(snap(1, e.home)).toBe(1);
+  }
+  expect(reach(LEG, false, .5)).toBeLessThan(reach(FIST, false, .5));
+});

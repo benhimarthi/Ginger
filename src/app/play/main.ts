@@ -132,7 +132,7 @@ canvas.addEventListener('pointerdown', e => controls.held.hook || controls.held.
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
 /** A dash button counts down the seconds until it works again. */
 const dash = (k: 'forth' | 'back', name: string) => { const wait = brain.waits[k]; put('k-' + k, wait ? Math.ceil(wait) + ' s' : name); $(k).classList.toggle('wait', wait > 0); };
-const DOES = { rest: 'at rest', ready: 'ready', guard: 'guard up', wind: 'drawing back', strike: 'striking', hold: 'striking', recover: 'coming back', dodge: 'dodging', hurt: 'hit' }, MOVES: Record<string, string> = { body: 'body blow', low: 'low kick', spin: 'spinning kick', shove: 'push' };
+const DOES = { rest: 'at rest', ready: 'ready', guard: 'guard up', wind: 'drawing back', strike: 'striking', hold: 'striking', recover: 'coming back', dodge: 'dodging', hurt: 'hit' }, MOVES: Record<string, string> = { body: 'body blow', low: 'low kick', spin: 'spinning kick', shove: 'push', high: 'high kick', fly: 'flying kick', rise: 'leaping uppercut' };
 function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected. Start opens and closes this menu.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'

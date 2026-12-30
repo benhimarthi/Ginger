@@ -28,7 +28,7 @@ export class Fighter {
   /** It has hit something. */
   met = false;
   /** Kept up by himself: behind his arms. */
-  guard = false; low = false; into = false; dazed = 0; /** How much longer than usual everything takes him. */ pace = 1;
+  guard = false; low = false; into = false; up_ = false; air = false; dazed = 0; /** How much longer than usual everything takes him. */ pace = 1;
   /** Seconds since the last blow, given or taken. */
   since = 99;
   private asked: Press | null = null; private left = 0; private idle = 99;
@@ -62,7 +62,7 @@ export class Fighter {
   /** After a dodge that was needed, the next blow is stronger. */
   counter = 0; strong = 1;
   begin() {
-    if (this.idle > LINKS) this.chain = []; this.move = follow(this.style, this.chain.at(-1) ?? null, this.asked!, this.low, this.into); this.strong = this.counter > 0 ? 1.35 : 1; this.counter = 0; if (!this.style.links[this.chain.at(-1) ?? '']?.[this.asked!]) this.chain = [];
+    if (this.idle > LINKS) this.chain = []; this.move = follow(this.style, this.chain.at(-1) ?? null, this.asked!, { low: this.low, into: this.into, up: this.up_, air: this.air }); this.strong = this.counter > 0 ? 1.35 : 1; this.counter = 0; if (!this.style.links[this.chain.at(-1) ?? '']?.[this.asked!]) this.chain = [];
     this.chain.push(this.move); this.asked = null; this.met = false; this.since = this.idle = 0;
   }
   forget() { this.move = this.asked = null; this.chain = []; this.met = false; }

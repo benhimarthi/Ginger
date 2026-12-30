@@ -303,6 +303,8 @@ export class Puppet {
     const i = LIMB(side) + (knee ? 0 : leg ? 1 : 4), q = this.parts[i], a = q.getPosition(), b = this.far(i), u = q.getLinearVelocityFromWorldPoint(b), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, on = leg ? .1 : .05;
     return { from: { x: a.x, y: a.y }, to: { x: b.x + (b.x - a.x) / l * on, y: b.y + (b.y - a.y) / l * on }, v: Math.hypot(u.x, u.y) };
   }
+  /** His feet are gone from under him: down on one knee. */
+  swept() { if (this.state === 'up') { this.knee = Math.max(this.knee, .9); this.brain.fists.hurt(.6); this.brain.sag(); } }
   /** Somebody has hold of him, and throws him. */
   grabbed(hurts: number) { const damage = Math.round(hurts / this.brain.heavy ** .5); this.unhurt = 0; this.health = Math.max(0, this.health - damage); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; this.fall(0); this.last.result = 'thrown'; return damage; }
   /** Carried by the chest to there; and let go. */

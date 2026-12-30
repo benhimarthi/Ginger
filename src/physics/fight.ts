@@ -1,5 +1,6 @@
 /** Everybody who can shoot or be shot, and the bullets between them. Each body has its own world of rigidbodies; the bullets go through all of them. */
 import { clamp, type Vec } from '../domain/math';
+import type { Facing } from '../domain/math';
 import type { Rival } from '../domain/body/fists';
 import type { Sparring } from '../domain/combat/sparring';
 import { Shots, type Met } from '../domain/shots';
@@ -68,7 +69,7 @@ export class Fight {
     this.throws();
     for (const b of this.blows) b.age += dt; this.blows = this.blows.filter(b => b.age < .25);
     this.all.forEach((me, by) => {
-      const { fists, facing: f } = me.brain, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); this.pace.delete(me); return; } const { from: root, to: tip, v: now } = me.limb(spec.leg, side, spec.knee), v = Math.max(now, this.pace.get(me) ?? 0), long = Math.hypot(tip.x - root.x, tip.y - root.y) || 1, to = { x: tip.x + (tip.x - root.x) / long * BULK, y: tip.y + (tip.y - root.y) / long * BULK }, from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
+      const { fists } = me.brain, f = me.brain.facing * (fists.turned ? -1 : 1) as Facing /* he can kick behind him */, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); this.pace.delete(me); return; } const { from: root, to: tip, v: now } = me.limb(spec.leg, side, spec.knee), v = Math.max(now, this.pace.get(me) ?? 0), long = Math.hypot(tip.x - root.x, tip.y - root.y) || 1, to = { x: tip.x + (tip.x - root.x) / long * BULK, y: tip.y + (tip.y - root.y) / long * BULK }, from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
       // An uppercut: also the way the fist itself went since the last step, and once it is up, the whole arm.
       this.pace.set(me, v); const was = this.tips.get(me); this.tips.set(me, to); const lines: Vec[] = spec.path === 'rising' ? [from, ...(was ? [was] : []), ...(fists.doing === 'hold' ? [root] : [])] : [from];
       let best: { q: Puppet; part: number; t: number; from: Vec } | null = null; for (const from of lines) for (const q of this.all) if (q !== me && this.awake(q) && (!by || q === this.all[0])) { const m = q.between(from, to, true); if (m && (spec.path !== 'rising' || m.part === 4 || fists.doing === 'hold') /* on its way up only the chin counts */ && (!best || m.t < best.t)) best = { q, from, ...m }; } if (!best) return;
@@ -76,7 +77,7 @@ export class Fight {
       if (spec.grabs) { const { q } = best; if (q.state !== 'up' || !q.brain.upright) return; fists.land(); this.calm.delete(q); const damage = q.grabbed(spec.damage * fists.power); this.holds.push({ by: me, q, f }); this.blows.push({ at: q.centre(3), by, who: q, damage, blocked: false, push: spec.push, age: 0 }); if (!by) this.last = { who: q, part: 3, damage, down: true, dead: q.dead, age: 0, blocked: false }; return; }
       const { q, part, t, from: o } = best, at = { x: o.x + (to.x - o.x) * t, y: o.y + (to.y - o.y) * t }, power = fists.power * clamp(v / spec.speed, .5, 1.15), blocked = q.state === 'up' && q.brain.fists.guards && q.brain.facing !== f && part <= 4;
       const a = Math.atan2(spec.lifts, 1), dir = { x: Math.cos(a) * f, y: Math.sin(a) }, push = spec.push * power; fists.touch(at); this.calm.delete(q); me.jarred(spec.leg, side, { x: -dir.x * push * .12, y: -dir.y * push * .12 });
-      const damage = q.struckBy(part, at, dir, push, spec.damage * power, blocked, spec.drives); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0 }); if (!by && spec.damage) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
+      const damage = q.struckBy(part, at, dir, push, spec.damage * power, blocked, spec.drives); if (spec.sweeps && !blocked) q.swept(); if (!me.brain.grounded) me.brain.bump(0, me.brain.vx * .2); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0 }); if (!by && spec.damage) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
     });
   }
   /** Nobody walks through anybody: they stop at each other, and at a run he knocks the other one back. */
@@ -89,7 +90,7 @@ export class Fight {
       if (over <= 0) continue;
       if (rises(q)) { a.bump(-way * Math.min(over, 2.5 * dt), 0); continue; } if (rises(me)) { b.bump(way * Math.min(over, 2.5 * dt), 0); continue; } // room to get up
       this.calm.delete(q); const u = (a.vx - b.vx) * way, by = Math.min(over, 5 * dt) / 2, v = u > 0 ? (a.vx + b.vx) / 2 : null;
-      if (u > RAMS) { const c = q.centre(3); this.last = null; q.struckBy(3, { x: c.x - way * .1, y: c.y }, { x: way, y: .1 }, 22 * u, u, false); a.bump(-way * by, a.vx * .35); a.stun = Math.max(a.stun, .35); this.blows.push({ at: c, by: 0, who: q, damage: 0, blocked: false, push: 22 * u, age: 0 }); continue; }
+      if (u > RAMS && !a.fists.busy) { const c = q.centre(3); this.last = null; q.struckBy(3, { x: c.x - way * .1, y: c.y }, { x: way, y: .1 }, 22 * u, u, false); a.bump(-way * by, a.vx * .35); a.stun = Math.max(a.stun, .35); this.blows.push({ at: c, by: 0, who: q, damage: 0, blocked: false, push: 22 * u, age: 0 }); continue; }
       a.bump(-way * by, v ?? a.vx); b.bump(way * by, v ?? b.vx);
     }
   }
