@@ -5,7 +5,7 @@ import { OFF, type Surface } from './cling';
 import type { Corner } from './hang';
 
 /** Something to catch. He swings on a ring; to a corner or a bare surface he is pulled. `way` leads into the wall. */
-export interface Anchor extends Vec { corner?: Corner; surface?: Surface; /** A spot on the ground: he is dragged there. */ floor?: true; /** Hooked in flight: it only slings him on. */ sling?: true; way?: 1 | -1 }
+export interface Anchor extends Vec { corner?: Corner; surface?: Surface; /** A spot on the ground: he is dragged there. */ floor?: true; /** Hooked in flight: it only slings him on. */ sling?: true; /** Somebody to fight: that one is dragged here. */ foe?: true; way?: 1 | -1 }
 /** Where the shoulders are pulled to. */
 export const pulledTo = ({ x, y, corner: c, surface, way }: Anchor): Vec => (c ? { x: c.edge - c.way * .25, y: c.top - .5 } : surface === 'wall' ? { x: x - way! * OFF.wall, y: y - .2 } : { x, y: y - .5 });
 /** How far it reaches from the shoulders, and how far to the side at most compared with up when he swings on it. */

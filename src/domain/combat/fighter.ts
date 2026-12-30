@@ -81,7 +81,10 @@ export class Fighter {
   /** Knocks the next blow aside: head high, or lower. False: he cannot, right now. */
   high = true;
   parry(high: boolean) { if (!this.dodge('spot')) return false; this.high = high; this.machine.go('parry'); return true; }
-  parries(b: Blow) { return this.doing === 'parry' && !this.evaded && this.t < MEETS && !b.grabs && !b.knee && !b.flips && b.aim !== 'shin'; }
+  /** In time to knock aside whatever comes, or to get out of its way. */
+  get wards() { return this.doing === 'parry' && !this.evaded && this.t < MEETS; }
+  get eludes() { return this.doing === 'dodge' && this.t < SLIPS; }
+  parries(b: Blow) { return this.wards && !b.grabs && !b.knee && !b.flips && b.aim !== 'shin'; }
   /** It was in time. */
   evaded = false; /** On his way past the other one, to behind him. */ passing = false; /** From there his next blow is a big one, for so long, s; and this one is. */ lurks = 0; big = false;
   evade() { this.evaded = true; this.rests = 0; this.counter = .8; }

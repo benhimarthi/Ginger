@@ -41,7 +41,7 @@ import { climb, scale, vault, vaultLanding, type Move } from './moves';
 import { Roll, type Manner } from './roll';
 import { Rungs } from './rungs';
 import { Swing } from './swing';
-import { drags, swoops, pulledTo, pullsTo, type Anchor } from './aim';
+import { drags, swoops, pulledTo, pullsTo, type Anchor, sees } from './aim';
 import { Cling } from './cling';
 import { Tow } from './tow';
 import { Line, WEAR } from './line';
@@ -103,6 +103,8 @@ const FIERCE = 2, NEEDS = .75, WAITS = 5;
 /** So far a hook comes out before it gives way, m. */
 const LOOSE = .09;
 const CHOOSE = .16;
+/** Somebody can be caught with the hook from this near to this far away, m; and in a fight he has to wait so long until he throws it again, s. */
+const SNARES = { near: 1.05, far: 6.5, again: 8 };
 /** Ready to throw the hook and go with it. */
 const READY: Shape = { tilt: 13, rel: [7, 6, 5], head: -26, thigh: [57, -8], knee: [46, 24], foot: [0, 0], arm: [70, 62], elbow: [16, 26] };
 /** Leaning back with all his weight on the line. */
@@ -302,7 +304,7 @@ export class Body {
   /** The dash button pressed last, how long ago, and whether twice; `ask` is how long it still counts. */
   private tap = { way: 0, t: 9, twice: false, ask: 0 };
   /** Seconds until each dash can be used again, and how long that takes. */
-  readonly waits = { forth: 0, back: 0 };
+  readonly waits = { forth: 0, back: 0, /** In a fight the hook too. */ hook: 0 };
   dashWait = 10;
   private rollLoss = 0;
   private ducking = false;
@@ -476,10 +478,10 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
+    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.tend(dt); if (this.tug) { input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
-    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.fistsOn(dt); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
+    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.fistsOn(dt); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
   }
   // ---------- bare hands ----------
   readonly fists = new Fists(); /** The one he would hit. */ rival: Rival | null = null;
@@ -496,6 +498,8 @@ export class Body {
   /** A blow on his guard. A hard one makes him slide, the further the harder it was; for a light one he only steps back. */
   braceFor(v: number, guarded = true) { this.guarded = guarded; if (!this.upright || !this.grounded || Math.abs(v) < SKIDS) return false; if (Math.abs(v) > Math.abs(this.pushed)) this.pushed = clamp(v, -5, 5); this.driven = 0; return true; }
   private guarded = true;
+  /** Dragged along by somebody, m/s: his shoes slide over the ground. 0 = let go. */
+  hauled(v: number) { this.guarded = false; this.pushed = this.driven = 0; if (this.upright) { this.pushed = v; if (!v) { this.vx = this.lastVx = 0; } } }
   private skidBack(dt: number) {
     const { input } = this; if (!this.upright || !this.grounded || this.duck.x > .7 || Math.abs(this.pushed) <= STOPS * dt) { this.pushed = 0; this.footwork.stopSliding(); return false; }
     input.move = input.run = input.sprint = 0; input.jump = input.charge = input.flip = false; this.vx = this.pushed; this.pushed -= Math.sign(this.pushed) * STOPS * dt; return true;
@@ -506,7 +510,7 @@ export class Body {
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
   private squared = false;
   private onto: number | null = null;
-  private parryOn() { const { input, fists, rival: r } = this; if (input.parry && this.fighting && fists.parry(!r?.coming || r.coming.aim === 'head')) this.driven = 0; input.parry = false; }
+  private parryOn() { const { input, fists, rival: r } = this; if (input.parry && (this.fighting || this.duels && this.mayFight && this.upright) && fists.parry(!r?.coming || r.coming.aim === 'head')) this.driven = 0; input.parry = false; }
   /** Every other time he bends under a punch instead of leaning back from it. */
   private ducks = false;
   /** Past the other one, to behind him, and how far that is. False: there is no room. */
@@ -515,7 +519,7 @@ export class Body {
   private squareUp(dt: number) {
     this.squared = false;
     const { input, fists, rival: r } = this, f = this.facing;
-    if (input.flip && this.fighting) { input.flip = false; const to = this.wants * f, way = to > .3 ? 'in' : to < -.3 ? 'back' : 'spot', on = r?.coming; this.ducks = !this.ducks; if (fists.dodge(way, on?.aim === 'shin' ? 'lift' : (on ? on.aim === 'head' && (on.leg || this.ducks) : this.ducks) ? 'duck' : 'sway') && way !== 'spot') this.drive(f * (way === 'in' ? 1.2 : -3)); }
+    if (input.flip && (this.fighting || this.incoming !== null && this.mayFight && this.upright)) { input.flip = false; const to = this.wants * f, way = to > .3 ? 'in' : to < -.3 ? 'back' : 'spot', on = r?.coming; this.ducks = !this.ducks; if (fists.dodge(way, on?.aim === 'shin' ? 'lift' : (on ? on.aim === 'head' && (on.leg || this.ducks) : this.ducks) ? 'duck' : 'sway') && way !== 'spot') this.drive(f * (way === 'in' ? 1.2 : -3)); }
     if (this.passes) { const on = this.passes; if (!fists.passing || !this.upright) this.passes = null; else { on.t += dt; input.move = input.run = input.sprint = 0; this.driven = 0; if (on.t >= PASSES) { this.passes = null; this.vx = this.lastVx = 0; fists.past(); if (r && (r.x - this.x) * f < 0) this.turnBack(); } else this.vx = f * on.far / PASSES; return false; } }
     if (this.pushed && this.skidBack(dt)) return this.vx * f < 0;
     if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
@@ -546,7 +550,7 @@ export class Body {
   /** Somebody to fight is within reach: some buttons mean something else then. */
   get fighting() { const { rival: r, fists } = this; return this.mayFight && this.upright && !!r && !r.down && (r.hostile || fists.engaged) && Math.abs(r.x - this.x) < 2.4; }
   /** Somebody is after him and near: with nothing else to do, or stepping back, he covers himself without being told. */
-  private get alert() { const { rival: r } = this; return !!r && !r.down && r.hostile && this.upright && this.grounded && Math.abs(r.x - this.x) < FACES && Math.abs(r.belly.y - this.height.x) < 1 || this.backs && !this.driven; }
+  private get alert() { const { rival: r } = this; return !!r && !r.down && r.hostile && this.upright && this.grounded && Math.abs(r.x - this.x) < (this.incoming === null ? FACES : SNARES.far + 1) && Math.abs(r.belly.y - this.height.x) < 1 || this.backs && !this.driven; }
   /** Up went into a blow: until it is let go it is no jump any more. */
   private spent = false; private leapt = false; /** Off the ground with a blow, not to jump over somebody. */ hopping = false;
   /** His legs were taken from under him: deep down on them, and up again. */
@@ -831,6 +835,24 @@ export class Body {
   }
   // ---------- grappling hook ----------
   readonly hook: Grapple; /** Seconds in which a press still counts. */ private hookAsk = 0;
+  /** Whom he could catch with it: where that one's chest is, and if it is somebody he fights. */
+  prey: { at: Vec; hostile: boolean } | null = null;
+  /** The other one's hook is on its way to him: seconds until it is there. */
+  incoming: number | null = null;
+  /** Somebody to fight is about, near or a little further away. */
+  get duels() { return !!this.prey && (this.prey.hostile || this.fists.engaged) && Math.abs(this.prey.at.x - this.x) < SNARES.far; }
+  /** Where a hook thrown now would catch somebody: a little away, before him, nothing in between; or wherever he points. */
+  private get bait(): Vec | null {
+    const { prey: p, toward: t, pose } = this; if (!p || !this.upright) return null; const s = mix(pose.shoulders[0], pose.shoulders[1], .5), x = p.at.x - s.x, y = p.at.y - s.y, d = Math.abs(p.at.x - this.x); if (d < SNARES.near || d > SNARES.far || Math.abs(y) > 1.2 || x * this.facing < 0) return null;
+    if (t ? Math.abs(Math.atan2(t.y, Math.abs(t.x)) - Math.atan2(y, Math.abs(x))) > .3 || t.x * x < 0 : !this.duels) return null; return sees(this.decks, s, p.at) ? p.at : null;
+  }
+  /** He pulls somebody in: the line runs to there, and how far that one has come, 0 to 1. */
+  tug: { to: Vec; k: number } | null = null;
+  /** Both hands on the line and in to the chest, with his weight behind it. */
+  private drawIn() {
+    const { tug, facing: f } = this; if (!tug) return; const q = this.pose = leaned(this.pose, -.3 * Math.sin(Math.PI * clamp(tug.k * .8 + .15, 0, 1)), 0); q.elbows = [...q.elbows]; q.hands = [...q.hands];
+    for (const i of [0, 1]) if (!this.missing[2 + i]) { const s = q.shoulders[i], d = Math.hypot(tug.to.x - s.x, tug.to.y - s.y) || 1, r = Math.min(d, lerp(.56, .2, smooth(tug.k)) - i * .1); [q.elbows[i], q.hands[i]] = bend(s, { x: s.x + (tug.to.x - s.x) * r / d, y: s.y + (tug.to.y - s.y) * r / d - .12 * tug.k }, SIZE.upper, SIZE.fore, -1, f); }
+  }
   /** Both hands free, or on another line. */
   private get mayHook() { return !(!this.arms || this.line.broken || this.missing[0] || this.missing[1] || this.rungs || this.creep || this.hang || this.zip || this.roll || this.perch || this.move || this.turn_ && !this.towed || this.swim || this.stun >= .3 || Object.keys(this.reach).length); }
   /** Seconds the button has been held, and which way he points. */
@@ -909,6 +931,7 @@ export class Body {
   private tearOut() { this.gives = null; this.slipped = { ...this.hook.head }; this.line.wear(WEAR.tear * .5, false); this.lineGone(this.control >= SURE); this.hook.back(); this.hookAsk = this.choosing = 0; }
   private hookOn(dt: number) {
     if (this.tripped) return; // down he goes: too late to throw again
+    { const { hook, input } = this; if (hook.holds) { this.snared += dt; input.hook = input.aiming = false; if (this.snared > 1.6) hook.back(); } else this.snared = 0; if (this.waits.hook && this.duels && (hook.state === 'in' || hook.state === 'back')) input.hook = input.aiming = false; if (this.prey) hook.after(this.prey.at); } // not again and again
     this.takeAim(dt); this.lineOn(dt);
     const { hook, input, pose: p } = this, on = this.swing, s = mix(p.shoulders[0], p.shoulders[1], .5), ready = this.mayHook;
     // A tap goes for the nearest target; held, he points and it goes there when the button is let go.
@@ -917,20 +940,22 @@ export class Body {
     if (input.hook && !this.toward && this.choosing > CHOOSE && hook.aim) this.toward = { x: hook.aim.x - s.x, y: hook.aim.y - s.y }; // what was marked when he let go
     this.choosing = input.aiming ? this.choosing + dt : 0;
     this.hookAsk = input.hook ? .3 : Math.max(0, this.hookAsk - dt); input.hook = false;
-    if (hook.state === 'held' && (hook.rope ? on?.rope !== hook.rope : !this.zip && !this.towed && !this.taut && !this.reeling)) hook.back();
+    if (hook.state === 'held' && (hook.rope ? on?.rope !== hook.rope : !this.zip && !this.towed && !this.taut && !this.reeling && !hook.holds)) hook.back();
     if (this.reeling) this.reel(dt);
     if (this.turn_ instanceof Tow) { this.turn_.held = hook.state === 'held' && !(this.choosing > CHOOSE); this.turn_.line = hook.state === 'held' || hook.state === 'throw' || hook.state === 'out'; }
     if (hook.last && on?.rope !== hook.last) hook.last = null;
-    if (hook.free && ready) { if (this.choosing > CHOOSE || this.hookAsk || !(this.looks = (this.looks + 1) % 8)) if (this.glide) hook.scan(this.decks, s, this.facing, this.choosing > CHOOSE, this.toward); else hook.look(this.decks, s, Math.abs(input.move) > .2 ? Math.sign(input.move) : on && Math.abs(on.v.x) > .8 ? Math.sign(on.v.x) : this.facing, !!on, this.choosing > CHOOSE, this.toward, this.grounded && !this.sliding); if (hook.aim?.floor && this.sea(hook.aim.x) !== this.ground(hook.aim.x)) hook.aim = null; } else hook.blind();
-    if (this.hookAsk && ready && hook.free) { this.hookAsk = 0; this.aimed = !!this.toward; hook.throw(s, this.facing); }
+    if (hook.free && ready) { if (this.choosing > CHOOSE || this.hookAsk || !(this.looks = (this.looks + 1) % 8)) if (this.glide) hook.scan(this.decks, s, this.facing, this.choosing > CHOOSE, this.toward); else hook.look(this.decks, s, Math.abs(input.move) > .2 ? Math.sign(input.move) : on && Math.abs(on.v.x) > .8 ? Math.sign(on.v.x) : this.facing, !!on, this.choosing > CHOOSE, this.toward, this.grounded && !this.sliding); if (hook.aim?.floor && this.sea(hook.aim.x) !== this.ground(hook.aim.x)) hook.aim = null; const { bait } = this; if (bait) { hook.aim = { x: bait.x, y: bait.y, foe: true }; if (this.choosing > CHOOSE) hook.sight = hook.aim; } else if (hook.aim?.foe) hook.aim = hook.sight = null; } else hook.blind();
+    if (this.hookAsk && this.duels && !this.toward && !hook.aim) this.hookAsk = 0; // nothing there: not wasted
+    if (this.hookAsk && ready && hook.free && !hook.holds) { this.hookAsk = 0; this.aimed = !!this.toward; if (this.duels) this.waits.hook = SNARES.again; hook.throw(s, this.facing); }
     if (!hook.step(dt, p, this.missing[2] ? 1 : 0, !!on, lerp(1.25, .85, this.control), this.arms > 1 && !on && !this.turn_ && !this.glide)) return;
+    if (hook.caught!.foe) { hook.bite(); return; } // the rest is between the two of them
     if (this.glide) { hook.bite(); this.loads(SLINGS); this.reeling = dt; this.line.wear(WEAR.catch * this.heavy, false); return; }
     // Aimed at it and standing still, he first takes up the line and waits.
     if (ready && this.aimed && !this.turn_ && !on && !this.cling && !this.along && this.grounded && this.jumpT < 0 && !input.move && Math.abs(this.vx) < 1 && (hook.caught!.floor || hook.caught!.corner || hook.caught!.surface)) { hook.bite(); this.taut = { t: 0, pull: 0, on: false, feet: (p.ankles[0].x + p.ankles[1].x) / 2, over: 0, takes: 0 }; return; }
     this.pullIn(0);
   }
   /** It was aimed, not just thrown at the nearest thing. */
-  private aimed = false;
+  private aimed = false; private snared = 0;
   /** Braced against the line before he lets it pull him: for how long, how hard he pulls on it, 0 to 1, whether he does so now, and where his feet are. */
   private taut: { t: number; pull: number; on: boolean; feet: number; /** Seconds he has kept pulling with all his strength, and how many of them the hook can take. */ over: number; takes: number } | null = null;
   /** How much tension he has put on the line, 0 to 1, while he waits there; otherwise null. */
@@ -1730,7 +1755,7 @@ export class Body {
     this.rollLoss = loss; this.rollAsk = 0;
   }
   /** The dashes come back with time, whatever else happens, also while it lies on the ground. */
-  recharge(dt: number) { for (const k of ['forth', 'back'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); }
+  recharge(dt: number) { for (const k of ['forth', 'back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); }
   /** The dash buttons: one press goes at once, a second one soon after makes more of it and belongs to the same use. */
   private tapped(dt: number) {
     const { input, tap, turn_: on } = this, way = input.forth ? 1 : input.back ? -1 : 0; input.forth = input.back = false;

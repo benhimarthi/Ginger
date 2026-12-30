@@ -24,6 +24,9 @@ const CATCH = 1.6, SOON = .5, /** Hit in the middle of a jump he goes back so fa
 /** The same between two who fight: an arm's length. */
 const SPACE = .78, /** A fist or a shoe is this big, m. */ BULK = .07, /** And with a knee, or a grip. */ CLOSE = .54, APART = .5, RAMS = 2.6;
 
+/** Dragged in on a hook: up to this near, m, how fast at most and how soon, m/s and m/s², and open for so long once he is there, s. */
+const DRAGS = { to: .95, fast: 9, gains: 40, open: 2 };
+
 export class Fight {
   /** Who has hit how often in a row. */
   private tallies = new Map<Puppet, Tally>();
@@ -42,7 +45,10 @@ export class Fight {
   look() { const me = this.all[0]; me.brain.foes = this.all.slice(1).filter(q => !q.dead && this.awake(q)).map(q => q.centre(3));
     const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, coming: q.brain.fists.due !== null ? q.brain.fists.blow! : undefined, down: q.state !== 'up', guarded: q.brain.fists.guards, flies: !!q.flung?.up, ahead: q.flung && q.flung.t < CATCH ? q.soon(SOON) : undefined }); let best: Puppet | null = null, least = 4, n = -1; const x = me.centre(0).x, f = me.brain.facing;
     this.all.forEach((q, i) => { if (!i || q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, away = Math.abs(u) + (u * f < 0 ? .8 : 0) + (q.state === 'up' ? 0 : .5), d = q.flung && q.flung.t < CATCH ? away * .35 : away; if (d < least) { least = d; best = q; n = i - 1; } if (this.minds[i - 1]) q.brain.rival = me.dead ? null : seen(me, true); });
-    me.brain.rival = best && seen(best, !!this.minds[n]); }
+    me.brain.rival = best && seen(best, !!this.minds[n]);
+    // Who could be caught with the hook, and whose hook is on its way to whom.
+    let prey: Puppet | null = null, far = 8, k = -1; this.all.forEach((q, i) => { if (!i) return; const b = q.brain; b.prey = b.incoming = null; if (q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, d = Math.abs(u) + (u * f < 0 ? 4 : 0); if (q.state === 'up' && d < far) { far = d; prey = q; k = i - 1; } if (!me.dead && me.state === 'up') b.prey = { at: me.centre(3), hostile: !!this.minds[i - 1] }; });
+    const it = prey as Puppet | null; me.brain.prey = it && { at: it.centre(3), hostile: !!this.minds[k] }; me.brain.incoming = null; for (const q of this.all.slice(1)) if (q.brain.hook.lands !== null) me.brain.incoming = q.brain.hook.lands; if (it) it.brain.incoming = me.brain.hook.lands; }
   /** After the player's own step: the others, and the bullets. */
   step(dt: number) {
     const [me, ...others] = this.all; if (this.last) this.last.age += dt;
@@ -56,7 +62,7 @@ export class Fight {
       if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && !busy && q.brain.fists.engaged) q.brain.input.move = 0; else if (home && !busy && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }
       const t = (this.dead.get(q) ?? 0) + dt; this.dead.set(q, t); if (t > BACK) { this.dead.delete(q); this.calm.delete(q); q.mend(); }
     }
-    this.strikes(dt); this.catches(); this.rams(); this.keepApart(dt);
+    this.strikes(dt); this.catches(); this.snares(dt); this.rams(); this.keepApart(dt);
     this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (!s || q.state !== 'up') return; this.shots.add(s, i); if (s.rocket) this.rear(i, s.from, s.dir, s.behind); });
     this.shots.step(dt, (a, b, by, rocket) => {
       let first: Met | null = null; if (rocket) for (const m of me.brain.mounts) { const t = m.met(a, b); if (t !== null) first = { t, then: () => {} }; }
@@ -107,6 +113,25 @@ export class Fight {
   private caught = new Map<Puppet, Puppet>();
   private catches() {
     for (const [q, by] of this.caught) { const { fists } = q.brain; if (!fists.caught || q.state !== 'up' || by.state !== 'up' || !by.brain.fists.row || Math.abs(q.centre(0).x - by.centre(0).x) > HOLDS || !this.all.includes(by)) { fists.caught = false; this.caught.delete(q); } }
+  }
+  /** Who drags whom in on the hook of `owner`. */
+  private drags: { by: Puppet; who: Puppet; owner: Puppet; t: number; from: number }[] = [];
+  /** The hook has caught somebody: he is dragged in and comes off his balance. Off his guard it only bounces. And if he knocks it aside in that very moment, he has the line, and it is the other way round. */
+  private snares(dt: number) {
+    for (const me of this.all) {
+      const { hook } = me.brain; if (!hook.holds || this.drags.some(d => d.owner === me)) continue; if (this.drags.some(d => d.who === me || d.by === me)) { hook.back(); continue; } const away = (q: Puppet) => Math.hypot(q.centre(3).x - hook.head.x, q.centre(3).y - hook.head.y);
+      const q = (me === this.all[0] ? this.all.slice(1).filter(q => this.awake(q)) : [this.all[0]]).sort((a, b) => away(a) - away(b))[0]; if (!q || q.state !== 'up' || !q.brain.upright || me.state !== 'up' || !me.brain.upright || away(q) > .7) { hook.back(); continue; }
+      const { fists } = q.brain, facing = (me.brain.x - q.brain.x) * q.brain.facing > 0; this.calm.delete(q); if (fists.eludes) { fists.evade(); hook.back(); continue; }
+      if (fists.guards && facing) { this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: 45, age: 0 }); hook.back(); continue; } // off his arms
+      const turned = fists.wards && facing; if (turned) { fists.evade(); this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: 60, age: 0 }); }
+      const [by, who] = turned ? [q, me] : [me, q]; this.tally(who).end(); if (!q.brain.hook.free) q.brain.hook.back(); this.drags.push({ by, who, owner: me, t: 0, from: Math.abs(me.brain.x - q.brain.x) });
+    }
+    this.drags = this.drags.filter(on => {
+      const { by, who, owner } = on, a = by.brain, b = who.brain, d = Math.abs(a.x - b.x), way = Math.sign(a.x - b.x) || 1; on.t += dt; this.calm.delete(who); this.calm.delete(by);
+      const lost = by.state !== 'up' || who.state !== 'up' || !a.upright || !b.upright || !owner.brain.hook.holds, there = d <= DRAGS.to;
+      if (lost || there || on.t > 1.2) { a.tug = null; owner.brain.hook.back(); if (who.state === 'up') { b.hauled(0); if (there) { b.fists.unbalance(DRAGS.open, .35); } } return false; }
+      b.fists.unbalance(.3, .3); b.hauled(way * Math.min(DRAGS.fast, 3 + DRAGS.gains * on.t)); const c = who.centre(3); a.tug = { to: c, k: clamp((on.from - d) / Math.max(.1, on.from - DRAGS.to), 0, 1) }; owner.brain.hook.head = owner === by ? { x: c.x + way * .1, y: c.y } : { ...a.pose.hands[0] }; return true;
+    });
   }
   /** A dash into somebody: it ends there, and he staggers back, open to anything. With his guard up already it is the other way round: who dashed bounces off, a little off his balance himself. */
   private rams() {

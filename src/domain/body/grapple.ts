@@ -8,7 +8,7 @@ import { nearest, pointed, slings, targets, type Anchor } from './aim';
 import { bend } from './figure';
 
 /** How fast it flies out and comes back, m/s. */
-const FLIES = 34, RETURNS = 30;
+const FLIES = 34, RETURNS = 30, /** At somebody, who may see it coming. */ AT_FOE = 16;
 /** Seconds: the arm swings back, then up, and lets go of the hook. */
 const BACK = .1, AWAY = .19;
 /** From the shoulders to the upper hand. */
@@ -45,9 +45,16 @@ export class Grapple {
   get free() { return this.state === 'in' || this.state === 'back' || this.state === 'held'; }
   /** At what it is aimed at, or, with nothing there, that way or just up ahead. */
   throw(from: Vec, facing: number) { this.caught = this.aim; this.to = this.aim ?? this.sight ?? { x: from.x + facing * 3.4, y: from.y + 3 }; this.pointing = this.sight = null; this.marks = []; if (this.state === 'held') this.last = this.rope; this.state = 'throw'; this.t = 0; }
+  private quick = 1;
+  /** Thrown at somebody, it goes where that one goes. */
+  after(at: Vec) { if (this.caught?.foe && (this.state === 'throw' || this.state === 'out')) this.to = Object.assign(this.caught, { x: at.x, y: at.y }); }
+  /** It has caught somebody. */
+  get holds() { return this.state === 'held' && !!this.caught?.foe; }
+  /** On its way to somebody: seconds until it is there, or null. */
+  get lands() { const { caught: c, state } = this; if (!c?.foe || state !== 'throw' && state !== 'out') return null; return Math.hypot(c.x - this.head.x, c.y - this.head.y) / AT_FOE + (state === 'throw' ? Math.max(0, AWAY * this.quick - this.t) : 0); }
   /** True at the moment it catches. */
   step(dt: number, p: Pose, i: number, swinging: boolean, quick: number, both = false): boolean {
-    this.t += dt; const { state } = this, thrown = state === 'throw' || state === 'out' || state === 'in' && !!this.pointing || state === 'held' && !!this.pointing;
+    this.t += dt; this.quick = quick; const { state } = this, thrown = state === 'throw' || state === 'out' || state === 'in' && !!this.pointing || state === 'held' && !!this.pointing;
     this.k = clamp(this.k + (thrown ? dt / (this.pointing && this.free ? .15 : .07) : -dt / .2), 0, 1); if (this.k) this.swingArm(p, i, swinging, quick);
     // Taking aim, the other hand comes to the first one.
     this.pair = clamp(this.pair + (state === 'in' && this.pointing && both ? dt / .2 : -dt / .15), 0, 1);
@@ -56,7 +63,7 @@ export class Grapple {
     if (state === 'in' || state === 'throw') this.head = { ...hand };
     if (state === 'throw' && this.t >= AWAY * quick) { this.state = 'out'; this.t = 0; }
     if (state === 'out' || state === 'back') {
-      const to = state === 'out' ? this.to : hand, d = Math.hypot(to.x - this.head.x, to.y - this.head.y), go = (state === 'out' ? this.caught?.sling ? FLIES * 2.6 : FLIES : this.caught?.sling ? RETURNS * 2 : RETURNS) * dt;
+      const to = state === 'out' ? this.to : hand, d = Math.hypot(to.x - this.head.x, to.y - this.head.y), go = (state === 'out' ? this.caught?.sling ? FLIES * 2.6 : this.caught?.foe ? AT_FOE : FLIES : this.caught?.sling ? RETURNS * 2 : RETURNS) * dt;
       if (d > go) { this.head.x += (to.x - this.head.x) * go / d; this.head.y += (to.y - this.head.y) * go / d; }
       else { this.head = { ...to }; if (state === 'back') this.state = 'in'; else if (this.caught) return true; else this.back(); }
     }
@@ -78,7 +85,7 @@ export class Grapple {
     this.bite(); return { rope, s };
   }
   /** It holds, and pulls him there. */
-  bite() { const { x, y } = this.caught!; if (this.caught!.corner || this.caught!.surface || this.caught!.floor || this.caught!.sling) this.rope = null; this.state = 'held'; this.last = null; this.t = this.k = 0; this.head = { x, y }; }
+  bite() { const { x, y } = this.caught!; if (this.caught!.corner || this.caught!.surface || this.caught!.floor || this.caught!.sling || this.caught!.foe) this.rope = null; this.state = 'held'; this.last = null; this.t = this.k = 0; this.head = { x, y }; }
   /** He is off his feet, but the line still holds. */
   haul() { this.bite(); this.t = 1; }
   /** Winds it in to a hand that has nothing to do with it. */
