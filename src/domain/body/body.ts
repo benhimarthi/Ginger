@@ -511,15 +511,17 @@ export class Body {
   private spinRound(to: boolean) { if (to !== this.spun) { this.spun = to; this.turnBack(); } }
   /** Somebody to fight is within reach: some buttons mean something else then. */
   get fighting() { const { rival: r, fists } = this; return this.mayFight && this.upright && !!r && !r.down && (r.hostile || fists.engaged) && Math.abs(r.x - this.x) < 2.4; }
+  /** Somebody is after him and near: with nothing else to do, or stepping back, he covers himself without being told. */
+  private get alert() { const { rival: r } = this; return !!r && !r.down && r.hostile && this.upright && this.grounded && Math.abs(r.x - this.x) < FACES && Math.abs(r.belly.y - this.height.x) < 1 || this.backs && !this.driven; }
   private leapt = false;
   /** His legs were taken from under him: deep down on them, and up again. */
   sag() { if (this.grounded) this.absorb = 1; }
   private fistsOn(dt: number) {
     if (!this.mayFight || !this.upright) this.spinRound(false);
     const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick, asks = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (!this.mayFight) { fists.rest(dt); return; }
-    const d = r ? (r.x - this.x) * this.facing : 9; if ((asks || input.guard) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
+    const d = r ? (r.x - this.x) * this.facing : 9; const covers = input.guard || this.alert && !shoves && this.wants * this.facing < .05; if ((asks || covers) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
     if (asks) fists.press(asks); if (both) fists.press('kick'); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
-    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: input.guard || this.backs && !this.driven, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, high: input.up && this.grounded, low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) }); this.spinRound(fists.turned);
+    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: covers, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, high: input.up && this.grounded, low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) }); this.spinRound(fists.turned);
     if (fists.blow?.leaps && !this.leapt && fists.doing === 'hold' && this.grounded && this.upright) { this.grounded = false; this.vx = this.lastVx = this.facing * .9; this.height.v = 3.3; this.flight = { since: 0, left: .6, lead: -1 }; this.footwork.leaveGround(); this.leapt = true; } if (!fists.busy) this.leapt = false; // off the ground with it
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */

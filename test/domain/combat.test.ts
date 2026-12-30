@@ -41,3 +41,7 @@ it('the curve of a blow: it gathers early and hangs, is fastest at the end of th
   }
   expect(reach(LEG, false, .5)).toBeLessThan(reach(FIST, false, .5));
 });
+it('a guard wears out: small blows one by one, a heavy one at once more; broken he cannot take it up, and it comes back', () => {
+  const f = new Fighter(); f.guard = true; play(f, .1); expect(f.wear(5)).toBe(false); expect(f.doing).toBe('guard'); const small = 1 - f.shield; expect(f.wear(16)).toBe(false); expect(1 - f.shield - small).toBeGreaterThan(small * 2);
+  let n = 0; while (!f.wear(9)) n++; expect(n).toBeLessThan(5); expect(f.doing).toBe('hurt'); play(f, 1); expect(f.doing).toBe('ready'); play(f, 1); expect(f.doing).toBe('guard'); expect(f.shield).toBeGreaterThan(.5); play(f, 4); expect(f.shield).toBe(1);
+});

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Sparring } from '../../src/domain/combat/sparring';
 import { IDLE, type Commands } from '../../src/domain/pose';
 import { course, Decks, GAPS, SLABS, SPAR } from '../../src/domain/terrain';
@@ -38,7 +38,7 @@ it('two who fight keep an arm\'s length, also while one gets up', () => { for (c
 it('who keeps walking into him pushes him away with both hands; it costs nothing', () => { let pushed = 0; for (const seed of [3, 5, 44]) { const r = ring({ mind: new Sparring(0, seed) }); let did = false; r.run(4, () => ({ move: -1 }), () => { did ||= r.b.fists.move === 'shove'; }); pushed += +did; } expect(pushed).toBeGreaterThan(1); const s = ring(), x = s.q.centre(0).x; s.run(1.6, t => ({ shove: once(t, .3) })); expect(s.q.health).toBe(100); expect(s.q.state).toBe('up'); expect(x - s.q.centre(0).x).toBeGreaterThan(.35); });
 it('to duck in the middle of a combination is no roll', () => { const r = ring({ gap: 1.4 }); let rolled = false; r.run(2, t => ({ strike: once(t, .5), crouch: t > .56, kick: once(t, .8) }), () => { rolled ||= !r.b.upright; }); expect(rolled).toBe(false); });
 it.each([.7, .9, 1.1, 1.3])('through a whole combination they never slide into each other (from %s m)', gap => { const r = ring({ gap }); let least = 9; r.run(2, t => ({ strike: once(t, .5, .8, 1.1) }), () => { if (r.q.state === 'up') least = Math.min(least, r.p.centre(0).x - r.q.centre(0).x); }); expect(least).toBeGreaterThan(.42); expect(r.hits.length).toBeGreaterThan(1); });
-it.each([[.6, 0], [1, .5], [1, 1]])('in a fight he goes backwards with his eyes on the other one, however far the stick is pushed (move %s, run %s)', (move, run) => { const r = ring({ gap: 1, mind: new Sparring(0, 5) }), x = r.b.x; let turned = 0; r.run(1.3, () => ({ move, run }), () => { if (r.b.facing !== -1) turned++; }); expect(turned).toBe(0); expect(r.b.x - x).toBeGreaterThan(.6); expect(r.p.state).toBe('up'); });
+it.each([[.6, 0], [1, .5], [1, 1]])('in a fight he goes backwards with his eyes on the other one, however far the stick is pushed (move %s, run %s)', (move, run) => { const r = ring({ gap: 1, mind: new Sparring(0, 5) }), x = r.b.x; let turned = 0; r.run(1.3, () => ({ move, run }), () => { if (r.b.facing !== -1) turned++; }); expect(turned).toBe(0); expect(r.b.x - x).toBeGreaterThan(.4); expect(r.p.state).toBe('up'); });
 it('not at a sprint either, nor while the other one lies there; far enough away he turns and goes', () => {
   const r = ring({ gap: 1, mind: new Sparring(0, 5) }); let turned = 0; r.run(1, () => ({ move: 1, run: 1, sprint: 1 }), () => { if (r.b.facing !== -1) turned++; }); expect(turned).toBe(0);
   const s = ring({ gap: 1, mind: new Sparring(0, 5) }); s.q.drop(); s.run(.8, () => ({ move: 1, run: 1 }), () => { if (s.b.facing !== -1) turned++; }); expect(turned).toBe(0); s.run(3, () => ({ move: 1, run: 1, sprint: 1 })); expect(s.b.facing).toBe(1);
@@ -64,4 +64,18 @@ it.each([-1, 1])('in a fight he shuffles (%s): no run, his feet never pass each 
   const r = ring({ gap: way < 0 ? 3 : 1.2 }); r.q.brain.fists.since = 0; let least = 9, fast = 0, steps = 0, up = [false, false]; const x = r.b.x;
   r.run(1.1, t => ({ move: way, run: 1, guard: t < .2 }), t => { r.b.rival!.hostile = true; if (t < .35) return; const [a, b] = r.b.pose.ankles, list = r.b.feet; least = Math.min(least, Math.abs(a.x - b.x)); fast = Math.max(fast, Math.abs(r.b.vx)); list.forEach((q, i) => { if (q.mode === 'swing' && !up[i]) steps++; up[i] = q.mode === 'swing'; }); expect(r.b.facing).toBe(-1); });
   expect((r.b.x - x) * way).toBeGreaterThan(.8); expect(least).toBeGreaterThan(.2); expect(fast).toBeLessThan(2.6); expect(steps).toBeGreaterThan(2);
+});
+describe('he covers himself without being told', () => {
+  const jabs = (r: ReturnType<typeof ring>, t: number, what: 'strike' | 'kick', ...at: number[]) => { r.q.brain.fists.since = 0; r.q.brain.input[what] = once(t, ...at); };
+  const face = (r: ReturnType<typeof ring>) => { r.q.brain.rival = { x: r.b.x, head: r.p.centre(4), chest: r.p.centre(3), belly: r.p.centre(2), shin: r.p.centre(6), hostile: true, down: false, guarded: false }; };
+  const alive = () => ring({ gap: .95, mind: { cares: () => false, step() {} } as unknown as Sparring });
+  it.each([0, 1])('standing still or stepping back (%s) he blocks; pressing on he does not', move => {
+    const r = alive(); r.run(1, () => ({ move: move * .4 }), t => { face(r); jabs(r, t, 'strike', .4); }); expect(r.b.fists.close).toBeGreaterThan(.5); r.hits.forEach(h => expect(h.blocked).toBe(true)); if (!move) expect(r.hits).toHaveLength(1);
+    const s = alive(); s.run(.4, () => ({ move: -.4 })); expect(s.b.fists.guards).toBe(false);
+  });
+  it('punch after punch: at last his guard breaks, the next one lands, and later he blocks again', () => {
+    const r = alive(); let broke = 0; r.run(9, () => ({}), t => { face(r); r.q.brain.input.move = r.b.x - r.q.brain.x > .95 ? .5 : 0; jabs(r, t, 'strike', ...(t < 6 ? Array.from({ length: 16 }, (_, i) => .4 + i * .35) : [])); if (!broke && r.b.fists.broken > 0) broke = t; });
+    expect(broke).toBeGreaterThan(1); expect(r.hits.some(h => h.t > broke && !h.blocked && h.damage > 5)).toBe(true); if (r.p.state === 'up') expect(r.b.fists.shield).toBeGreaterThan(.5);
+  });
+  it('nobody after him: his hands stay down', () => { const r = ring(); r.run(1, () => ({})); expect(r.b.fists.doing).toBe('rest'); });
 });

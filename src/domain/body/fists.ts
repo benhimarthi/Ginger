@@ -43,7 +43,7 @@ export class Fists extends Fighter {
       const b = this.blow!; let side = (b.leg ? 1 - o.lead : b.front ? this.lead : 1 - this.lead) as 0 | 1; if (!b.leg && !o.arms[side]) side = (1 - side) as 0 | 1; if (!b.leg && !o.arms[side]) { this.stop(); return p; }
       const root = b.leg ? p.hips[side] : p.shoulders[side], end = b.leg ? p.ankles[side] : this.last?.[side] ?? p.hands[side]; this.side = side; this.from = { x: (end.x - root.x) * f, y: end.y - root.y }; this.power = lerp(FORCE[0], FORCE[1], o.skill) * this.strong; this.spot = null;
     }
-    this.up = clamp(this.up + (this.engaged ? dt / lerp(.2, .1, o.skill) : -dt / .35), 0, 1); this.close = clamp(this.close + (this.doing === 'guard' ? dt / lerp(.16, .08, o.skill) : -dt / .1), 0, 1);
+    this.up = clamp(this.up + (this.broken > 0 && !this.busy ? -dt / .15 : this.engaged ? dt / lerp(.2, .1, o.skill) : -dt / .35), 0, 1); this.close = clamp(this.close + (this.doing === 'guard' ? dt / lerp(.16, .08, o.skill) : -dt / .1), 0, 1);
     if (!this.up) { this.last = null; return p; }
     const { blow: s, side, doing, part } = this, k = smooth(this.up), c = smooth(this.close), after = doing === 'hold' || doing === 'recover';
     const e = s?.leg ? HEAVY : FIST, cocks = !s ? 0 : doing === 'wind' ? settle(part, e.gather) : 1, goes = !s ? 0 : doing === 'recover' ? 1 : after || doing === 'strike' ? reach(e, after, part) : 0, back = doing === 'recover' ? snap(part, e.home) : 0; // drawn back, on its way, and coming home

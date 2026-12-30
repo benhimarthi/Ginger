@@ -51,8 +51,8 @@ const SPARE = .06;
 const OFF_IT = .12;
 
 /** N·s / 60 of blows that add up to knock him down: three good punches, or two kicks. */
-const FLOORS = 34; /** A blow of so many N·s knocks the arms of a guard aside; and what one does to where he stands, m/s for each N·s. */
-const OPENS = 68, DRIVES = .034;
+const FLOORS = 34; /** What a blow does to where he stands, m/s for each N·s. */
+const DRIVES = .034;
 export class Puppet {
   private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
   brain: Body;
@@ -319,10 +319,10 @@ export class Puppet {
   lean(dv: number) { this.parts.forEach((q, i) => { if (this.off(i)) return; const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x + dv, y: v.y }); }); }
   /** A fist or a foot landed there. `blocked`: on his arms. Returns the damage. */
   struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1): number {
-    const opened = blocked && push > OPENS, whole = push; if (blocked) { push *= .4; hurts *= .2; } const loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(hurts / this.brain.heavy ** .5), j = { x: dir.x * push, y: dir.y * push };
+    const opened = blocked && !this.dead && this.brain.fists.wear(hurts * lerp(1.2, .8, this.brain.control)), whole = push; if (blocked) { push *= .4; hurts *= .2; } const loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(hurts / this.brain.heavy ** .5), j = { x: dir.x * push, y: dir.y * push };
     this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) this.blasted = this.fell = this.scraped = this.slammed = this.tore = null;
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
-    if (this.state === 'up') this.shaken += damage; if (blocked && !opened) this.brain.fists.since = 0; else this.brain.fists.hurt(.1 + push / 400);
+    if (this.state === 'up') this.shaken += damage; if (!blocked) this.brain.fists.hurt(.1 + push / 400);
     if (this.state === 'up' && (this.dead || this.shaken > FLOORS)) { this.shaken = 0; this.fall(j.x / MASS * 1.4); }
     if (this.state === 'up') this.brain.drive(dir.x * whole * (blocked ? .7 : 1) * (isLeg(part) ? .4 : 1) * drives * DRIVES / this.brain.heavy);
     const goes = Math.min(1, 34 / push); if (this.state === 'up') { this.lean(j.x * (1 - goes) / MASS / this.brain.heavy); j.x *= goes; j.y *= goes; } // a hard one moves all of him, not only what it hit

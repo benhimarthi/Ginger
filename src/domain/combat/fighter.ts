@@ -6,13 +6,15 @@ import { FISTS, follow, type Blow, type Press, type Style } from './style';
 export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'strike' | 'hold' | 'recover' | 'dodge' | 'hurt';
 /** Seconds: two buttons this close are pressed together; a dodge lasts, and nothing lands for; a press during another move still counts for so long; a combination goes on if the next press comes within the second; hands stay up for the third. */
 const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, LINKS = .5, READY = 3;
+/** A guard gives way after so much damage caught on it, and for so long he cannot take it up again; it comes back after a moment without a blow, so much a second; and what it is worth when it is back. */
+const HOLDS = 42, BROKEN = 1.7, RESTS = 1.1, MENDS = .3, AGAIN = .6, /** Stunned by that, s. */ REELS = .6;
 /** This much of the way home, and the next move of a combination may start: fists, feet. */
 const CHAINS = { hand: .3, foot: .75 };
 
 const STATES: Table<Doing, Fighter> = {
-  rest: { enter: c => c.forget(), to: [{ go: 'wind', when: c => c.wants }, { go: 'guard', when: c => c.guard }, { go: 'ready', when: c => c.engaged }] },
-  ready: { to: [{ go: 'wind', when: c => c.wants }, { go: 'guard', when: c => c.guard }, { go: 'rest', when: c => !c.engaged }] },
-  guard: { to: [{ go: 'wind', when: c => c.wants }, { go: 'ready', when: c => !c.guard }] },
+  rest: { enter: c => c.forget(), to: [{ go: 'wind', when: c => c.wants }, { go: 'guard', when: c => c.covers }, { go: 'ready', when: c => c.engaged }] },
+  ready: { to: [{ go: 'wind', when: c => c.wants }, { go: 'guard', when: c => c.covers }, { go: 'rest', when: c => !c.engaged }] },
+  guard: { to: [{ go: 'wind', when: c => c.wants }, { go: 'ready', when: c => !c.covers }] },
   wind: { enter: c => c.begin(), to: [{ go: 'strike', when: (c, t) => t >= c.time(0) }] },
   strike: { to: [{ go: 'hold', when: (c, t) => c.met || t >= c.time(1) }] },
   hold: { to: [{ go: 'recover', when: (c, t) => t >= c.time(2) }] },
@@ -67,11 +69,20 @@ export class Fighter {
   }
   forget() { this.move = this.asked = null; this.chain = []; this.met = false; }
   land() { this.met = true; this.since = 0; if (this.doing === 'strike') this.machine.go('hold'); }
+  /** What is left of his guard, 0 to 1, and for how long it is broken. */
+  shield = 1; broken = 0; private unworn = 9;
+  get covers() { return this.guard && this.broken <= 0; }
+  /** A blow caught on his arms, worth so much damage. True: that was too much for them. */
+  wear(damage: number) {
+    this.unworn = 0; this.since = 0; this.shield -= damage / HOLDS; if (this.shield > 1e-6) return false;
+    this.shield = 0; this.broken = BROKEN; this.hurt(REELS); return true;
+  }
   /** Hit himself: what he was about to do is gone, for `secs`. */
   hurt(secs: number) { this.dazed = secs; this.since = 0; this.machine.go('hurt'); }
   /** He needs his hands for something else. */
   stop() { if (this.doing !== 'rest') this.machine.go('rest'); this.since = Math.max(this.since, READY); this.asked = null; }
   step(dt: number) {
+    this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
     this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
     if (this.asked && (this.left -= dt) <= 0) this.asked = null; if (this.idle > LINKS) this.chain = [];
     this.machine.step(dt);
