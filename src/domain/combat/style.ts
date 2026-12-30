@@ -55,7 +55,7 @@ export const FISTS: Style = {
     rise: { leg: false, front: true, path: 'rising', leaps: true, times: [.12, .13, .2, .26], push: 100, lifts: 1.2, damage: 17, aim: 'head', from: .56, speed: 5 },
     knee: { leg: true, front: false, path: 'straight', knee: true, times: [.13, .1, .09, .2], push: 74, lifts: .3, damage: 12, aim: 'belly', from: .56, speed: 2.6, drives: .3 },
     crown: { leg: true, front: false, steps: 0.3, path: 'straight', times: [.22, .09, .1, .3], push: 135, lifts: .3, damage: 21, aim: 'head', from: .8, speed: 6, drives: 1.15 },
-    throw: { leg: false, front: true, path: 'straight', grabs: true, both: true, times: [.12, .1, .5, .25], push: 30, lifts: 0, damage: 12, aim: 'chest', from: .66, speed: 4 },
+    throw: { leg: false, front: true, path: 'straight', grabs: true, both: true, times: [.12, .1, 1, .42], push: 30, lifts: 0, damage: 12, aim: 'chest', from: .66, speed: 4 },
     shove: { leg: false, front: true, path: 'straight', times: [.09, .09, .1, .2], push: 70, lifts: 0, damage: 0, aim: 'chest', from: .78, speed: 5, both: true, drives: 1.7 },
   },
   start: { punch: 'jab', kick: 'kick', shove: 'shove', throw: 'throw', low: { punch: 'body', kick: 'sweep' }, into: { punch: 'hook', kick: 'knee' }, up: { punch: 'rise', kick: 'flip' }, air: { kick: 'fly' } },

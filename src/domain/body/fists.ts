@@ -1,4 +1,5 @@
 /** Bare hands: guard, punches and kicks. They go over whatever the rest of the body does, and only say where fist and foot should be; what they hit is up to the bodies themselves. */
+import { heave } from '../combat/heave';
 import { FIST, LEG as HEAVY, reach, settle, snap } from '../combat/ease';
 import { ARM, LEG, SIZE } from '../anatomy';
 import { clamp, lerp, mix, RAD, rotate, smooth, type Facing, type Vec } from '../math';
@@ -23,6 +24,8 @@ export class Fists extends Fighter {
   /** The hand or leg he does it with, where that was when it began and where it goes, from its root; and what is behind it. */
   side: 0 | 1 = 0; power = 1; private from: Vec = { x: 0, y: 0 }; private to: Vec = { x: 1, y: 0 };
   /** A blow has just left. */
+  /** Where the hips of the one he has picked up are to be. */
+  holding: Vec | null = null; /** Where they really are: there his hands have him. */ gripped: Vec | null = null;
   swung = false; private lead: 0 | 1 = 0; /** The leg that kicked last, and how long ago: the next kick is the other one's. */ private kicked: 0 | 1 = 0; private ago = 9;
   /** Where it landed: there it stops, instead of going through him. */
   private spot: Vec | null = null;
@@ -49,10 +52,16 @@ export class Fists extends Fighter {
     const there = goes * (1 - back), wound = cocks * (1 - goes);
     // Trunk: behind the fist, away from the foot; chin down behind the hands.
     const swings = s?.grabs && doing === 'hold' ? part : doing === 'recover' && s?.grabs ? 1 : 0;
-    const bends = !s ? 0 : s.grabs ? .15 * there + .6 * Math.sin(Math.PI * Math.min(1, swings * 1.1)) * (1 - back) : s.knee ? -.12 * there : s.sweeps ? -.1 * there : s.leg ? -(s.aim === 'head' ? .5 : s.aim === 'shin' ? .3 : s.leaps ? .4 : .3) * Math.max(cocks * .5, goes) * (1 - back) : s.path === 'rising' ? (s.leaps ? .5 : .34) * wound + (s.leaps ? .34 : -.06) * there : !s.front || s.both || s.path === 'round' ? .2 * there : .1 * there;
+    const heaves = heave(swings); if (!s?.grabs || doing !== 'hold') this.holding = this.gripped = null;
+    const bends = !s ? 0 : s.grabs ? (swings ? heaves.lean : .15 * goes) * (1 - back) : s.knee ? -.12 * there : s.sweeps ? -.1 * there : s.leg ? -(s.aim === 'head' ? .5 : s.aim === 'shin' ? .3 : s.leaps ? .4 : .3) * Math.max(cocks * .5, goes) * (1 - back) : s.path === 'rising' ? (s.leaps ? .5 : .34) * wound + (s.leaps ? .34 : -.06) * there : !s.front || s.both || s.path === 'round' ? .2 * there : .1 * there;
     this.stood = o.stands; this.ahead += clamp(this.lead - this.ahead, -7 * dt, 7 * dt);
     this.sway(dt, s, wound, there);
-    let q = leaned(p, k * (.07 + .1 * c) + bends, k * (.06 + .16 * c));
+    let q = leaned(p, k * (.07 + .1 * c) + bends, k * (.06 + .16 * c) + (s?.grabs && swings && bends < 0 ? bends * .5 : 0));
+    if (s?.grabs && swings && o.stands) { // down and in under him, up out of the legs, over
+      const w = 1 - back; q = moved(q, f * heaves.hips * w, -heaves.sink * w);
+      for (const i of [0, 1]) { const a = p.ankles[i], up = Math.max(0, -heaves.lean - .3) * .5 * w; [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: a.x + f * up * .06, y: a.y + up * .12 }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i] - up; }
+      if (doing === 'hold') this.holding = { x: p.pelvis.x + f * heaves.at.x, y: Math.min(p.ankles[0].y, p.ankles[1].y) - SIZE.foot.height + heaves.at.y };
+    }
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, back = this.slip === 'back'; q = moved(leaned(q, (back ? -.42 : .62) * w, (back ? -.1 : .1) * w), -f * (back ? .12 : -.04) * w, (back ? -.05 : -.24) * w);
       if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], p.ankles[i], SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
@@ -87,7 +96,7 @@ export class Fists extends Fighter {
         const up = s.path === 'rising', from = side === i ? { x: sh.x + f * this.from.x, y: sh.y + this.from.y } : ready, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : { x: sh.x + f * .08, y: sh.y - .04 };
         if (goes < .5) this.to = this.toward(sh, f, s, o.rival, ARM * (s.leaps ? .985 : up ? .9 : s.path === 'round' ? .94 : .985), up ? 32 : 14, up ? [-20, 62] : [-55, 50]);
         if (side === i) this.stop_(sh, f, .02);
-        const turns = lerp(15, 160, smooth(swings)) * RAD, end = s.grabs && swings ? { x: sh.x + f * Math.cos(turns) * ARM * .85, y: sh.y + Math.sin(turns) * ARM * .85 } : { x: sh.x + this.to.x, y: sh.y + this.to.y }, low = up ? { x: sh.x + f * .12, y: lerp(cocked.y, end.y, .45) }  : s.path === 'round' ? { x: sh.x + f * .16, y: Math.max(cocked.y, end.y) + .14 } : mix(cocked, end, .5), a = mix(cocked, low, goes), b = mix(low, end, goes);
+        const has = this.holding && this.gripped, end = has ? { x: has.x + f * (i ? .04 : -.04), y: has.y + (i ? .08 : -.03) } : s.grabs && swings ? { x: sh.x - f * .3, y: sh.y + .3 } : { x: sh.x + this.to.x, y: sh.y + this.to.y }, low = up ? { x: sh.x + f * .12, y: lerp(cocked.y, end.y, .45) }  : s.path === 'round' ? { x: sh.x + f * .16, y: Math.max(cocked.y, end.y) + .14 } : mix(cocked, end, .5), a = mix(cocked, low, goes), b = mix(low, end, goes);
         to = back ? mix(end, ready, back) : goes ? mix(a, b, goes) : mix(from, cocked, cocks);
       }
       [q.elbows[i], q.hands[i]] = bend(sh, to, SIZE.upper, SIZE.fore, -1, f);

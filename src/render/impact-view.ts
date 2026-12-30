@@ -3,7 +3,7 @@ import { COLOR } from './palette';
 import { put, type Shapes } from './shapes';
 
 interface Mark { at: Vec; age: number; blocked: boolean; way: number; weight: number; seed: number }
-const RAYS = 13, POINTS = 13, MOST = 3, RING = 25, CHIPS = 20, STROKES = 24, FRONT = 90;
+const RAYS = 13, POINTS = 13, MOST = 3, RING = 25, CHIPS = 20, STROKES = 24, FRONT = 60, DASHES = 420;
 /** How long the star, the rays and the ring are seen, s. */
 const STAR = .18, LASTS = .24, WAVE = .26;
 /** From what weight on a blow sends out a ring as well. */
@@ -18,7 +18,7 @@ const uneven = (seed: number, i: number) => { const x = Math.sin(seed * 12.9 + i
 export function impactView(S: Shapes, along: number) {
   const n = POINTS * 2 + 2, star = (hex: string, z: number) => Array.from({ length: MOST }, () => S.patch(hex, z, n));
   const kinds = [false, true].map(blocked => ({ blocked, rays: S.ribbons(COLOR.ink, .285, RAYS * MOST, 2), rings: S.ribbons(blocked ? COLOR.mark : COLOR.flame, .29, MOST, RING), stars: blocked ? [star(COLOR.steel, .27), star(COLOR.mark, .26), star(COLOR.white, .25)] : [star(COLOR.ink, .27), star(COLOR.flame, .265), star(COLOR.info, .26), star(COLOR.cream, .25)] }));
-  const pale = S.ribbons(COLOR.shadows[2], 4.25, STROKES, along), ink = S.ribbons(COLOR.ink, 4.2, STROKES * 2, along), over = [S.ribbons(COLOR.shadows[1], .245, 16, along), S.ribbons(COLOR.ink, .24, FRONT, along)], bits = Array.from({ length: CHIPS }, () => S.triangle(COLOR.steel, .3));
+  const pale = S.ribbons(COLOR.shadows[2], 4.25, STROKES, along), ink = S.ribbons(COLOR.ink, 4.2, STROKES * 2, along), over = [S.ribbons(COLOR.shadows[1], .245, 16, along), S.ribbons(COLOR.ink, .24, FRONT, along)], edge = S.ribbons(COLOR.ink, .235, DASHES, 2), bits = Array.from({ length: CHIPS }, () => S.triangle(COLOR.steel, .3));
   /** Each spike its own length and place, longest the way the blow goes. `edge` keeps the inner layers that much inside, m. */
   const spikes = ({ at, way, seed }: Mark, r: number, edge: number) => {
     const tip = (i: number) => { const a = (i + (uneven(seed, i) - .5) * .6) * 2 * Math.PI / POINTS, l = lerp(.5, 1.15, uneven(seed, i + 20) ** 1.6) * (1 + .4 * Math.cos(a) * way); return { a, l }; };
@@ -30,7 +30,7 @@ export function impactView(S: Shapes, along: number) {
     const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, t = i / (path.length - 1), h = w / 2 * Math.min(1, .35 + t * 4) * (1 - t) ** .8, x = -(b.y - a.y) / l * h, y = (b.x - a.x) / l * h; return [{ x: p.x + x, y: p.y + y }, { x: p.x - x, y: p.y - y }];
   });
   return {
-    draw(marks: readonly Mark[], strokes: readonly { path: Vec[]; w: number; ink: boolean; front?: boolean }[], chips: readonly { at: Vec; r: number; turn: number; age: number }[]) {
+    draw(marks: readonly Mark[], strokes: readonly { path: Vec[]; w: number; ink: boolean; front?: boolean }[], chips: readonly { at: Vec; r: number; turn: number; age: number }[], dashes: readonly { a: Vec; b: Vec; w: number }[]) {
       for (const { blocked, rays, rings, stars } of kinds) {
         const list = marks.filter(m => m.blocked === blocked).slice(-MOST);
         stars.forEach((layer, k) => layer.forEach((p, i) => {
@@ -46,6 +46,7 @@ export function impactView(S: Shapes, along: number) {
       }
       over[0].set(strokes.filter(s => s.front && !s.ink).slice(0, 16).map(torn)); over[1].set(strokes.filter(s => s.front && s.ink).slice(0, FRONT).map(torn));
       pale.set(strokes.filter(s => !s.front && !s.ink).slice(0, STROKES).map(torn)); ink.set(strokes.filter(s => !s.front && s.ink).slice(0, STROKES * 2).map(torn));
+      edge.set((dashes.length > DASHES ? dashes.filter((_, i) => i * DASHES % dashes.length < DASHES) : dashes).map(({ a, b, w }) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, x = -(b.y - a.y) / l * w / 2, y = (b.x - a.x) / l * w / 2; return [{ x: a.x + x, y: a.y + y }, { x: a.x - x, y: a.y - y }, b, b]; }));
       bits.forEach((m, i) => { const c = chips[i]; m.setEnabled(!!c); if (!c) return; put(m, c.at, c.turn); const r = c.r * clamp((.5 - c.age) / .15, 0, 1); m.scaling.set(r, r, 1); });
     },
   };

@@ -52,6 +52,8 @@ const OFF_IT = .12;
 
 /** N·s / 60 of blows that add up to knock him down: three good punches, or two kicks. */
 const FLOORS = 34; /** What a blow does to where he stands, m/s for each N·s. */
+/** How stiffly whoever is picked up is held at the hips, 1/s, how strong the one who lifts is, N, and what everything falls with. */
+const HOIST = 15, ARMS = 3400, /** N/m */ RESTS = 4200, GRAVITY_ = 10.5;
 const DRIVES = .034;
 /** The speed a blow of that push sends him sliding at behind his guard, m/s per N·s. */
 const SLIDES = .027;
@@ -311,11 +313,12 @@ export class Puppet {
   swept() { if (this.state === 'up') { this.knee = Math.max(this.knee, .9); this.brain.fists.hurt(.6); this.brain.sag(); } }
   /** Somebody has hold of him, and throws him. */
   grabbed(hurts: number) { const damage = Math.round(hurts / this.brain.heavy ** .5); this.unhurt = 0; this.health = Math.max(0, this.health - damage); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; this.fall(0); this.last.result = 'thrown'; return damage; }
-  /** Carried by the chest to there; and let go. */
-  heave(to: Vec, over: number) { const c = this.centre(3), dx = (to.x - c.x) * 16, dy = (to.y - c.y) * 16, k = Math.min(1, 7 / (Math.hypot(dx, dy) || 1)); this.toss_({ x: dx * k, y: dy * k }, .3, over); }
-  fling(v: Vec) { this.toss_(v, .8); }
-  /** `over`: rad/s he turns with, about his chest. */
-  private toss_(v: Vec, k: number, over = 0) { const c = this.centre(3); this.parts.forEach((q, i) => { if (this.off(i)) return; const u = q.getLinearVelocity(), w = i <= HEAD ? k : k * (over ? .7 : .4), at = q.getWorldCenter(); q.setLinearVelocity({ x: lerp(u.x, v.x - over * (at.y - c.y), w), y: lerp(u.y, v.y + over * (at.x - c.x), w) }); }); }
+  /** Held at the hips, there: all the rest of him hangs from that. */
+  hoist(to: Vec, /** Where his chest lies: over a shoulder. */ on: Vec | null) {
+    if (on) { const c = this.centre(3), v = this.parts[3].getLinearVelocity(), x = RESTS * (on.x - c.x) - 260 * v.x, y = RESTS * (on.y - c.y) - 260 * v.y, k = Math.min(1, 1500 / (Math.hypot(x, y) || 1)); this.parts[3].applyForceToCenter({ x: x * k, y: y * k }, true); }
+    const c = this.centre(0), v = this.parts[0].getLinearVelocity(), f = { x: MASS * (HOIST ** 2 * (to.x - c.x) - 1.5 * HOIST * v.x), y: MASS * (HOIST ** 2 * (to.y - c.y) - 1.5 * HOIST * v.y + GRAVITY_) }, k = Math.min(1, ARMS / (Math.hypot(f.x, f.y) || 1));
+    [.5, .3, .2].forEach((w, i) => this.parts[i].applyForceToCenter({ x: f.x * k * w, y: f.y * k * w }, true));
+  }
   /** What he struck gives his hand or foot a knock as well. */
   jarred(leg: boolean, side: 0 | 1, j: Vec) { const i = LIMB(side) + (leg ? 1 : 4); this.parts[i].applyLinearImpulse(j, this.far(i), true); this.strength[i] = Math.min(this.strength[i], .75); }
   /** How fast its trunk goes, and a push to all of it, m/s. */
