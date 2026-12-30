@@ -17,3 +17,21 @@ export class Tally {
   /** `holds`: the one he hit is still in the air. */
   step(dt: number, holds = false) { if (!holds || this.age >= KEEPS) this.age += dt; }
 }
+
+/** So long apart two blows belong to different combinations, s; how many that got through make one, and of a charged series; how many combinations he takes on his feet; and after how long nothing of it counts any more, s. */
+const APART = .95, MAKE = { free: 3, series: 2 } as const, STANDS = 1, FORGETS = 7;
+/** What somebody has taken from fists and feet without covering himself. Hard blows only make him stumble; it needs one whole combination after another to put him down. */
+export class Beating {
+  private blows = 0; private age = 99; private counted = false;
+  /** Whole combinations in a row that got through. */ combos = 0;
+  /** He covered himself, got out of the way, or has been down. */
+  over() { this.combos = this.blows = 0; this.counted = false; this.age = 99; }
+  add(series = false) {
+    if (this.age > APART) { this.blows = 0; this.counted = false; } this.blows++; this.age = 0;
+    if (!this.counted && this.blows >= (series ? MAKE.series : MAKE.free)) { this.counted = true; this.combos++; }
+  }
+  /** The next one can put him down. */
+  get spent() { return this.combos > STANDS; }
+  /** In the middle of the last one: the longer it has gone on. */ get row() { return this.blows; }
+  step(dt: number) { this.age += dt; if (this.age > FORGETS) this.over(); }
+}

@@ -1,4 +1,5 @@
 /** What somebody who fights is doing right now, as a state machine. It knows moves, buttons and time; not a single bone. */
+import { lerp } from '../math';
 import { Machine, type Table } from './machine';
 import { FISTS, follow, type Blow, type Press, type Style } from './style';
 
@@ -139,6 +140,10 @@ export class Fighter {
   /** What is left of his guard, 0 to 1, and for how long it is broken. */
   shield = 1; broken = 0; private unworn = 9;
   get covers() { return this.guard && this.broken <= 0; }
+  /** The least a charged blow of his takes off a whole guard, 0 to 1: a good chunk when it is half charged. Only a series takes all of it. */
+  get chunk() { const { load: k, loaded: b } = this; return !b ? 0 : (k < .5 ? lerp(.25, .6, k * 2) : lerp(.6, .8, k * 2 - 1)) + .1 * +b.leg; }
+  /** So much of it is gone at the least, once `damage` has been caught on it as well. */
+  chip(least: number, damage: number) { this.shield -= Math.max(0, least - damage / HOLDS); }
   /** A blow caught on his arms, worth so much damage. True: that was too much for them. */
   wear(damage: number) {
     this.unworn = 0; this.since = 0; this.shield -= damage / HOLDS; if (this.shield > 1e-6) return false;
