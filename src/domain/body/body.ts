@@ -498,6 +498,8 @@ export class Body {
   /** A blow on his guard. A hard one makes him slide, the further the harder it was; for a light one he only steps back. */
   braceFor(v: number, guarded = true) { this.guarded = guarded; if (!this.upright || !this.grounded || Math.abs(v) < SKIDS) return false; if (Math.abs(v) > Math.abs(this.pushed)) this.pushed = clamp(v, -5, 5); this.driven = 0; return true; }
   private guarded = true;
+  /** Thrown back by a clash of kicks: he slides away over the ground, and it wears off. */
+  repel(v: number) { if (!this.upright || !this.grounded) return; if (this.duck.x > .6) { this.drive(v * .6); return; } this.guarded = false; this.pushed = v; this.driven = 0; }
   /** Dragged along by somebody, m/s: his shoes slide over the ground. 0 = let go. */
   hauled(v: number) { this.guarded = false; this.pushed = this.driven = 0; if (this.upright) { this.pushed = v; if (!v) { this.vx = this.lastVx = 0; } } }
   private skidBack(dt: number) {

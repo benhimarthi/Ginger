@@ -28,7 +28,7 @@ const SPACE = .78, /** A fist or a shoe is this big, m. */ BULK = .07, /** And w
 const DRAGS = { to: .95, fast: 9, gains: 40, open: 2 };
 
 /** Two blows clash if the second would land within so long after the first, s, and they are near enough for both, or the fists or feet come this close to each other, m; and it throws both back, m/s. */
-const CLASHES = { within: .09, reach: .45, gap: .14, back: 2.6 };
+const CLASHES = { within: .09, reach: .45, gap: .14, back: 2.6, /** Two kicks: they slide apart, this fast at first, m/s. */ slide: 4.6 };
 
 export class Fight {
   /** Who has hit how often in a row. */
@@ -107,7 +107,8 @@ export class Fight {
     const a = me.brain, b = q.brain, his = b.fists.blow, d = (q.centre(0).x - me.centre(0).x) * a.facing, meets = (s: Blow) => !s.grabs && !s.flips && !!s.damage; if (!his || q.state !== 'up' || b.facing === a.facing || !meets(spec) || !meets(his) || (spec.aim === 'shin') !== (his.aim === 'shin') || b.fists.missed) return false;
     const due = b.fists.due; if (d < .2 || Math.abs(q.centre(0).y - me.centre(0).y) > .7) return false;
     const one = me.limb(spec.leg, a.fists.side).to, two = q.limb(his.leg, b.fists.side).to, close = a.fists.doing === 'strike' && due !== null && due <= CLASHES.within && d <= Math.min(spec.from, his.from) + CLASHES.reach; if (!close && (b.fists.met || b.fists.doing !== 'strike' && b.fists.doing !== 'hold')) return false; if (!close && (two.x - one.x) * a.facing > CLASHES.gap) return false; /* further away, only when fists or feet really meet */ const at = { x: (me.centre(3).x + q.centre(3).x) / 2, y: (one.y + two.y) / 2 }, push = Math.min(150, (spec.push + his.push) * .8), k = clamp(push / 100, .6, 1.3);
-    for (const [p, s, side] of [[me, spec, a.fists.side], [q, his, b.fists.side]] as const) { const f = p.brain.facing; this.calm.delete(p); p.brain.fists.clash(); p.jarred(s.leg, side, { x: -f * 5 * k, y: 1.5 }); p.brain.drive(-f * CLASHES.back * k); }
+    const kicks = spec.leg && his.leg; // foot against foot: that throws them apart
+    for (const [p, s, side] of [[me, spec, a.fists.side], [q, his, b.fists.side]] as const) { const f = p.brain.facing; this.calm.delete(p); p.brain.fists.clash(); p.jarred(s.leg, side, { x: -f * 5 * k, y: 1.5 }); if (kicks) p.brain.repel(-f * CLASHES.slide * clamp(k, .8, 1.15)); else p.brain.drive(-f * CLASHES.back * k); }
     this.blows.push({ at, by: this.all.indexOf(me), who: q, damage: 0, blocked: false, push, age: 0, clash: true }); return true;
   }
   /** He was quicker: the blow goes past him. In under it he comes up behind whoever struck, who stumbles after his own blow. */
