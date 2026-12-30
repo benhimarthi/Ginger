@@ -107,3 +107,13 @@ describe('he stays up while he fights his way along', () => {
     expect(p.state).toBe('up'); expect(b.x).toBeGreaterThan(3.5); expect(least).toBeGreaterThan(.7);
   });
 });
+describe('the arms in a kick', () => {
+  it('the one on that side swings down and back past his hip, the other hand stays up before him, and neither jumps', () => {
+    const r = ring({ gap: 9 }), low: Record<string, number> = {}, back: Record<string, number> = {}, guard: Record<string, number> = {}; let jump = 0, last = r.b.pose;
+    r.run(3.6, t => ({ kick: once(t, .3, .85, 1.7) }), t => {
+      const { fists, pose: q, facing: f } = r.b, i = fists.side, m = fists.move!; if (t > .5) for (const k of [0, 1]) jump = Math.max(jump, Math.hypot(q.hands[k].x - q.shoulders[k].x - last.hands[k].x + last.shoulders[k].x, q.hands[k].y - q.shoulders[k].y - last.hands[k].y + last.shoulders[k].y) / DT); last = q;
+      if (fists.doing === 'hold') { low[m] = q.shoulders[i].y - q.hands[i].y; back[m] = (q.shoulders[i].x - q.hands[i].x) * f; guard[m] = Math.min(guard[m] ?? 9, q.hands[1 - i].y - q.shoulders[1 - i].y); }
+    });
+    expect(Object.keys(low)).toEqual(['kick', 'leap', 'crown']); for (const m of Object.keys(low)) { expect(low[m]).toBeGreaterThan(.3); expect(back[m]).toBeGreaterThan(.1); expect(guard[m]).toBeGreaterThan(0); } expect(jump).toBeLessThan(14);
+  });
+});
