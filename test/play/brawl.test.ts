@@ -217,6 +217,22 @@ describe('a parry', () => {
   it('the hook keeps its own button, also with somebody right in front of him', () => { const r = ring(); r.b.fists.since = 0; let out = false, seen = false; r.run(1, t => ({ aiming: t > .1 && t < .4, aim: { x: 0, y: 1 }, hook: once(t, .4) }), () => { out ||= !r.b.hook.free; seen ||= r.b.fists.doing === 'parry'; }); expect(out).toBe(true); expect(seen).toBe(false); });
   it('the partner does it too', () => { let n = 0; for (const seed of [3, 9, 21, 44, 60, 77]) { const r = ring({ mind: new Sparring(1, seed) }); let was = false; r.run(10, t => ({ strike: Math.round(t / DT) % 42 === 0 }), () => { const now = r.q.brain.fists.doing === 'parry' && r.q.brain.fists.evaded; if (now && !was) n++; was = now; }); } expect(n).toBeGreaterThan(0); });
 });
+describe('two blows at the same moment', () => {
+  /** He strikes at .3 s, the other one `later` s after him. */
+  const both = (mine: Partial<Commands>, his: Partial<Commands>, later = 0, gap = .9) => {
+    const r = ring({ gap }), a = r.b.x, b = r.q.brain.x; let clashes = 0; r.b.fists.since = 0;
+    r.run(1.2, t => (once(t, .3) ? mine : mine.crouch ? { crouch: true } : {}), t => { r.b.fists.since = Math.min(r.b.fists.since, 1); r.q.brain.fists.since = 0; Object.assign(r.q.brain.input, IDLE, his.crouch ? { crouch: true } : {}, once(t + DT, .3 + later) ? his : {}); clashes += r.fight.blows.filter(h => h.clash && !h.age).length; });
+    return { r, clashes, hurt: r.hits.filter(h => h.damage).length, apart: r.b.x - a + (b - r.q.brain.x) };
+  };
+  const PUNCH = { strike: true }, KICK = { kick: true }, LOW = { kick: true, crouch: true };
+  it.each([['punch and punch', PUNCH, PUNCH, 0], ['punch, and his a moment later', PUNCH, PUNCH, .05], ['kick and kick', KICK, KICK, 0], ['kick, and his a moment later', KICK, KICK, .05], ['kick and punch', KICK, PUNCH, .06], ['low kick and low kick', LOW, LOW, 0]] as const)('%s: they cancel each other out, and both are knocked back', (_, mine, his, later) => { const { r, clashes, hurt, apart } = both(mine, his, later); expect(clashes).toBe(1); expect(hurt).toBe(0); expect(r.p.health + r.q.health).toBe(200); expect(apart).toBeGreaterThan(.2); expect(r.p.state + r.q.state).toBe('upup'); });
+  it.each([['punches', PUNCH], ['kicks', KICK]] as const)('%s a quarter of a second apart do not: the first one lands', (_, what) => { const { clashes, hurt } = both(what, what, .25); expect(clashes).toBe(0); expect(hurt).toBe(1); });
+  it('a low one goes under a high one', () => { const { clashes, hurt } = both(LOW, PUNCH); expect(clashes).toBe(0); expect(hurt).toBeGreaterThan(0); });
+  it.each([1, 1.2, 1.4, 1.6, 1.8, 2, 2.1])('at the end of their reach, from %s m, feet meet feet', gap => { const { clashes, hurt } = both(KICK, KICK, 0, gap); expect(clashes).toBe(1); expect(hurt).toBe(0); });
+  it.each([1, 1.1, 1.2])('and fists meet fists, from %s m', gap => { const { clashes, hurt } = both(PUNCH, PUNCH, 0, gap); expect(clashes).toBe(1); expect(hurt).toBe(0); });
+  it('too far away from each other nothing meets', () => expect(both(PUNCH, PUNCH, 0, 3).clashes).toBe(0));
+  it('it happens in a real fight, now and then', () => { let n = 0, all = 0; for (const seed of [3, 9, 21, 44]) { const r = ring({ mind: new Sparring(.5, seed) }); r.run(12, t => ({ strike: Math.round(t / DT) % 50 === 0, move: r.b.x - r.q.brain.x > 1.1 ? -1 : 0 }), () => { for (const h of r.fight.blows) if (!h.age) { all++; n += +!!h.clash; } }); } expect(n).toBeGreaterThan(0); expect(n / all).toBeLessThan(.35); });
+});
 describe('the hook in a fight', () => {
   /** He throws it at .1 s from `gap` m, strikes three times from 1.2 s on; the other one does `does` at `when`. */
   const snare = (gap: number, does: Partial<Commands> = {}, when = 9, o: { again?: number; secs?: number } = {}) => {

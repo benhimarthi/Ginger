@@ -27,12 +27,15 @@ const SPACE = .78, /** A fist or a shoe is this big, m. */ BULK = .07, /** And w
 /** Dragged in on a hook: up to this near, m, how fast at most and how soon, m/s and m/s², and open for so long once he is there, s. */
 const DRAGS = { to: .95, fast: 9, gains: 40, open: 2 };
 
+/** Two blows clash if the second would land within so long after the first, s, and they are near enough for both, or the fists or feet come this close to each other, m; and it throws both back, m/s. */
+const CLASHES = { within: .09, reach: .45, gap: .14, back: 2.6 };
+
 export class Fight {
   /** Who has hit how often in a row. */
   private tallies = new Map<Puppet, Tally>();
   tally(q: Puppet) { let t = this.tallies.get(q); if (!t) this.tallies.set(q, t = new Tally()); return t; }
   /** Blows that have just landed. */
-  blows: { at: Vec; by: number; who: Puppet; damage: number; blocked: boolean; push: number; age: number; /** Only taken hold of. */ grabs?: boolean; /** It sent him flying. */ hurls?: boolean }[] = [];
+  blows: { at: Vec; by: number; who: Puppet; damage: number; blocked: boolean; push: number; age: number; /** Only taken hold of. */ grabs?: boolean; /** It sent him flying. */ hurls?: boolean; /** Two blows met half way. */ clash?: boolean }[] = [];
   /** The last hit by the player. */
   last: { who: Puppet; part: number; damage: number; down: boolean; dead: boolean; age: number; /** On his arms. */ blocked?: boolean } | null = null;
   readonly shots: Shots; private dead = new Map<Puppet, number>(); private calm = new Map<Puppet, number>();
@@ -85,7 +88,7 @@ export class Fight {
     this.throws(); for (const [q, t] of this.tallies) t.step(dt, this.all.some(p => p !== q && p.flung?.up)); for (const q of this.tallies.keys()) if (!this.all.includes(q)) this.tallies.delete(q);
     for (const b of this.blows) b.age += dt; this.blows = this.blows.filter(b => b.age < .25);
     this.all.forEach((me, by) => {
-      const { fists } = me.brain, f = me.brain.facing, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); this.pace.delete(me); return; } if (this.all.some(q => q !== me && (!by || q === this.all[0]) && this.evades(me, q, spec))) return; const { from: root, to: tip, v: now } = me.limb(spec.leg, side, spec.knee), v = Math.max(now, this.pace.get(me) ?? 0), long = Math.hypot(tip.x - root.x, tip.y - root.y) || 1, to = { x: tip.x + (tip.x - root.x) / long * BULK, y: tip.y + (tip.y - root.y) / long * BULK }, from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
+      const { fists } = me.brain, f = me.brain.facing, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); this.pace.delete(me); return; } if (this.all.some(q => q !== me && (!by || q === this.all[0]) && this.evades(me, q, spec))) return; if (this.all.some(q => q !== me && (!by || q === this.all[0]) && this.clashes(me, q, spec))) { this.tips.delete(me); this.pace.delete(me); return; } const { from: root, to: tip, v: now } = me.limb(spec.leg, side, spec.knee), v = Math.max(now, this.pace.get(me) ?? 0), long = Math.hypot(tip.x - root.x, tip.y - root.y) || 1, to = { x: tip.x + (tip.x - root.x) / long * BULK, y: tip.y + (tip.y - root.y) / long * BULK }, from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
       // An uppercut: also the way the fist itself went since the last step, and once it is up, the whole arm.
       this.pace.set(me, v); const was = this.tips.get(me); this.tips.set(me, to); const lines: Vec[] = spec.path === 'rising' ? [from, ...(was ? [was] : []), ...(fists.doing === 'hold' ? [root] : [])] : [from];
       let best: { q: Puppet; part: number; t: number; from: Vec } | null = null; for (const from of lines) for (const q of this.all) if (q !== me && this.awake(q) && (!by || q === this.all[0])) { const m = q.between(from, to, true); if (m && (spec.path !== 'rising' || m.part === 4 || fists.doing === 'hold') /* on its way up only the chin counts */ && (!best || m.t < best.t)) best = { q, from, ...m }; } if (!best) return;
@@ -98,6 +101,14 @@ export class Fight {
       if (q.state === 'up' && !q.brain.grounded && !blocked) q.brain.bump(0, f * KNOCKED * clamp(push / 60, .6, 1.4)); // out of his jump, back the way he came
       const hurls = (!!spec.hurls && mine.hits > 1 || fists.big) && !blocked && !lies, go = hurls ? spec.hurls ?? COUNTERS : JUGGLES, k = clamp(power, .8, 1.1); if (hurls || up) q.fling({ x: go.x * f * k, y: go.y * k }, hurls ? -f * (spec.steep ? 4 : 2.5) : -f); if (spec.sweeps && !blocked) q.swept(); if (!me.brain.grounded) me.brain.bump(0, me.brain.vx * .2); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0, hurls }); if (!by && spec.damage) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
     });
+  }
+  /** Both strike at the same moment: the two blows meet between them, neither does any harm, and both are knocked back. High ones meet high ones, low ones low ones. */
+  private clashes(me: Puppet, q: Puppet, spec: Blow) {
+    const a = me.brain, b = q.brain, his = b.fists.blow, d = (q.centre(0).x - me.centre(0).x) * a.facing, meets = (s: Blow) => !s.grabs && !s.flips && !!s.damage; if (!his || q.state !== 'up' || b.facing === a.facing || !meets(spec) || !meets(his) || (spec.aim === 'shin') !== (his.aim === 'shin') || b.fists.missed) return false;
+    const due = b.fists.due; if (d < .2 || Math.abs(q.centre(0).y - me.centre(0).y) > .7) return false;
+    const one = me.limb(spec.leg, a.fists.side).to, two = q.limb(his.leg, b.fists.side).to, close = a.fists.doing === 'strike' && due !== null && due <= CLASHES.within && d <= Math.min(spec.from, his.from) + CLASHES.reach; if (!close && (b.fists.met || b.fists.doing !== 'strike' && b.fists.doing !== 'hold')) return false; if (!close && (two.x - one.x) * a.facing > CLASHES.gap) return false; /* further away, only when fists or feet really meet */ const at = { x: (me.centre(3).x + q.centre(3).x) / 2, y: (one.y + two.y) / 2 }, push = Math.min(150, (spec.push + his.push) * .8), k = clamp(push / 100, .6, 1.3);
+    for (const [p, s, side] of [[me, spec, a.fists.side], [q, his, b.fists.side]] as const) { const f = p.brain.facing; this.calm.delete(p); p.brain.fists.clash(); p.jarred(s.leg, side, { x: -f * 5 * k, y: 1.5 }); p.brain.drive(-f * CLASHES.back * k); }
+    this.blows.push({ at, by: this.all.indexOf(me), who: q, damage: 0, blocked: false, push, age: 0, clash: true }); return true;
   }
   /** He was quicker: the blow goes past him. In under it he comes up behind whoever struck, who stumbles after his own blow. */
   private evades(me: Puppet, q: Puppet, spec: Blow) {

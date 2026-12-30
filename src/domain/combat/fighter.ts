@@ -85,6 +85,8 @@ export class Fighter {
   get wards() { return this.doing === 'parry' && !this.evaded && this.t < MEETS; }
   get eludes() { return this.doing === 'dodge' && this.t < SLIPS; }
   parries(b: Blow) { return this.wards && !b.grabs && !b.knee && !b.flips && b.aim !== 'shin'; }
+  /** His blow meets the other one's on the way: neither gets through, the arm or the leg springs back. */
+  clash() { this.missed = true; this.since = 0; this.machine.go('recover'); }
   /** It was in time. */
   evaded = false; /** On his way past the other one, to behind him. */ passing = false; /** From there his next blow is a big one, for so long, s; and this one is. */ lurks = 0; big = false;
   evade() { this.evaded = true; this.rests = 0; this.counter = .8; }
