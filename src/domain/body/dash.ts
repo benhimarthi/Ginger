@@ -63,6 +63,9 @@ export class Dash {
     const first = Math.abs(rise) < 1e-6 ? up : (Math.exp(rise * (up - gather)) - Math.exp(-rise * gather)) / rise, then = s > gather ? (1 - Math.exp(-fade * (s - gather))) / fade : 0;
     return top * (first + then) + leave * time * (u ** 3 - u ** 4 / 2);
   }
+  /** Ran into somebody: he stops, there. */
+  halted = false;
+  halt() { this.halted = true; this.push({ far: .1, gather: .01, fade: 18, time: .14 }); this.twice = false; }
   /** Pushed on from here. */
   further(burst: Burst) {
     const wait = this.burst.gather - this.s, gather = Math.max(burst.gather, wait); // pressed twice at once: it still gathers first

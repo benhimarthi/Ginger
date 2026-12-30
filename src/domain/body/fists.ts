@@ -62,6 +62,7 @@ export class Fists extends Fighter {
       for (const i of [0, 1]) { const a = p.ankles[i], up = Math.max(0, -heaves.lean - .3) * .5 * w; [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: a.x + f * up * .06, y: a.y + up * .12 }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i] - up; }
       if (doing === 'hold') this.holding = { x: p.pelvis.x + f * heaves.at.x, y: Math.min(p.ankles[0].y, p.ankles[1].y) - SIZE.foot.height + heaves.at.y };
     }
+    this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, back = this.slip === 'back'; q = moved(leaned(q, (back ? -.42 : .62) * w, (back ? -.1 : .1) * w), -f * (back ? .12 : -.04) * w, (back ? -.05 : -.24) * w);
       if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], p.ankles[i], SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
@@ -90,7 +91,7 @@ export class Fists extends Fighter {
     // The shoulder behind the fist comes forward, the other one goes back.
     const turn = s && !s.leg && !s.both ? (-.5 * wound + there) * (s.path === 'round' ? .12 : .075) : 0, ahead = s && !s.leg ? side : this.lead, twist = [0, 1].map(i => f * (i === ahead ? 1 : -1) * (turn || .025 * k)); q.shoulders = q.shoulders.map((v, i) => ({ x: v.x + twist[i], y: v.y })); q.elbows = q.elbows.map((v, i) => ({ x: v.x + twist[i], y: v.y }));
     for (const i of [0, 1] as const) {
-      if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) }); let to = mix(p.hands[i], ready, k);
+      if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) }); let to = mix(p.hands[i], ready, k); if (reels) to = mix(to, { x: sh.x + f * (n ? -.4 : .46), y: sh.y + .1 + .16 * (n ? wobble : -wobble) }, reels); // both arms out, for his balance
       if (s?.knee && o.rival && !o.rival.down) { const c = { x: o.rival.head.x + f * .05, y: o.rival.head.y - .06 - n * .07 }; if ((c.x - sh.x) * f > .1 && Math.hypot(c.x - sh.x, c.y - sh.y) < ARM * 1.25) to = mix(to, c, cocks * (1 - smooth(back * 2 - 1))); } // both hands behind his head, down onto the knee
       if (s && !s.leg && (side === i || s.both)) {
         const up = s.path === 'rising', from = side === i ? { x: sh.x + f * this.from.x, y: sh.y + this.from.y } : ready, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : { x: sh.x + f * .08, y: sh.y - .04 };
@@ -103,6 +104,8 @@ export class Fists extends Fighter {
     }
     this.last = q.hands; return q;
   }
+  /** How far off his balance he looks, 0 to 1. */
+  private reel = 0;
   /** Which hand is in front, from one to the other: they change places, not jump. */
   private ahead = 0;
   /** What the arms do in a kick: the one on that side swings down and back past the hip as the leg goes out, the other hand stays before the chin. Off the ground both go up first, and that other one reaches out in front. */

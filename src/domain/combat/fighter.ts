@@ -78,11 +78,14 @@ export class Fighter {
     this.shield = 0; this.broken = BROKEN; this.hurt(REELS); return true;
   }
   /** Hit himself: what he was about to do is gone, for `secs`. */
-  hurt(secs: number) { this.dazed = secs; this.since = 0; this.machine.go('hurt'); }
+  hurt(secs: number) { this.dazed = Math.max(secs, this.unsteady); this.since = 0; this.machine.go('hurt'); }
+  /** Run into: off his balance, and open to whatever comes, for `secs`. */
+  unsteady = 0; /** How badly, 0 to 1. */ sways = 1;
+  unbalance(secs: number, sways = 1) { this.unsteady = secs; this.sways = sways; this.hurt(secs); }
   /** He needs his hands for something else. */
   stop() { if (this.doing !== 'rest') this.machine.go('rest'); this.since = Math.max(this.since, READY); this.asked = null; }
   step(dt: number) {
-    this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
+    this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
     this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
     if (this.asked && (this.left -= dt) <= 0) this.asked = null; if (this.idle > LINKS) this.chain = [];
     this.machine.step(dt);

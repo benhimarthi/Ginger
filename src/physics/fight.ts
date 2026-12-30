@@ -15,6 +15,8 @@ const REAR = { back: 1, size: .5 };
 /** Left alone and still for this long, s, a dummy costs nothing until something happens to it. */
 const RESTS = 1;
 
+/** A dash runs into whoever is this near, m, shoves him, N·s, and leaves him open for so long, s. */
+const TOUCHES = .72, SHOVES = 62, OPEN = 2.5, /** Off a guard he bounces so fast, m/s, and is off his balance himself for so long, s. */ BOUNCES = 3.4, SHAKEN = 1.6;
 /** Somebody sent flying can be caught up with for so long, s; it takes about that long to be there. And hit again up there he goes up once more, m/s, and it hurts him less. */
 const CATCH = 1.6, SOON = .5, /** Hit in the middle of a jump he goes back so fast, m/s. */ KNOCKED = 2.2, JUGGLES = { x: 1.2, y: 3.2 }, SOFTER = .7;
 /** Two who stand keep this far apart, m. From this closing speed on, m/s, one knocks the other back. */
@@ -53,7 +55,7 @@ export class Fight {
       if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && !busy && q.brain.fists.engaged) q.brain.input.move = 0; else if (home && !busy && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }
       const t = (this.dead.get(q) ?? 0) + dt; this.dead.set(q, t); if (t > BACK) { this.dead.delete(q); this.calm.delete(q); q.mend(); }
     }
-    this.strikes(dt); this.keepApart(dt);
+    this.strikes(dt); this.rams(); this.keepApart(dt);
     this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (!s || q.state !== 'up') return; this.shots.add(s, i); if (s.rocket) this.rear(i, s.from, s.dir, s.behind); });
     this.shots.step(dt, (a, b, by, rocket) => {
       let first: Met | null = null; if (rocket) for (const m of me.brain.mounts) { const t = m.met(a, b); if (t !== null) first = { t, then: () => {} }; }
@@ -85,8 +87,21 @@ export class Fight {
       const { q, part, t, from: o } = best, at = { x: o.x + (to.x - o.x) * t, y: o.y + (to.y - o.y) * t }, power = fists.power * clamp(v / spec.speed, .5, 1.15), blocked = q.state === 'up' && q.brain.fists.guards && q.brain.facing !== f && (part <= 4 || spec.aim !== 'shin'); /* only what is meant for the legs goes under it */
       const a = Math.atan2(spec.lifts, 1), dir = { x: Math.cos(a) * f, y: Math.sin(a) }, push = spec.push * power; fists.touch(at); this.calm.delete(q); me.jarred(spec.leg, side, { x: -dir.x * push * .12, y: -dir.y * push * .12 });
       const up = !!q.flung?.up, lies = q.lies, damage = q.struckBy(part, at, dir, push, spec.damage * power * (up ? SOFTER : 1), blocked, spec.drives), mine = this.tally(me); if (!blocked && spec.damage && damage) { mine.add(damage); this.tally(q).end(); }
+      if (q.state === 'up' && q.brain.ramming) q.brain.rebuff(1.5); // it meets his dash, and ends it
       if (q.state === 'up' && !q.brain.grounded && !blocked) q.brain.bump(0, f * KNOCKED * clamp(push / 60, .6, 1.4)); // out of his jump, back the way he came
       const hurls = !!spec.hurls && !blocked && !lies && mine.hits > 1, go = hurls ? spec.hurls! : JUGGLES, k = clamp(power, .8, 1.1); if (hurls || up) q.fling({ x: go.x * f * k, y: go.y * k }, hurls ? -f * (spec.steep ? 4 : 2.5) : -f); if (spec.sweeps && !blocked) q.swept(); if (!me.brain.grounded) me.brain.bump(0, me.brain.vx * .2); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0, hurls }); if (!by && spec.damage) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
+    });
+  }
+  /** A dash into somebody: it ends there, and he staggers back, open to anything. With his guard up already it is the other way round: who dashed bounces off, a little off his balance himself. */
+  private rams() {
+    this.all.forEach((me, by) => {
+      if (me.state !== 'up' || !me.brain.ramming) return; const f = me.brain.facing;
+      for (const q of this.all) {
+        if (q === me || q.dead || q.state !== 'up' || !this.awake(q)) continue; const c = q.centre(3), d = (q.centre(0).x - me.centre(0).x) * f; if (d < 0 || d > TOUCHES || Math.abs(q.centre(0).y - me.centre(0).y) > .8) continue;
+        this.calm.delete(q); const at = { x: c.x - f * .1, y: c.y }, held = q.brain.fists.guards && q.brain.facing !== f; q.struckBy(3, at, { x: f, y: .1 }, held ? SHOVES / 2 : SHOVES, 0, held);
+        if (held) { me.brain.rebuff(BOUNCES); me.brain.fists.unbalance(SHAKEN, .9); me.lean(-f * 1.5); } else { me.brain.rammed(); q.brain.fists.unbalance(OPEN); }
+        this.blows.push({ at, by, who: q, damage: 0, blocked: held, push: SHOVES, age: 0 }); return;
+      }
     });
   }
   /** Nobody walks through anybody: they stop at each other, and at a run he knocks the other one back. */
