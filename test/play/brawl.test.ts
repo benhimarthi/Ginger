@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sparring } from '../../src/domain/combat/sparring';
 import type { Feet } from '../../src/domain/body/feet';
+import { Impact } from '../../src/app/play/impact';
 import { IDLE, type Commands } from '../../src/domain/pose';
 import { course, Decks, GAPS, SLABS, SPAR } from '../../src/domain/terrain';
 import { Fight } from '../../src/physics/fight';
@@ -132,4 +133,17 @@ describe('a blow on his guard pushes him back, the harder the further', () => {
   it('a kick on the guard sends him sliding, a punch does not', () => {
     for (const what of ['kick', 'strike'] as const) { const r = ring({ gap: .95 }), b = r.q.brain; let slid = false; r.run(2, t => { b.input.guard = true; return { [what]: once(t, .5) }; }, () => { slid ||= b.skidding; }); expect(r.hits[0].blocked).toBe(true); expect(slid).toBe(what === 'kick'); expect(b.skidding).toBe(false); }
   });
+});
+describe('the lines of a blow, after the drawings', () => {
+  const film = (keys: number[], what: 'kick' | 'strike', guard = false) => {
+    const r = ring({ gap: .95 }), i = new Impact(), seen = { before: 0, after: 0, far: 0, near: 0, late: 0, chips: 0, most: 0 }; let met = -1;
+    r.run(3, t => { r.q.brain.input.guard = guard; return { [what]: once(t, ...keys) }; }, t => {
+      i.step(DT, r.fight, course); const { strokes: s } = i; seen.most = Math.max(seen.most, s.length); seen.chips = Math.max(seen.chips, i.chips.length); if (r.fight.blows.some(b => !b.age)) met = t;
+      for (const l of s) for (const p of l.path) if (!Number.isFinite(p.x + p.y) || Math.hypot(p.x - r.b.x, p.y - r.b.pose.pelvis.y) > 4) throw new Error('a line went astray');
+      const front = s.filter(l => l.front); if (r.b.fists.doing === 'strike' && t > keys.at(-1)!) seen.before = Math.max(seen.before, front.length); if (met >= 0 && t - met > .02 && t - met < .06) { const x = r.q.pose().head.x; seen.far = Math.max(seen.far, front.filter(l => l.path[0].x < x - .15).length); } if (met >= 0 && t - met > .7) seen.late = Math.max(seen.late, s.length + i.marks.length + i.chips.length);
+    }); return { ...seen, hits: r.hits.length };
+  };
+  it('the limb that strikes turns into strokes, also the second time', () => { for (const w of ['kick', 'strike'] as const) for (const k of [[.4], [.4, 1.5]]) expect(film(k, w).before).toBeGreaterThan(9); });
+  it('torn outlines come out on the far side of him, and none through a guard', () => { expect(film([.4], 'strike').far).toBeGreaterThan(4); expect(film([.4], 'strike', true).far).toBe(0); });
+  it('a kick throws more chips than a jab, and soon all of it is gone', () => { const k = film([.4], 'kick'), j = film([.4], 'strike'); expect(k.chips).toBeGreaterThan(j.chips + 3); expect(k.late).toBe(0); expect(j.late).toBe(0); expect(k.most).toBeLessThan(110); });
 });
