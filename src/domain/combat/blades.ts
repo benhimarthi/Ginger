@@ -1,5 +1,6 @@
 /** Sword, spear and knife: what they are, how they are held, and the way of fighting that belongs to each. */
-import { FISTS, type Blow, type Style, type Ways } from './style';
+import { FISTS, type Blow, type Style } from './style';
+import { combo } from './combos';
 
 export type BladeName = 'Sword' | 'Spear' | 'Knife';
 export interface Blade {
@@ -25,8 +26,6 @@ const { kick, low, sweep, high, shove, fly } = FISTS.moves;
 /** His feet stay what they are, whatever he has in his hands. */
 const FEET = { kick, low, sweep, high, fly };
 const push = (from: number, hold: Grip, out: Grip): Blow => ({ ...shove, from, cut: { cock: hold, end: out, haft: true } });
-/** After any stroke a kick; and from a kick straight back to the blade. */
-const kicks = (first: string): Record<string, Ways> => ({ kick: { punch: first, kick: 'high' }, low: { punch: first, kick: 'high' }, sweep: { punch: first }, high: { punch: first } });
 
 /** Down from the shoulder, up from below, straight ahead, and overhead: the old school of the long sword. */
 export const SWORD: Blade = {
@@ -48,7 +47,10 @@ export const SWORD: Blade = {
     },
     held: { punch: 'split', kick: 'kick' }, series: { punch: ['one', 'two', 'one', 'three', 'last'], kick: [], cramped: 'last', super: ['one', 'two', 'one', 'three', 'one', 'last'] },
     start: { punch: 'down', kick: 'kick', shove: 'shove', low: { punch: 'legs', kick: 'sweep' }, up: { punch: 'rising' }, into: { punch: 'point' }, air: { punch: 'cleaver', kick: 'fly' } },
-    links: { ...kicks('rising'), down: { punch: 'rising', kick: 'kick', low: { punch: 'legs', kick: 'sweep' } }, rising: { punch: 'point', kick: 'kick', low: { punch: 'legs' } }, point: { punch: 'cleaver', kick: 'kick' }, legs: { punch: 'rising', kick: 'kick', low: { punch: 'rising' } } },
+    combos: [
+      combo('Six cuts', 'PPPPPP', 'down rising down legs point cleaver'), combo('Cut, kick, cut', 'PPPKPPP', 'down rising down kick rising point cleaver'), combo('Low guard', 'PPKPPP', 'down rising low rising point cleaver'),
+      combo('Boot and blade', 'PKPPPP', 'down kick rising down point cleaver'), combo('Kick the door', 'KPPPPP', 'kick rising down legs point cleaver'), combo('The executioner', 'KKPPKPP', 'kick low rising down kick point cleaver'),
+    ],
   },
 };
 /** Keeps others away: the back hand drives the shaft through the front one. The shaft sweeps legs, the other end hits whoever has come too close. */
@@ -68,12 +70,15 @@ export const SPEAR: Blade = {
       drive: cut({ front: false, steps: .6, times: [.2, .11, .14, .42], push: 80, damage: 17, aim: 'chest', from: 1.78, speed: 7, drives: 1.4, charges: { push: 170, damage: 36 }, cut: { cock: [.02, -.22, 4, -.36], end: [.54, -.1, 0, .46], thrust: true } }),
       stab: cut({ series: true, steps: .06, times: [.045, .06, .03, .1], push: 44, damage: 6, aim: 'belly', from: 1.5, speed: 6, drives: .3, cut: { cock: [.22, -.24, 4, -.14], end: [.46, -.14, 0, .28], thrust: true } }),
       stab2: cut({ series: true, front: false, steps: .06, times: [.045, .06, .03, .1], push: 44, damage: 6, aim: 'chest', from: 1.5, speed: 6, drives: .3, cut: { cock: [.22, -.18, 6, -.14], end: [.47, -.06, 4, .28], thrust: true } }),
-      hook: cut({ series: true, front: false, steps: .1, times: [.09, .1, .05, .16], push: 70, damage: 9, aim: 'shin', from: 1.3, speed: 8, drives: .3, cut: { cock: [.1, .1, 112], via: [.4, .02], end: [.4, -.34, -46] } }),
+      haul: cut({ series: true, front: false, steps: .1, times: [.09, .1, .05, .16], push: 70, damage: 9, aim: 'shin', from: 1.3, speed: 8, drives: .3, cut: { cock: [.1, .1, 112], via: [.4, .02], end: [.4, -.34, -46] } }),
       hurl: cut({ series: true, front: false, steps: .1, path: 'straight', times: [.12, .12, .16, .4], push: 165, lifts: 1, damage: 22, aim: 'chest', from: 1.25, speed: 8, drives: .4, hurls: { x: 6.5, y: 6.4 }, cut: { cock: [.14, -.44, -92], via: [.42, -.4], end: [.46, .02, 38], on: [.3, .16, 96] } }),
     },
-    held: { punch: 'drive', kick: 'kick' }, series: { punch: ['stab', 'stab2', 'stab', 'hook', 'hurl'], kick: [], cramped: 'hurl', super: ['stab', 'stab2', 'stab', 'hook', 'stab', 'stab2', 'stab', 'hurl'] },
+    held: { punch: 'drive', kick: 'kick' }, series: { punch: ['stab', 'stab2', 'stab', 'haul', 'hurl'], kick: [], cramped: 'hurl', super: ['stab', 'stab2', 'stab', 'haul', 'stab', 'stab2', 'stab', 'hurl'] },
     start: { punch: 'jabs', kick: 'kick', shove: 'shove', low: { punch: 'low_', kick: 'sweep' }, up: { punch: 'swing' }, into: { punch: 'butt' }, air: { punch: 'swing', kick: 'fly' } },
-    links: { ...kicks('jabs'), jabs: { punch: 'face', kick: 'kick', low: { punch: 'reap', kick: 'sweep' }, into: { punch: 'butt' } }, face: { punch: 'swing', kick: 'kick', low: { punch: 'reap' }, into: { punch: 'butt' } }, swing: { punch: 'lunge', kick: 'kick', low: { punch: 'reap' } }, low_: { punch: 'face', kick: 'kick', low: { punch: 'reap' } }, reap: { punch: 'lunge' }, butt: { punch: 'swing', kick: 'kick' } },
+    combos: [
+      combo('Six points', 'PPPPPP', 'jabs face jabs low_ swing lunge'), combo('Hold him off', 'PPPKPPP', 'jabs face jabs reap face swing lunge'), combo('Reaper', 'PPKPPP', 'jabs face reap jabs swing lunge'),
+      combo('Long arm', 'PKPPPP', 'jabs reap face jabs swing lunge'), combo('Kick and pin', 'KPPPPP', 'kick jabs face low_ swing lunge'), combo('The hunter', 'KKPPKPP', 'kick low jabs face reap jabs lunge'),
+    ],
   },
 };
 /** Hardly longer than his arm, so he has to be close; but nothing is quicker. */
@@ -83,9 +88,9 @@ export const KNIFE: Blade = {
     name: 'Knife',
     moves: {
       ...FEET, shove: push(.8, [.2, -.1, 80], [.52, -.04, 88]),
-      flick: cut({ times: [.035, .06, .03, .1], push: 24, damage: 7, aim: 'head', from: .86, speed: 6, drives: 1.2, cut: { cock: [.2, .16, 100], via: [.42, .16], end: [.5, -.1, -28] } }),
-      back: cut({ steps: .18, times: [.035, .06, .03, .1], push: 26, damage: 7, aim: 'chest', from: .86, speed: 6, cut: { cock: [.24, -.26, -70], via: [.42, -.22], end: [.5, .08, 48] } }),
-      stick: cut({ steps: .26, times: [.06, .06, .05, .15], push: 48, damage: 12, aim: 'belly', from: .9, speed: 6, cut: { cock: [.04, -.26, 4], end: [.57, -.16, 0], thrust: true } }),
+      flick: cut({ steps: .22, times: [.035, .06, .03, .1], push: 24, damage: 7, aim: 'head', from: .86, speed: 6, drives: 1.2, cut: { cock: [.2, .16, 100], via: [.42, .16], end: [.5, -.1, -28] } }),
+      back: cut({ steps: .26, times: [.035, .06, .03, .1], push: 26, damage: 7, aim: 'chest', from: .86, speed: 6, cut: { cock: [.24, -.26, -70], via: [.42, -.22], end: [.5, .08, 48] } }),
+      stick: cut({ steps: .36, times: [.06, .06, .05, .15], push: 48, damage: 12, aim: 'belly', from: .9, speed: 6, cut: { cock: [.04, -.26, 4], end: [.57, -.16, 0], thrust: true } }),
       gash: cut({ times: [.06, .07, .05, .15], push: 34, damage: 9, aim: 'shin', from: .84, speed: 5, cut: { cock: [.2, .02, 70], via: [.46, -.08], end: [.46, -.4, -60] } }),
       under: cut({ steps: .2, path: 'straight', times: [.08, .08, .07, .22], push: 84, lifts: 1, damage: 18, aim: 'chest', from: .82, speed: 6, hurls: { x: 5, y: 4.8 }, cut: { cock: [.12, -.46, 10], via: [.4, -.4], end: [.5, .1, 66] } }),
       plunge: cut({ steps: .5, times: [.16, .1, .12, .36], push: 60, damage: 16, aim: 'chest', from: .92, speed: 7, drives: 1.1, charges: { push: 125, damage: 36 }, cut: { cock: [-.18, -.12, 6], end: [.59, -.04, 0], thrust: true } }),
@@ -95,7 +100,10 @@ export const KNIFE: Blade = {
     },
     held: { punch: 'plunge', kick: 'kick' }, series: { punch: ['nick', 'nick2', 'nick', 'nick2', 'nick', 'finish'], kick: [], cramped: 'finish', super: ['nick', 'nick2', 'nick', 'nick2', 'nick', 'nick', 'nick2', 'nick', 'nick2', 'finish'] },
     start: { punch: 'flick', kick: 'kick', shove: 'shove', low: { punch: 'gash', kick: 'sweep' }, up: { punch: 'under' }, into: { punch: 'stick' }, air: { punch: 'flick', kick: 'fly' } },
-    links: { ...kicks('back'), flick: { punch: 'back', kick: 'kick', low: { punch: 'gash', kick: 'sweep' } }, back: { punch: 'stick', kick: 'kick', low: { punch: 'gash' } }, stick: { punch: 'under', kick: 'kick' }, gash: { punch: 'back', kick: 'kick', low: { punch: 'back' } } },
+    combos: [
+      combo('Eight cuts', 'PPPPPPPP', 'flick back flick back stick gash back under'), combo('Shin and heart', 'PPPKPPP', 'flick back flick low back stick under'), combo('Quick hands', 'PPKPPPP', 'flick back low flick back stick under'),
+      combo('Snake', 'PKPPPP', 'flick low back flick stick under'), combo('Kick and carve', 'KPPPPPP', 'kick back flick back gash stick under'), combo('Two feet, five cuts', 'KKPPPPP', 'kick low flick back flick stick under'),
+    ],
   },
 };
 export const BLADES: readonly Blade[] = [SWORD, SPEAR, KNIFE];

@@ -1,5 +1,6 @@
 /** A way of fighting: its moves, and how one leads to the next. Bare hands are one; a sword or a spear would be another. */
 import type { Cut } from './blades';
+import { combo, leads, type Combo } from './combos';
 export interface Blow {
   /** With what he has in his hands: the way that goes. */ cut?: Cut;
   leg: boolean; /** With the hand or the foot in front. */ front: boolean;
@@ -34,25 +35,26 @@ export interface Style {
   name: string; moves: Readonly<Record<string, Blow>>;
   /** Out of nothing. */
   start: Ways;
-  /** After each move: the combinations. Where a button leads nowhere it starts afresh. */
-  links: Readonly<Record<string, Ways>>;
+  /** What leads on from there. Where a button leads nowhere it starts afresh. */
+  combos: readonly Combo[];
   /** What a button gives that is held; and with all his strength in it, one after the other. `cramped`: instead of a last one that needs room behind him. */
   held?: { punch: string; kick: string }; series?: { punch: readonly string[]; kick: readonly string[]; cramped: string; /** The super move. */ super: readonly string[] };
 }
-export function follow(s: Style, after: string | null, press: Press, how: How = {}): string {
-  const plain = press === 'punch' || press === 'kick' ? press : null, of = (w: Ways | undefined) => (plain && (how.low && w?.low?.[plain] || how.up && w?.up?.[plain] || how.into && w?.into?.[plain])) || w?.[press];
-  if (how.air && plain && s.start.air?.[plain]) return s.start.air[plain]!;
-  return of(after ? s.links[after] : undefined) ?? of(s.start) ?? Object.keys(s.moves)[0];
+export function follow(s: Style, chain: readonly string[], press: Press, how: How = {}): string {
+  const plain = press === 'punch' || press === 'kick' ? press : null, w = s.start;
+  if (how.air && plain && w.air?.[plain]) return w.air[plain]!;
+  return leads(s.combos, chain, press, how) ?? ((plain && (how.low && w.low?.[plain] || how.up && w.up?.[plain] || how.into && w.into?.[plain])) || w[press]) ?? Object.keys(s.moves)[0];
 }
 
 export const FISTS: Style = {
   name: 'Fists',
   moves: {
     jab: { leg: false, front: true, steps: 0.16, path: 'straight', times: [.04, .07, .05, .14], push: 26, lifts: 0, damage: 5, aim: 'head', from: .84, speed: 6, drives: 1.8 },
+    again: { leg: false, front: true, steps: 0.26, path: 'straight', times: [.045, .09, .08, .12], push: 34, lifts: 0, damage: 6, aim: 'head', from: .72, speed: 6, drives: 1.2 },
     cross: { leg: false, front: false, steps: 0.22, path: 'straight', times: [.07, .08, .06, .19], push: 48, lifts: .05, damage: 8, aim: 'head', from: .86, speed: 7, drives: 1.3 },
     body: { leg: false, front: false, steps: 0.18, path: 'straight', times: [.07, .08, .06, .18], push: 44, lifts: 0, damage: 8, aim: 'belly', from: .82, speed: 7 },
     hook: { leg: false, front: true, steps: 0.16, path: 'round', times: [.09, .085, .07, .2], push: 60, lifts: 0, damage: 10, aim: 'head', from: .8, speed: 7, drives: 1.1 },
-    uppercut: { leg: false, front: true, steps: 0.16, path: 'rising', times: [.12, .1, .08, .26], push: 74, lifts: .75, damage: 13, aim: 'head', from: .78, speed: 7 },
+    uppercut: { leg: false, front: true, steps: 0.3, path: 'rising', times: [.12, .1, .08, .26], push: 74, lifts: .75, damage: 13, aim: 'head', from: .78, speed: 7 },
     kick: { leg: true, front: true, steps: 0.3, path: 'straight', times: [.11, .07, .08, .22], push: 110, lifts: .1, damage: 15, aim: 'belly', from: .74, speed: 7 },
     leap: { leg: true, front: false, steps: 0.3, path: 'straight', leaps: true, times: [.17, .13, .16, .24], push: 116, lifts: .3, damage: 15, aim: 'chest', from: .84, speed: 5 },
     flip: { leg: true, front: true, path: 'straight', flips: true, times: [.385, .2, .05, .505], push: 120, lifts: .9, damage: 19, aim: 'head', from: .7, speed: 6 },
@@ -61,9 +63,12 @@ export const FISTS: Style = {
     sweep: { leg: true, front: false, path: 'straight', sweeps: true, times: [.12, .1, .09, .24], push: 70, lifts: 0, damage: 10, aim: 'shin', from: .72, speed: 5 },
     fly: { leg: true, front: false, path: 'straight', times: [.07, .09, .42, .16], push: 120, lifts: .1, damage: 17, aim: 'chest', from: .8, speed: 4 },
     rise: { leg: false, front: true, path: 'rising', leaps: true, times: [.12, .13, .2, .26], push: 100, lifts: 1.2, damage: 17, aim: 'head', from: .56, speed: 5 },
+    mid: { leg: true, front: false, same: true, steps: .2, path: 'straight', times: [.07, .07, .05, .18], push: 84, lifts: 0, damage: 11, aim: 'belly', from: .76, speed: 6 },
+    chin: { leg: true, front: true, steps: .3, path: 'straight', times: [.15, .09, .1, .3], push: 135, lifts: .3, damage: 21, aim: 'head', from: .78, speed: 6, drives: 1.15, hurls: { x: 10, y: 5 } },
+    rocket: { leg: false, front: true, steps: .16, path: 'rising', times: [.14, .1, .1, .32], push: 120, lifts: 1, damage: 19, aim: 'head', from: .78, speed: 7, hurls: { x: 4.5, y: 5.6 } },
     knee: { leg: true, front: false, path: 'straight', knee: true, times: [.13, .1, .09, .2], push: 74, lifts: .3, damage: 12, aim: 'belly', from: .56, speed: 2.6, drives: .3 },
     crown: { leg: true, front: false, steps: 0.3, path: 'straight', times: [.22, .09, .1, .3], push: 135, lifts: .3, damage: 21, aim: 'head', from: .8, speed: 6, drives: 1.15, hurls: { x: 11, y: 4.6 } },
-    soar: { leg: true, front: false, steps: .25, path: 'straight', steep: true, times: [.13, .09, .1, .26], push: 125, lifts: 1.2, damage: 16, aim: 'head', from: .6, speed: 6, drives: .5, hurls: { x: 2.4, y: 5.3 } },
+    soar: { leg: true, front: false, steps: .25, path: 'straight', steep: true, times: [.13, .09, .1, .26], push: 125, lifts: 1.2, damage: 18, aim: 'head', from: .6, speed: 6, drives: .5, hurls: { x: 2.4, y: 5.3 } },
     throw: { leg: false, front: true, path: 'straight', grabs: true, both: true, times: [.12, .1, 1, .42], push: 30, lifts: 0, damage: 12, aim: 'chest', from: .66, speed: 4 },
     haymaker: { leg: false, front: false, steps: .4, path: 'straight', times: [.2, .11, .13, .42], push: 60, lifts: .1, damage: 10, aim: 'head', from: .86, speed: 7, drives: 1.3, charges: { push: 145, damage: 26 } },
     smash: { leg: true, front: false, steps: .4, path: 'straight', times: [.24, .13, .15, .44], push: 112, lifts: .15, damage: 16, aim: 'chest', from: .8, speed: 7, charges: { push: 180, damage: 34 } },
@@ -77,15 +82,21 @@ export const FISTS: Style = {
   },
   held: { punch: 'haymaker', kick: 'smash' }, series: { punch: ['left', 'right', 'left', 'right', 'upper'], kick: ['scythe', 'gut', 'somersault'], cramped: 'crown', super: ['left', 'right', 'left', 'right', 'left', 'gut', 'somersault'] },
   start: { punch: 'jab', kick: 'kick', shove: 'shove', throw: 'throw', low: { punch: 'body', kick: 'sweep' }, into: { punch: 'hook', kick: 'knee' }, up: { punch: 'rise', kick: 'flip' }, air: { kick: 'fly' } },
-  links: {
-    jab: { punch: 'cross', kick: 'low', low: { punch: 'body' }, into: { kick: 'knee' } },
-    cross: { punch: 'hook', kick: 'high', low: { punch: 'body', kick: 'sweep' }, into: { kick: 'knee' } },
-    hook: { punch: 'uppercut', kick: 'high', low: { punch: 'body', kick: 'sweep' }, into: { kick: 'knee' } },
-    kick: { punch: 'cross', kick: 'leap', low: { kick: 'sweep' } },
-    leap: { punch: 'cross', kick: 'crown', low: { kick: 'sweep' } },
-    knee: { punch: 'uppercut', kick: 'knee' },
-    body: { punch: 'uppercut', kick: 'kick', low: { punch: 'rise', kick: 'sweep' }, into: { kick: 'knee' } },
-    low: { punch: 'cross', kick: 'soar', low: { punch: 'body' } },
-    sweep: { punch: 'rise', kick: 'soar', low: { punch: 'body', kick: 'soar' } },
-  },
+  combos: [
+    combo('The storm', 'PPPPPPKKK', 'jab cross again cross uppercut body low mid chin'),
+    combo('Four and three', 'PPPPKKK', 'jab cross again cross low kick crown'),
+    combo('Up and over', 'PPPKPPK', 'jab cross again low hook uppercut crown'),
+    combo('From the ground up', 'PPKKPPP', 'jab cross low mid cross hook rocket'),
+    combo('The seesaw', 'PPKPPKK', 'jab cross low hook body kick crown'),
+    combo('Left, right, legs', 'PKPPKK', 'jab low cross hook low soar'),
+    combo('Quick feet', 'PKKPPP', 'jab low mid cross hook rocket'),
+    combo('Door opener', 'KPPPKK', 'kick cross hook body low crown'),
+    combo('Hand and foot', 'KPKPKK', 'kick cross low hook mid chin'),
+    combo('Two and four', 'KKPPPK', 'kick low cross hook uppercut crown'),
+    combo('Rolling thunder', 'KKKPPPK', 'kick low mid cross hook body crown'),
+    combo('All legs', 'KKKKKK', 'kick low mid high leap crown'),
+    combo('Clinch', '>KKKPPK', 'knee knee knee hook uppercut crown'),
+    combo('Inside fighter', '>PPPKKK', 'hook body uppercut low mid chin'),
+    combo('Moon kick', 'vPPPKKK', 'body hook cross low mid flip'),
+  ],
 };
