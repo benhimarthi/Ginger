@@ -550,7 +550,11 @@ export class Body {
   /** Somebody to fight is within reach: some buttons mean something else then. */
   get fighting() { const { rival: r, fists } = this; return this.mayFight && this.upright && !!r && !r.down && (r.hostile || fists.engaged) && Math.abs(r.x - this.x) < 2.4; }
   /** Somebody is after him and near: with nothing else to do, or stepping back, he covers himself without being told. */
-  private get alert() { const { rival: r } = this; return !!r && !r.down && r.hostile && this.upright && this.grounded && Math.abs(r.x - this.x) < (this.incoming === null ? FACES : SNARES.far + 1) && Math.abs(r.belly.y - this.height.x) < 1 || this.backs && !this.driven; }
+  private get alert() { const { rival: r } = this; return !!r && !r.down && r.hostile && this.upright && this.grounded && Math.abs(r.x - this.x) < FACES && Math.abs(r.belly.y - this.height.x) < 1 || this.backs && !this.driven || this.incoming !== null && this.still && this.upright; }
+  /** Nothing moves him: no stick, however he stands. */
+  private get still() { return Math.abs(this.wants) < .05; }
+  /** A hook bounces off him: his guard is up, and either he holds it on purpose or he stands still. Stepping forwards or back he is caught. */
+  get unhookable() { return this.fists.guards && (this.input.guard || this.still); }
   /** Up went into a blow: until it is let go it is no jump any more. */
   private spent = false; private leapt = false; /** Off the ground with a blow, not to jump over somebody. */ hopping = false;
   /** His legs were taken from under him: deep down on them, and up again. */

@@ -122,7 +122,7 @@ export class Fight {
       const { hook } = me.brain; if (!hook.holds || this.drags.some(d => d.owner === me)) continue; if (this.drags.some(d => d.who === me || d.by === me)) { hook.back(); continue; } const away = (q: Puppet) => Math.hypot(q.centre(3).x - hook.head.x, q.centre(3).y - hook.head.y);
       const q = (me === this.all[0] ? this.all.slice(1).filter(q => this.awake(q)) : [this.all[0]]).sort((a, b) => away(a) - away(b))[0]; if (!q || q.state !== 'up' || !q.brain.upright || me.state !== 'up' || !me.brain.upright || away(q) > .7) { hook.back(); continue; }
       const { fists } = q.brain, facing = (me.brain.x - q.brain.x) * q.brain.facing > 0; this.calm.delete(q); if (fists.eludes) { fists.evade(); hook.back(); continue; }
-      if (fists.guards && facing) { this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: 45, age: 0 }); hook.back(); continue; } // off his arms
+      if (q.brain.unhookable && facing) { this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: 45, age: 0 }); hook.back(); continue; } // off his arms
       const turned = fists.wards && facing; if (turned) { fists.evade(); this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: 60, age: 0 }); }
       const [by, who] = turned ? [q, me] : [me, q]; this.tally(who).end(); if (!q.brain.hook.free) q.brain.hook.back(); this.drags.push({ by, who, owner: me, t: 0, from: Math.abs(me.brain.x - q.brain.x) });
     }
