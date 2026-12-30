@@ -13,6 +13,8 @@ export const COLOR = {
   partner: { near: '#5f9a78', far: '#2f5c45', trunk: '#437a5e', skin: '#1d2f27', hurt: [['#5f9a78', '#86906b', '#ab7d59', '#c96247', '#e0401f'], ['#2f5c45', '#4c5540', '#6c4b38', '#8a3a2a', '#a52a16']], hurtTrunk: ['#437a5e', '#6b7354', '#90644a', '#b04c36', '#cc3018'], hurtSkin: ['#1d2f27', '#473129', '#73302a', '#a02c2a', '#cc3018'] },
   /** What is fast is drawn out in its own colour, near and nearly gone: the player, one to practise on, the partner. */
   drawn: [['#7d97ff', '#c9d3fb'], ['#aeb6c4', '#dde1e8'], ['#86b59b', '#d0e2d8']],
+  /** Air shoved aside by the hardest blows: its rings, light on them, and the lines all around. */
+  air: '#b4bfd2', airLight: '#eef2f8', rush: '#d3dae6',
   /** Left behind by a fast move, fresh to nearly gone. */
   shadows: ['#8e9ac4', '#a3add0', '#b8c0db', '#ccd2e6', '#dfe3ef', '#eff1f7'],
 };
