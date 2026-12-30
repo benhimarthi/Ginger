@@ -1,3 +1,4 @@
+import { Flick } from './flick';
 import { crouches, NOTHING, reachesUp, pace, type Held, type Source } from './source';
 
 type Button = 'run' | 'sprint' | 'crouch' | 'jump' | 'flip' | 'forth' | 'back' | 'hook' | 'parry' | 'burst' | 'gun' | 'swap' | 'stow' | 'blade' | 'nade';
@@ -8,6 +9,11 @@ const FULL = 110;
 /** A controller drawn on the page: works with fingers or the mouse, and shows what any other device is doing. */
 export class ScreenPad implements Source {
   private x = 0; private y = 0; private finger = -1;
+  /** Followed touch by touch, not picture by picture: a slow phone would miss half of a quick one. */
+  private flick = new Flick(); private flicked: -1 | 0 | 1 = 0;
+  get touched() { return this.finger >= 0; }
+  /** The way the stick has been pushed twice in a row since the last time somebody asked, or 0. */
+  twice() { const w = this.flicked; this.flicked = 0; return w; }
   private down = new Map<Button, boolean>();
   private tapped = new Set<Button>(); private aim: Held['aim'] = null;
 
@@ -15,7 +21,7 @@ export class ScreenPad implements Source {
     base.addEventListener('pointerdown', e => { if (this.finger >= 0) return; this.finger = e.pointerId; base.setPointerCapture(e.pointerId); this.tilt(e); });
     base.addEventListener('pointermove', e => { if (e.pointerId === this.finger) this.tilt(e); });
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) base.addEventListener(end, e => {
-      if (e.pointerId === this.finger) { this.finger = -1; this.x = this.y = 0; }
+      if (e.pointerId === this.finger) { this.finger = -1; this.x = this.y = 0; this.flick.read(0, e.timeStamp / 1000); }
     });
     for (const k of Object.keys(buttons) as Button[]) {
       const b = buttons[k], set = (on: boolean) => { this.down.set(k, on); if (on) this.tapped.add(k); };
@@ -34,7 +40,7 @@ export class ScreenPad implements Source {
   private tilt(e: PointerEvent) {
     const r = this.base.getBoundingClientRect(), k = r.width * .36;
     const x = (e.clientX - r.left - r.width / 2) / k, y = (e.clientY - r.top - r.height / 2) / k, d = Math.max(1, Math.hypot(x, y));
-    this.x = x / d; this.y = y / d;
+    this.x = x / d; this.y = y / d; this.flicked = this.flick.read(this.x, e.timeStamp / 1000) || this.flicked;
   }
   read(): Held {
     const on = (k: Button) => !!this.down.get(k), hit = (k: Button) => on(k) || this.tapped.has(k), jump = hit('jump'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), duck = hit('crouch'), hook = hit('hook'), parry = hit('parry'), burst = hit('burst'), gun = hit('gun'), swap = hit('swap'), stow = hit('stow'), nade = hit('nade'), blade = hit('blade'), s = this.finger < 0 ? NOTHING : pace(this.x);
