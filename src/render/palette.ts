@@ -9,6 +9,8 @@ export const COLOR = {
   hurtTrunk: ['#1f3fd6', '#5a35b8', '#8a2f8a', '#b0304f', '#cc3018'], hurtSkin: ['#15171c', '#3d1f2e', '#6a2434', '#982a2c', '#cc3018'],
   /** Somebody to practise on. */
   dummy: { near: '#98a1b3', far: '#5f6878', trunk: '#7a8395', skin: '#3a404c', hurt: [['#98a1b3', '#a98f9c', '#bd7a7c', '#cf5f51', '#e0401f'], ['#5f6878', '#6f5a66', '#814b4f', '#933b36', '#a52a16']], hurtTrunk: ['#7a8395', '#8d7480', '#a35f65', '#b84a42', '#cc3018'], hurtSkin: ['#3a404c', '#5a3a40', '#7c3236', '#a02c2a', '#cc3018'] },
+  /** Somebody who fights back. */
+  partner: { near: '#5f9a78', far: '#2f5c45', trunk: '#437a5e', skin: '#1d2f27', hurt: [['#5f9a78', '#86906b', '#ab7d59', '#c96247', '#e0401f'], ['#2f5c45', '#4c5540', '#6c4b38', '#8a3a2a', '#a52a16']], hurtTrunk: ['#437a5e', '#6b7354', '#90644a', '#b04c36', '#cc3018'], hurtSkin: ['#1d2f27', '#473129', '#73302a', '#a02c2a', '#cc3018'] },
   /** Left behind by a fast move, fresh to nearly gone. */
   shadows: ['#8e9ac4', '#a3add0', '#b8c0db', '#ccd2e6', '#dfe3ef', '#eff1f7'],
 };

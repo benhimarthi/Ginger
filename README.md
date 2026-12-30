@@ -95,6 +95,13 @@ Drawing: every shape is a `Flat` in a `Batch` (`src/render/batch.ts`), one mesh 
 
 What a gun can do besides: `MODES`, `heat` and `stuck` in `Gun`. Attachments (`src/domain/body/attachments.ts`) are pieces of their own: each has a slot, says which guns it fits, and turns one `Firearm` into another; `Gun.kind` is the gun with all of them on, `Gun.base` the bare one. A new one needs an entry there and a look in `src/render/gun-looks.ts`. Who is hit reacts by where it hurts: `Puppet.wince`.
 
+Hand to hand: `src/domain/combat`.
+
+- `machine.ts`: a state machine, always in one state, with a table of ways out of it. `fighter.ts` is the one everybody who fights has: rest, ready, guard, wind, strike, hold, recover, hurt.
+- `style.ts`: a `Style` is a set of moves and the graph that says which button leads from one to the next: the combinations. `FISTS` is the first; a sword or a spear is another one.
+- `decisions.ts`: a decision tree. `sparring.ts` has the tree of whoever fights back; it presses the same buttons as a player.
+- `src/domain/body/fists.ts` turns the state into places for fist and foot, and inverse kinematics does the rest. `Fight.strikes` looks at what the real limb touches, and `Puppet.struckBy` is what that does to a body.
+
 What guns leave behind: `Litter` (`src/domain/litter.ts`) has the empty cases and dropped magazines that bounce and lie there, and the bullet holes; `Flashes.strike` throws the sparks where a bullet hits. `laser` and `scope` in `Firearm` say what helps him aim.
 
 Muzzle flashes: `FLASHES` (`src/domain/flash.ts`) says for every firearm what its fire, sparks and smoke look like and how far its light reaches; `Batch.lamps` lets that light fall on the shapes around it.

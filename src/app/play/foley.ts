@@ -30,6 +30,8 @@ export class Foley {
   guns(fight: Fight, litter?: Litter) {
     const [me, ...others] = fight.all, x = me.centre(0).x, { gun } = me.brain, pan = (at: number) => clamp((at - x) / 10, -.7, .7), far = (at: number) => 1 / (1 + Math.abs(at - x) / 14);
     for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') { const { kind } = q.brain.gun, silenced = kind.quiet, force = kind.power * (kind.pellets?.count ?? 1); this.hit('shot', (silenced ? .16 : .75) * Math.min(1.3, Math.sqrt(force)) * far(q.centre(0).x), (silenced ? 1.9 : 1) / Math.sqrt(force), pan(q.centre(0).x)); }
+    for (const q of fight.all) if (q.brain.fists.swung) this.hit('dash', (q.brain.fists.kicks ? .3 : .18) * far(q.centre(0).x), q.brain.fists.kicks ? 1.5 : 2, pan(q.centre(0).x));
+    for (const b of fight.blows) if (!b.age) this.hit('body', clamp(b.push / 90, .2, .9) * (b.blocked ? .6 : 1) * far(b.at.x), b.blocked ? 1.9 : lerp(1.6, 1, clamp(b.push / 80, 0, 1)), pan(b.at.x));
     for (const c of litter?.clinks ?? []) c.magazine ? this.hit('mag', clamp(c.v / 6, .15, .6) * far(c.at.x), .75, pan(c.at.x)) : this.hit('rung', clamp(c.v / 30, .03, .13) * far(c.at.x), 2.6, pan(c.at.x)); // brass on the ground
     if (gun.clicked) this.hit('mag', .4, 1.5); if (gun !== this.gun) { if (this.gun) this.hit('rack', .4, 1.2); this.gun = gun; }
     if (this.racks < .5 && gun.racks >= .5) this.hit('rack', .7, 1.05); this.racks = gun.racks;

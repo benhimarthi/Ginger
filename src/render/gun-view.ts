@@ -108,10 +108,11 @@ export function heavyView(S: Shapes) {
 export function shotsView(S: Shapes) {
   const streaks = Array.from({ length: 24 }, () => S.box(COLOR.info, .3)), tails = Array.from({ length: 6 }, () => S.box(COLOR.accent, .31)), cores = tails.map(() => S.box(COLOR.cream, .29)), hits = Array.from({ length: 16 }, () => S.circle(COLOR.white, .3, 1)), rims = hits.map(() => S.circle(COLOR.white, .32, 1));
   return {
-    draw(shots: Shots) {
+    draw(shots: Shots, /** Where a fist or a foot has landed. */ blows: readonly { at: Vec; age: number; blocked: boolean }[] = []) {
+      const marks = blows.length ? [...blows.map(b => ({ ...b, flesh: !b.blocked })), ...shots.marks] : shots.marks;
       streaks.forEach((m, i) => { const b = shots.list[i], on = !!b && !b.rocket && !b.tracer; m.setEnabled(on); if (on) { const l = Math.min(.8, b.gone); span(m, { x: b.at.x - b.dir.x * l, y: b.at.y - b.dir.y * l }, b.at, .022); } });
       const bright = shots.list.filter(b => b.tracer); tails.forEach((m, i) => { const b = bright[i], on = !!b; m.setEnabled(on); cores[i].setEnabled(on); if (!on) return; const back = (l: number) => ({ x: b.at.x - b.dir.x * Math.min(l, b.gone), y: b.at.y - b.dir.y * Math.min(l, b.gone) }); span(m, back(3), b.at, .055); span(cores[i], back(1.6), b.at, .024); });
-      hits.forEach((m, i) => { const h = shots.marks[i]; m.setEnabled(!!h); rims[i].setEnabled(!!h); if (!h) return; const k = h.age / .25, r = (h.flesh ? .05 : .035) + .11 * k; S.tint(rims[i], h.flesh ? COLOR.accent : COLOR.dustDark); put(rims[i], h.at); rims[i].scaling.set(r, r, 1); put(m, h.at); m.scaling.set(r * k, r * k, 1); });
+      hits.forEach((m, i) => { const h = marks[i]; m.setEnabled(!!h); rims[i].setEnabled(!!h); if (!h) return; const k = h.age / .25, r = (h.flesh ? .05 : .035) + .11 * k; S.tint(rims[i], h.flesh ? COLOR.accent : COLOR.dustDark); put(rims[i], h.at); rims[i].scaling.set(r, r, 1); put(m, h.at); m.scaling.set(r * k, r * k, 1); });
     },
   };
 }

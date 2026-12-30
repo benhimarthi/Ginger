@@ -1,0 +1,80 @@
+/** Bare hands: guard, punches and kicks. They go over whatever the rest of the body does, and only say where fist and foot should be; what they hit is up to the bodies themselves. */
+import { ARM, LEG, SIZE } from '../anatomy';
+import { clamp, lerp, mix, RAD, rotate, smooth, type Facing, type Vec } from '../math';
+import type { Pose } from '../pose';
+import { Fighter } from '../combat/fighter';
+import type { Blow } from '../combat/style';
+import { bend, moved } from './figure';
+import { leaned } from './trunk';
+
+/** The one he is up against, by the places to aim for. */
+export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; down: boolean }
+/** A beginner needs this many times as long for a blow, a master the second; and what is behind it, the same way. */
+const SLOW = [1.35, .8], FORCE = [.75, 1.15];
+/** Where the hands are held, from the shoulders: ready, and close before the face; the one in front first. */
+const GUARD: Vec[] = [{ x: .32, y: .06 }, { x: .2, y: .03 }], CLOSE: Vec[] = [{ x: .25, y: .19 }, { x: .2, y: .1 }];
+
+export class Fists extends Fighter {
+  /** Hands up, and close before his face, 0 to 1. */
+  up = 0; close = 0;
+  /** The hand or leg he does it with, where that was when it began and where it goes, from its root; and what is behind it. */
+  side: 0 | 1 = 0; power = 1; private from: Vec = { x: 0, y: 0 }; private to: Vec = { x: 1, y: 0 };
+  /** A blow has just left. */
+  swung = false; private lead: 0 | 1 = 0;
+  /** Where it landed: there it stops, instead of going through him. */
+  private spot: Vec | null = null;
+  touch(at: Vec) { this.spot = at; this.land(); }
+  /** One leg is off the ground. */
+  get kicks() { return !!this.blow?.leg; }
+  /** Whatever comes from the front meets his arms. */
+  get guards() { return this.close > .55 && this.doing === 'guard'; }
+  /** Something else has the body: the hands come down. */
+  rest(dt: number) { this.stop(); this.swung = false; this.up = Math.max(0, this.up - dt / .15); this.close = 0; }
+  /** After the rest of the body has found its pose. `stands`: with the ground under him. */
+  pose(dt: number, p: Pose, o: { skill: number; heavy: number; guard: boolean; arms: readonly boolean[]; lead: 0 | 1; low: boolean; stands: boolean; rival: Rival | null }): Pose {
+    const f = p.facing, was = this.doing, had = this.move; this.guard = o.guard; this.low = o.low && o.stands; this.pace = lerp(SLOW[0], SLOW[1], o.skill) * o.heavy ** .25; if (!this.busy && this.up < .1) this.lead = o.lead;
+    this.step(dt); this.swung = this.doing === 'strike' && was !== 'strike';
+    if (this.doing === 'wind' && (was !== 'wind' || had !== this.move)) {
+      const b = this.blow!; let side = (b.leg ? 1 - o.lead : b.front ? this.lead : 1 - this.lead) as 0 | 1; if (!b.leg && !o.arms[side]) side = (1 - side) as 0 | 1; if (!b.leg && !o.arms[side]) { this.stop(); return p; }
+      const root = b.leg ? p.hips[side] : p.shoulders[side], end = b.leg ? p.ankles[side] : this.last?.[side] ?? p.hands[side]; this.side = side; this.from = { x: (end.x - root.x) * f, y: end.y - root.y }; this.power = lerp(FORCE[0], FORCE[1], o.skill); this.spot = null;
+    }
+    this.up = clamp(this.up + (this.engaged ? dt / lerp(.2, .1, o.skill) : -dt / .35), 0, 1); this.close = clamp(this.close + (this.doing === 'guard' ? dt / lerp(.16, .08, o.skill) : -dt / .1), 0, 1);
+    if (!this.up) { this.last = null; return p; }
+    const { blow: s, side, doing, part } = this, k = smooth(this.up), c = smooth(this.close), after = doing === 'hold' || doing === 'recover';
+    const cocks = !s ? 0 : doing === 'wind' ? smooth(part) : 1, goes = !s ? 0 : after ? 1 : doing === 'strike' ? part ** 1.4 : 0, back = doing === 'recover' ? smooth(part) : 0; // drawn back, on its way, and coming home
+    const there = goes * (1 - back), wound = cocks * (1 - goes);
+    // Trunk: behind the fist, away from the foot; chin down behind the hands.
+    const bends = !s ? 0 : s.leg ? -.36 * Math.max(cocks * .5, goes) * (1 - back) : s.path === 'rising' ? .34 * wound - .06 * there : !s.front ? .2 * there : .1 * there;
+    let q = leaned(p, k * (.07 + .1 * c) + bends, k * (.06 + .16 * c));
+    if (s?.leg) {
+      const stand = 1 - side, w = cocks * (1 - back), dx = o.stands ? (p.ankles[stand].x - q.pelvis.x) * .75 * w : 0; q = moved(q, dx, 0); // his weight goes over the other foot
+      if (o.stands) { q.ankles[stand] = { ...p.ankles[stand] }; q.soles[stand] = p.soles[stand]; const h = q.hips[stand], a = q.ankles[stand], over = Math.hypot(h.x - a.x, h.y - a.y) - LEG * .995; if (over > 0) q = { ...moved(q, 0, -over), ankles: q.ankles }; [q.knees[stand], q.ankles[stand]] = bend(q.hips[stand], p.ankles[stand], SIZE.thigh, SIZE.shin, 1, f); }
+      const h = q.hips[side], home = p.ankles[side], chamber = { x: h.x + f * (s.aim === 'shin' ? .2 : .26), y: h.y - (s.aim === 'shin' ? .55 : .34) };
+      if (goes < .5) this.to = this.toward(h, f, s, o.rival, LEG * .985, s.aim === 'shin' ? -52 : 4, [-64, 28]);
+      this.stop_(h, f, .09);
+      const end = { x: h.x + this.to.x, y: h.y + this.to.y }, at = back ? back < .5 ? mix(end, chamber, smooth(back * 2)) : mix(chamber, home, smooth(back * 2 - 1)) : mix(mix(home, chamber, cocks), end, goes);
+      [q.knees[side], q.ankles[side]] = bend(h, at, SIZE.thigh, SIZE.shin, 1, f); const shin = Math.atan2((q.ankles[side].x - q.knees[side].x) * f, q.knees[side].y - q.ankles[side].y); q.soles[side] = lerp(p.soles[side], shin * .85 + .1, w);
+    }
+    // The shoulder behind the fist comes forward, the other one goes back.
+    const turn = s && !s.leg ? (-.5 * wound + there) * .075 : 0, ahead = s && !s.leg ? side : this.lead, twist = [0, 1].map(i => f * (i === ahead ? 1 : -1) * (turn || .025 * k)); q.shoulders = q.shoulders.map((v, i) => ({ x: v.x + twist[i], y: v.y })); q.elbows = q.elbows.map((v, i) => ({ x: v.x + twist[i], y: v.y }));
+    for (const i of [0, 1] as const) {
+      if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), g = mix(GUARD[n], CLOSE[n], c), ready = { x: sh.x + f * g.x, y: sh.y + g.y + sway * (1 - c) }; let to = mix(p.hands[i], ready, k);
+      if (s && !s.leg && side === i) {
+        const up = s.path === 'rising', from = { x: sh.x + f * this.from.x, y: sh.y + this.from.y }, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : { x: sh.x + f * .08, y: sh.y - .04 };
+        if (goes < .5) this.to = this.toward(sh, f, s, o.rival, ARM * (up ? .9 : .985), up ? 32 : 14, up ? [-20, 62] : [-55, 50]);
+        this.stop_(sh, f, .02);
+        const end = { x: sh.x + this.to.x, y: sh.y + this.to.y }, low = up ? { x: sh.x + f * .12, y: lerp(cocked.y, end.y, .45) } : mix(cocked, end, .5), a = mix(cocked, low, goes), b = mix(low, end, goes);
+        to = back ? mix(end, ready, back) : goes ? mix(a, b, goes) : mix(from, cocked, cocks);
+      }
+      [q.elbows[i], q.hands[i]] = bend(sh, to, SIZE.upper, SIZE.fore, -1, f);
+    }
+    this.last = q.hands; return q;
+  }
+  private last: Vec[] | null = null;
+  private stop_(root: Vec, f: Facing, short: number) { if (!this.spot) return; this.to = { x: this.spot.x - root.x - f * short, y: this.spot.y - root.y }; this.spot = null; }
+  /** From shoulder or hip to where it should land: a little into him, as far as the limb goes. */
+  private toward(root: Vec, f: Facing, s: Blow, rival: Rival | null, most: number, level: number, range: number[]): Vec {
+    const to = rival && (rival.x - root.x) * f > 0 && Math.abs(rival.x - root.x) < 1.7 ? rival.down ? rival.chest : rival[s.aim] : null, a = to ? clamp(Math.atan2(to.y - root.y, Math.max(.05, (to.x - root.x) * f)) / RAD, range[0], range[1]) : level;
+    const r = rotate(to ? clamp(Math.hypot(to.x - root.x, to.y - root.y) + .08, most * .6, most) : most, 0, a * RAD); return { x: r.x * f, y: r.y };
+  }
+}

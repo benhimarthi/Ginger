@@ -41,6 +41,8 @@ export interface Commands {
   swap: boolean;
   /** Put the firearm away, or take it out again. */
   stow: boolean;
+  /** Bare hands: true for one tick, a punch or a kick; and held, his arms before his face. */
+  strike: boolean; kick: boolean; guard: boolean;
   /** True for one tick: throw the hand grenade. `tossing`: its button is held, he has it ready and `aim` says where to: a way and how hard, up to 1 long, or a place, further away than that, from his shoulders. */
   nade: boolean; tossing: boolean;
   /** Up a rope, while held. */
@@ -48,7 +50,7 @@ export interface Commands {
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, nade: false, tossing: false, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, strike: false, kick: false, guard: false, nade: false, tossing: false, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {

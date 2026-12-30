@@ -1,5 +1,7 @@
 /** Everybody who can shoot or be shot, and the bullets between them. Each body has its own world of rigidbodies; the bullets go through all of them. */
-import type { Vec } from '../domain/math';
+import { clamp, type Vec } from '../domain/math';
+import type { Rival } from '../domain/body/fists';
+import type { Sparring } from '../domain/combat/sparring';
 import { Shots, type Met } from '../domain/shots';
 import type { Puppet } from './puppet';
 
@@ -10,17 +12,25 @@ const REAR = { back: 1, size: .5 };
 /** Left alone and still for this long, s, a dummy costs nothing until something happens to it. */
 const RESTS = 1;
 
+/** Two who stand keep this far apart, m. From this closing speed on, m/s, one knocks the other back. */
+const APART = .5, RAMS = 2.6;
+
 export class Fight {
+  /** Blows that have just landed. */
+  blows: { at: Vec; by: number; who: Puppet; damage: number; blocked: boolean; push: number; age: number }[] = [];
   /** The last hit by the player. */
-  last: { who: Puppet; part: number; damage: number; down: boolean; dead: boolean; age: number } | null = null;
+  last: { who: Puppet; part: number; damage: number; down: boolean; dead: boolean; age: number; /** On his arms. */ blocked?: boolean } | null = null;
   readonly shots: Shots; private dead = new Map<Puppet, number>(); private calm = new Map<Puppet, number>();
-  constructor(private solid: (p: Vec) => boolean, /** The player first. */ public all: Puppet[], private homes: readonly { x: number; way: 1 | -1 }[] = []) { this.shots = new Shots(solid); }
+  constructor(private solid: (p: Vec) => boolean, /** The player first. */ public all: Puppet[], private homes: readonly { x: number; way: 1 | -1 }[] = [], /** Those who fight back, by their place among the others. */ private minds: readonly (Sparring | null)[] = []) { this.shots = new Shots(solid); }
   /** Close enough to matter. */
   awake(p: Puppet) { return Math.abs(p.centre(0).x - this.all[0].centre(0).x) < NEAR; }
   /** Standing or lying where it belongs, with nothing left to work out. */
   resting(q: Puppet) { return (this.calm.get(q) ?? 0) > RESTS; }
   /** Before the player's own step: tells him what there is to aim at. */
-  look() { const me = this.all[0]; me.brain.foes = this.all.slice(1).filter(q => !q.dead && this.awake(q)).map(q => q.centre(3)); }
+  look() { const me = this.all[0]; me.brain.foes = this.all.slice(1).filter(q => !q.dead && this.awake(q)).map(q => q.centre(3));
+    const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, down: q.state !== 'up' }); let best: Puppet | null = null, least = 4, n = -1; const x = me.centre(0).x, f = me.brain.facing;
+    this.all.forEach((q, i) => { if (!i || q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, d = Math.abs(u) + (u * f < 0 ? .8 : 0) + (q.state === 'up' ? 0 : .5); if (d < least) { least = d; best = q; n = i - 1; } if (this.minds[i - 1]) q.brain.rival = me.dead ? null : seen(me, true); });
+    me.brain.rival = best && seen(best, !!this.minds[n]); }
   /** After the player's own step: the others, and the bullets. */
   step(dt: number) {
     const [me, ...others] = this.all; if (this.last) this.last.age += dt;
@@ -28,11 +38,13 @@ export class Fight {
       if (!this.awake(q)) continue;
       for (const b of me.blasts) if (b.age <= dt) this.calm.delete(q);
       me.meets(q);
+      const mind = !q.dead && q.state === 'up' ? this.minds[n] : null, busy = mind?.cares(q.brain); if (busy) { this.calm.delete(q); mind!.step(dt, q.brain, me.brain.fists.due, q.health); }
       if (!this.resting(q)) { q.step(dt); this.calm.set(q, q.still && !q.aches && (q.dead || !q.brain.input.move) ? (this.calm.get(q) ?? 0) + dt : 0); }
       for (const b of me.blasts) if (b.age <= dt) { const had = q.health, dead = q.dead; q.blast(b.at, b.size); const damage = Math.round(had - q.health); if (damage > 0 && !dead && !(this.last && this.last.age < .01 && this.last.damage > damage)) this.last = { who: q, part: -1, damage, down: q.state === 'down', dead: q.dead, age: 0 }; }
-      if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }
+      if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && !busy && q.brain.fists.engaged) q.brain.input.move = 0; else if (home && !busy && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }
       const t = (this.dead.get(q) ?? 0) + dt; this.dead.set(q, t); if (t > BACK) { this.dead.delete(q); this.calm.delete(q); q.mend(); }
     }
+    this.strikes(dt); this.keepApart(dt);
     this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (!s || q.state !== 'up') return; this.shots.add(s, i); if (s.rocket) this.rear(i, s.from, s.dir, s.behind); });
     this.shots.step(dt, (a, b, by, rocket) => {
       let first: Met | null = null; if (rocket) for (const m of me.brain.mounts) { const t = m.met(a, b); if (t !== null) first = { t, then: () => {} }; }
@@ -40,6 +52,33 @@ export class Fight {
       return first;
     });
     for (const { at, size } of this.shots.booms) me.booms.push({ at, size }); // his next step sets it off, for everybody
+  }
+  /** Fists and feet: what the limb really touches on its way is what it hits. */
+  private tips = new Map<Puppet, Vec>();
+  private strikes(dt: number) {
+    for (const b of this.blows) b.age += dt; this.blows = this.blows.filter(b => b.age < .25);
+    this.all.forEach((me, by) => {
+      const { fists, facing: f } = me.brain, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); return; } const { from: root, to, v } = me.limb(spec.leg, side), from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
+      // An uppercut: also the way the fist itself went since the last step, and once it is up, the whole arm.
+      const was = this.tips.get(me); this.tips.set(me, to); const lines: Vec[] = spec.path === 'rising' ? [from, ...(was ? [was] : []), ...(fists.doing === 'hold' ? [root] : [])] : [from];
+      let best: { q: Puppet; part: number; t: number; from: Vec } | null = null; for (const from of lines) for (const q of this.all) if (q !== me && this.awake(q) && (!by || q === this.all[0])) { const m = q.between(from, to, true); if (m && (spec.path === 'straight' || m.part === 4 || fists.doing === 'hold') /* on its way up only the chin counts */ && (!best || m.t < best.t)) best = { q, from, ...m }; } if (!best) return;
+      const { q, part, t, from: o } = best, at = { x: o.x + (to.x - o.x) * t, y: o.y + (to.y - o.y) * t }, power = fists.power * clamp(v / spec.speed, .5, 1.15), blocked = q.state === 'up' && q.brain.fists.guards && q.brain.facing !== f && part <= 4;
+      const a = Math.atan2(spec.lifts, 1), dir = { x: Math.cos(a) * f, y: Math.sin(a) }, push = spec.push * power; fists.touch(at); this.calm.delete(q); me.jarred(spec.leg, side, { x: -dir.x * push * .12, y: -dir.y * push * .12 });
+      const damage = q.struckBy(part, at, dir, push, spec.damage * power, blocked); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0 }); if (!by) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
+    });
+  }
+  /** Nobody walks through anybody: they stop at each other, and at a run he knocks the other one back. */
+  private keepApart(dt: number) {
+    const [me, ...others] = this.all, a = me.brain; if (me.state !== 'up' || !a.upright) return;
+    for (const q of others) {
+      const b = q.brain; if (q.state !== 'up' || !b.upright || !this.awake(q)) continue; const d = b.x - a.x, way = Math.sign(d) || 1, near = Math.abs(me.centre(0).y - q.centre(0).y) < .7, real = (q.centre(0).x - me.centre(0).x) * way, over = APART + (a.fists.kicks ? 0 : .22 * Math.max(a.ducked, b.ducked)) - Math.min(Math.abs(d), Math.abs(d) < 1.5 ? (b.pose.pelvis.x - a.pose.pelvis.x) * way : 9) /* from hip to hip: he leans into a blow */; if (!near) continue;
+      // Reeling from a blow, a body can swing back further than where he stands: then it meets the other one.
+      if (real < APART && Math.abs(d) < 1.5) { const u = (me.going - q.going) * way + clamp((APART - real) * 12, 0, 2.5); if (u > 0) { me.lean(-way * u * .3); q.lean(way * u * .7); } }
+      if (over <= 0) continue;
+      this.calm.delete(q); const u = (a.vx - b.vx) * way, by = Math.min(over, 5 * dt) / 2, v = u > 0 ? (a.vx + b.vx) / 2 : null;
+      if (u > RAMS) { const c = q.centre(3); this.last = null; q.struckBy(3, { x: c.x - way * .1, y: c.y }, { x: way, y: .1 }, 22 * u, u, false); a.bump(-way * by, a.vx * .35); a.stun = Math.max(a.stun, .35); this.blows.push({ at: c, by: 0, who: q, damage: 0, blocked: false, push: 22 * u, age: 0 }); continue; }
+      a.bump(-way * by, v ?? a.vx); b.bump(way * by, v ?? b.vx);
+    }
   }
   /** The gas behind the launcher knocks over whoever stands there. */
   private rear(by: number, from: Vec, dir: Vec, behind: number) {

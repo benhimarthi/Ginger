@@ -8,6 +8,7 @@
  *   4. moveTrunk   springs chase that pose, which gives the body weight
  *   5. limbs       legs, arms and head are solved on top
  */
+import { Fists, type Rival } from './fists';
 import { LASER, SCOPE } from './attachments';
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
 import { clamp, lerp, mix, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
@@ -459,9 +460,32 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; this.wants = move; this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0;
-    this.backs = this.post ? this.steps : input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
-    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move;
+    const { input } = this, { move } = input; this.wants = move; this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
+    this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
+    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.fistsOn(dt); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
+  }
+  // ---------- bare hands ----------
+  readonly fists = new Fists(); /** The one he would hit. */ rival: Rival | null = null;
+  private get mayFight() { return this.handsFree && !this.gun.drawn && !this.armed && !this.next && !this.toss.busy && !this.post && !this.sliding; }
+  /** Standing or walking about, so that somebody else can stand in his way. */
+  get upright() { return this.grounded && !this.turn_ && !this.roll && !this.move && !this.rungs && !this.creep && !this.swim && !this.swing && !this.along && !this.cling && !this.hang && !this.zip && !this.glide && !this.perch && !this.limp && this.jumpT < 0; }
+  /** Somebody stands there: he gets no further. */
+  bump(dx: number, vx: number) { this.x += dx; this.vx = this.lastVx = vx; }
+  /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
+  private squareUp(dt: number) {
+    const { input, fists, rival: r, facing: f } = this; if (!this.mayFight || !this.grounded) return false;
+    const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && Math.abs(r!.belly.y - this.height.x) < 1;
+    if (spec) {
+      input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;
+      if (lands !== null && near && d < 1.6) { const v = clamp((d - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
+    } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
+    const backs = near && !input.jump && !input.charge && (fists.engaged || r!.hostile) && input.move * f < 0 && Math.max(input.run, input.sprint) < .5 && this.jumpT < 0; if (backs) input.run = input.sprint = 0; return backs;
+  }
+  private fistsOn(dt: number) {
+    const { input, fists, rival: r } = this, asks = input.strike ? 'punch' : input.kick ? 'kick' : null; input.strike = input.kick = false; if (!this.mayFight) { fists.rest(dt); return; }
+    const d = r ? (r.x - this.x) * this.facing : 9; if ((asks || input.guard) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
+    if (asks) fists.press(asks); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
+    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: input.guard || this.backs, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r });
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
   readonly guns = [new Gun(PISTOL, [LASER]), new Gun(CARBINE, [SCOPE]), new Gun(SHOTGUN), new Gun(AK47, [LASER]), new Gun(RPG)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
@@ -569,7 +593,7 @@ export class Body {
   /** What keeps his hands for longer; after that it stays away. */
   private get handsFull() { return !this.hook.free || this.input.aiming || this.line.wanted || !!(this.taut || this.swing || this.cling || this.along || this.glide || this.zip || this.rungs || this.creep || this.hang || this.swim) || !this.arms; }
   private act(dt: number) {
-    this.footwork.wide = !!this.post && !this.post.hauled && !this.input.move && Math.abs(this.vx) < .5 || (this.gun.raised && this.gun.drawn && this.gun.carried < .5 || this.toss.busy && this.toss.held) && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
+    this.footwork.wide = !!this.post && !this.post.hauled && !this.input.move && Math.abs(this.vx) < .5 || (this.gun.raised && this.gun.drawn && this.gun.carried < .5 || this.toss.busy && this.toss.held || this.fists.up > .3 && !this.fists.kicks) && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
     this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = this.slammed = 0; this.torn = this.slipped = null; this.skids = false;
     this.time += dt; this.decks.settle(this.height.x); this.squeeze();
     this.followTargets(dt);

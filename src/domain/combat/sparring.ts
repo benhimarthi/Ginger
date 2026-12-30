@@ -1,0 +1,38 @@
+/** Somebody who fights back. What he does next comes out of a decision tree; doing it takes a while, then he decides again. */
+import type { Body } from '../body/body';
+import { IDLE, type Commands } from '../pose';
+import { decide, type Tree } from './decisions';
+
+/** What he knows when he decides: m, seconds until the other one's blow lands or null, and how he is himself. */
+interface Sees { far: number; coming: number | null; down: boolean; health: number; tired: number; quick: boolean }
+/** Something to do for `secs`: the buttons he holds, with `move` + = towards the other one, and what he presses, when. */
+interface Act { name: string; secs: number; holds?: Partial<Commands>; presses?: readonly { at: number; what: 'strike' | 'kick'; low?: boolean }[] }
+
+const combo = (name: string, ...what: ('strike' | 'kick' | 'low')[]): Act => ({ name, secs: what.length * .3 + .25, presses: what.map((q, i) => ({ at: i * .3, what: q === 'low' ? 'kick' : q, low: q === 'low' })) });
+const act = (a: Act): Tree<Sees, Act> => ({ does: a }), ask = (name: string, asks: (c: Sees) => boolean, yes: Tree<Sees, Act>, no: Tree<Sees, Act>): Tree<Sees, Act> => ({ name, asks, yes, no });
+const COVER = act({ name: 'cover up', secs: .45, holds: { guard: true } }), RETREAT = act({ name: 'step back', secs: .5, holds: { move: -.7 } }), WAIT = act({ name: 'wait', secs: .3 });
+export const MIND: Tree<Sees, Act> = ask('is the other one down?', c => c.down,
+  ask('am I too close?', c => c.far < 1.5, RETREAT, WAIT),
+  ask('is a blow coming, and do I see it in time?', c => c.coming !== null && c.far < 1.3 && c.quick, { picks: [[3, COVER], [1, RETREAT]] },
+    ask('is he far away?', c => c.far > 2.5, act({ name: 'walk up', secs: .2, holds: { move: 1 } }),
+      ask('is he out of reach?', c => c.far > 1, act({ name: 'come closer behind the guard', secs: .12, holds: { move: .8, guard: true } }),
+        ask('am I tired?', c => c.tired > 1, { picks: [[2, RETREAT], [2, COVER], [1, WAIT]] },
+          ask('am I badly hurt?', c => c.health < 35, { picks: [[3, COVER], [2, RETREAT], [2, act(combo('one and away', 'strike'))], [1, act(combo('push him off', 'kick'))]] },
+            { picks: [[2, act(combo('jab', 'strike'))], [3, act(combo('one two', 'strike', 'strike'))], [2, act(combo('one two three', 'strike', 'strike', 'strike'))], [2, act(combo('kick', 'kick'))], [2, act(combo('jab and low kick', 'strike', 'low'))], [2, WAIT]] }))))));
+/** He goes for whoever is this near, m. */
+const SEES = 7;
+
+export class Sparring {
+  now: Act = { name: 'wait', secs: 0 }; private t = 0; private pressed = 0; private tired = 0; private seen = false; private quick = false; private seed: number;
+  constructor(/** How often he sees a blow coming, 0 to 1. */ private wits = .5, seed = 71) { this.seed = seed; }
+  private any = () => { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; };
+  cares(b: Body) { return !!b.rival && Math.abs(b.rival.x - b.x) < SEES; }
+  step(dt: number, b: Body, coming: number | null, health: number) {
+    const { rival: r, input } = b; Object.assign(input, IDLE); if (!r) return;
+    const far = Math.abs(r.x - b.x), way = Math.sign(r.x - b.x) || 1; this.t += dt; this.tired = Math.max(0, this.tired - .45 * dt);
+    const fresh = coming !== null && !this.seen; this.seen = coming !== null; if (fresh) this.quick = this.any() < this.wits; // one chance for every blow
+    if (this.t >= this.now.secs || fresh && this.quick && !b.fists.busy) { this.now = decide(MIND, { far, coming, down: r.down, health, tired: this.tired, quick: this.quick }, this.any); this.t = this.pressed = 0; }
+    const { holds, presses } = this.now; if (holds) Object.assign(input, holds, { move: (holds.move ?? 0) * way }); if (!input.move && b.facing !== way && !b.fists.busy) input.move = way * .3;
+    const p = presses?.[this.pressed]; if (p && this.t >= p.at) { input[p.what] = true; this.pressed++; this.tired += .4; } const next = presses?.[this.pressed]; input.crouch = !!(p?.low || next?.low && next.at - this.t < .15);
+  }
+}

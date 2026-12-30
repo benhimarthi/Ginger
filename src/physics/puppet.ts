@@ -50,6 +50,8 @@ const SPARE = .06;
 /** A blast this strong throws whoever stands behind a machine gun off it. */
 const OFF_IT = .12;
 
+/** N·s / 60 of blows that add up to knock him down: three good punches, or two kicks. */
+const FLOORS = 1.6;
 export class Puppet {
   private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
   brain: Body;
@@ -275,9 +277,9 @@ export class Puppet {
   /** Nothing about it moves any more, apart from its breath. */
   get still() { return this.state !== 'rising' && this.parts.every(q => { const v = q.getLinearVelocity(); return Math.hypot(v.x, v.y) < .06 && Math.abs(q.getAngularVelocity()) < .5; }); }
   /** The first part between two points, and how far along, 0 to 1. */
-  between(a: Vec, b: Vec): { part: number; t: number } | null {
+  between(a: Vec, b: Vec, /** Not his arms. */ trunk = false): { part: number; t: number } | null {
     let best: { part: number; t: number } | null = null; const out = { normal: { x: 0, y: 0 }, fraction: 0 } as any, way = { p1: a, p2: b, maxFraction: 1 };
-    this.parts.forEach((q, part) => { for (let x = q.getFixtureList(); x; x = x.getNext()) if (x.rayCast(out, way, 0) && (!best || out.fraction < best.t)) best = { part, t: out.fraction }; });
+    this.parts.forEach((q, part) => { if (trunk && part > HEAD && !isLeg(part)) return; for (let x = q.getFixtureList(); x; x = x.getNext()) if (x.rayCast(out, way, 0) && (!best || out.fraction < best.t)) best = { part, t: out.fraction }; });
     if (!this.off(HEAD)) { // the neck has no shape of its own
       const n = this.parts[HEAD].getPosition(), h = this.centre(HEAD), u = { x: h.x - n.x, y: h.y - n.y }, w = { x: b.x - a.x, y: b.y - a.y }, c = w.x * u.y - w.y * u.x, t = ((n.x - a.x) * u.y - (n.y - a.y) * u.x) / c, k = ((n.x - a.x) * w.y - (n.y - a.y) * w.x) / c;
       if (Math.abs(c) > 1e-9 && t >= 0 && t <= 1 && k >= 0 && k <= 1 && (!best || t < (best as { t: number }).t)) best = { part: HEAD, t };
@@ -293,6 +295,29 @@ export class Puppet {
     this.punch(part, j, at); if (damage && !this.dead) this.wince(part, power); if (this.dead) this.last.result = 'shot dead'; return damage;
   }
 
+  /** How much the last blows have shaken him: past FLOORS he goes down. */
+  private shaken = 0;
+  /** The hand or foot he strikes with, where it really is: from the elbow or knee to a little beyond it, and how fast. */
+  limb(leg: boolean, side: 0 | 1): { from: Vec; to: Vec; v: number } {
+    const i = LIMB(side) + (leg ? 1 : 4), q = this.parts[i], a = q.getPosition(), b = this.far(i), u = q.getLinearVelocityFromWorldPoint(b), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, on = leg ? .1 : .05;
+    return { from: { x: a.x, y: a.y }, to: { x: b.x + (b.x - a.x) / l * on, y: b.y + (b.y - a.y) / l * on }, v: Math.hypot(u.x, u.y) };
+  }
+  /** What he struck gives his hand or foot a knock as well. */
+  jarred(leg: boolean, side: 0 | 1, j: Vec) { const i = LIMB(side) + (leg ? 1 : 4); this.parts[i].applyLinearImpulse(j, this.far(i), true); this.strength[i] = Math.min(this.strength[i], .75); }
+  /** How fast its trunk goes, and a push to all of it, m/s. */
+  get going() { return (this.parts[0].getLinearVelocity().x + this.parts[3].getLinearVelocity().x) / 2; }
+  lean(dv: number) { this.parts.forEach((q, i) => { if (this.off(i)) return; const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x + dv, y: v.y }); }); }
+  /** A fist or a foot landed there. `blocked`: on his arms. Returns the damage. */
+  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean): number {
+    if (blocked) { push *= .4; hurts *= .15; } const loose = this.off(part), damage = loose || this.dead ? 0 : Math.round(hurts / this.brain.heavy ** .5), j = { x: dir.x * push, y: dir.y * push };
+    this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) this.blasted = this.fell = this.scraped = this.slammed = this.tore = null;
+    if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
+    this.shaken += push / 60 / this.brain.heavy * (isLeg(part) ? 1.5 : 1); if (blocked) this.brain.fists.since = 0; else this.brain.fists.hurt(.1 + push / 400);
+    if (this.state === 'up' && (this.dead || this.shaken > FLOORS)) { this.shaken = 0; this.fall(j.x / MASS * 1.4); }
+    this.punch(blocked ? LIMB(0) + 4 : part, j, at); if (this.state === 'up' && !blocked) { if (part < 3) this.bent_ = Math.max(this.bent_, .45); else if (isLeg(part)) this.knee = Math.max(this.knee, .35); }
+    if (this.dead) this.last.result = 'knocked out'; return damage;
+  }
+
   /** What he does about it, by where it hurts: holds his belly and bends over it, goes down on one knee, or lets the arm hang and holds it with the other hand. */
   private wince(part: number, power: number) {
     if (this.state !== 'up' || part === HEAD) return; const k = Math.min(1.5, .7 + .3 * power), free = !this.brain.gun.drawn && !this.brain.post;
@@ -301,6 +326,7 @@ export class Puppet {
     else { const i = part < LIMB(1) ? 0 : 1; this.numb[i] = 2.6 * k; if (free && !this.off(LIMB(1 - i) + 3)) this.clutch = { part: LIMB(i) + 3, t: 2.4 * k, hand: (1 - i) as 0 | 1 }; }
   }
   private sore(dt: number) {
+    this.shaken = Math.max(0, this.shaken - .3 * dt);
     this.knee = Math.max(0, this.knee - dt); this.bent_ = Math.max(0, this.bent_ - dt); this.brain.hunched = this.bent_ > 0 && this.state === 'up';
     this.numb = this.numb.map((t, i) => { if (t > 0) for (const p of [LIMB(i) + 3, LIMB(i) + 4]) this.strength[p] = Math.min(this.strength[p], t > .5 ? .4 : lerp(.8, .4, t / .5)); return Math.max(0, t - dt); });
   }
