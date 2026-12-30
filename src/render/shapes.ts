@@ -11,7 +11,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder';
 import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
 import type { Vec } from '../domain/math';
-import { Batch, BOX, Flat, rgb, TRIANGLE, type Form } from './batch';
+import { type Lamp, Batch, BOX, Flat, HALO, rgb, TRIANGLE, type Form } from './batch';
 export type { Flat } from './batch';
 
 export class Shapes {
@@ -46,9 +46,13 @@ export class Shapes {
   private add(form: Form | null, hex: string, z: number) { const f = new Flat(form, hex, z); if (this.into) return this.into.add(f); this.glass.add(f); return this.flats.add(f); }
   /** Whatever this draws never moves again. */
   still(draw: () => void) { const b = this.into = new Batch(this.scene); draw(); this.into = null; b.flush(); this.fixed.push(b); }
+  /** Light on everything that moves. */
+  light(lamps: readonly Lamp[]) { this.flats.lamps = lamps; }
   /** Another flat colour for a shape. */
   tint(m: Flat, hex: string) { m.tint(hex); }
   circle(hex: string, z: number, r: number) { const m = this.add(null, hex, z); m.scaling.set(r, r, 1); return m; }
+  /** A soft light on the white behind everything: `power` says how strong. */
+  halo(hex: string, z: number) { const m = this.add(HALO, hex, z); m.bright = true; m.setEnabled(false); return m; }
   box(hex: string, z: number) { return this.add(BOX, hex, z); }
   /** Everything between a line of points, left to right, and a level bottom. */
   area(hex: string, z: number, top: Vec[], bottom: number) { return this.add({ xy: top.flatMap(p => [p.x, p.y, p.x, bottom]), ind: top.slice(1).flatMap((_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k)) }, hex, z); }
@@ -81,6 +85,11 @@ export class Shapes {
     return { show(on: boolean) { m.setEnabled(on); }, set(list: readonly { a: Vec; b: Vec; w: number }[]) {
       xy.fill(0); list.slice(0, n).forEach(({ a, b, w }, i) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, x = -(b.y - a.y) / l * w / 2, y = (b.x - a.x) / l * w / 2; [a.x + x, a.y + y, b.x + x, b.y + y, b.x - x, b.y - y, a.x - x, a.y - y].forEach((v, k) => { xy[i * 8 + k] = v; }); });
     } };
+  }
+  /** Up to n bands, each between two lines of `along` points that are given by turns; they change every frame. */
+  ribbons(hex: string, z: number, n: number, along: number) {
+    const { xy, m } = this.loose(hex, z, n * along * 2, Array.from({ length: n }, (_, i) => Array.from({ length: along - 1 }, (_, k) => [0, 1, 2, 1, 3, 2].map(q => (i * along + k) * 2 + q)).flat()).flat()); m.setEnabled(false); m.bright = true; // fire
+    return { set(list: readonly (readonly Vec[])[]) { m.setEnabled(!!list.length); if (!list.length) return; xy.fill(0); list.slice(0, n).forEach((pts, i) => pts.forEach((p, k) => { xy[(i * along * 2 + k) * 2] = p.x; xy[(i * along * 2 + k) * 2 + 1] = p.y; })); } };
   }
   /** A flat piece with n corners that change every frame, all of them seen from the first. */
   patch(hex: string, z: number, n: number) {

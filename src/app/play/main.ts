@@ -1,4 +1,6 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
+import { Flashes } from '../../domain/flash';
+import { flashView } from '../../render/flash-view';
 import { clamp, mix } from '../../domain/math';
 import { BEAMS, CHASMS, CLIFF, RAMP, RANGE, Decks, COIL_AT, course, SOFT, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
 import { LADDERS } from '../../domain/ladder';
@@ -52,7 +54,7 @@ const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), brea
 const waters = waterView(shapes, brain.waters, course);
 const coils = coilView(shapes, COILS.length), wings = wingView(shapes), sky = skyView(shapes);
 const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
-const dummies = foes.map((_, i) => characterView(shapes, null, COLOR.dummy, 3.3 + i * .4)), heavies = mounts.map(() => heavyView(shapes)), sound = mounts.map(() => barView(shapes, COLOR.accent, .34)), firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes), rockets = rocketView(shapes), strap = strapView(shapes);
+const dummies = foes.map((_, i) => characterView(shapes, null, COLOR.dummy, 3.3 + i * .4)), heavies = mounts.map(() => heavyView(shapes)), sound = mounts.map(() => barView(shapes, COLOR.accent, .34)), firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes), rockets = rocketView(shapes), strap = strapView(shapes), flashes = new Flashes(), fires = flashView(shapes);
 const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
 
 const player = new Player(), foley = new Foley(player);
@@ -161,7 +163,7 @@ shapes.engine.runRenderLoop(() => {
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; want.swap ||= brain.input.swap; want.stow ||= brain.input.stow; if (brain.input.nade && !want.nade) { want.nade = true; want.aim = brain.input.aim; } if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } if (brain.input.shoot && !want.shoot) { want.shoot = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up', real);
   Object.assign(brain.input, want); wrecked = mounts.some(m => m.broken) ? wrecked + real : 0;
-  for (bank += real; bank >= STEP; bank -= STEP) { fight.look(); puppet.step(STEP); fight.step(STEP); debris.step(STEP, puppet); debris.hits(fight.shots); foley.step(STEP, puppet); foley.guns(fight); }
+  for (bank += real; bank >= STEP; bank -= STEP) { fight.look(); puppet.step(STEP); fight.step(STEP); for (const q of fight.all) { const { gun, vx } = q.brain; if (gun.fired && q.state === 'up') flashes.add(gun.kind.name, gun.fired.from, gun.fired.dir, { x: vx, y: 0 }, () => gun.muzzle(q.brain.facing)); } flashes.step(STEP); debris.step(STEP, puppet); debris.hits(fight.shots); foley.step(STEP, puppet); foley.guns(fight); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
   const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - course(limp.x)) : 0; // limp in the water he floats up
@@ -181,7 +183,7 @@ shapes.engine.runRenderLoop(() => {
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed || brain.gliding);
   character.draw(shown, puppet.wounds.of);
   foes.forEach((q, i) => { const near = fight.awake(q); dummies[i].show(near); if (near && !(fight.resting(q) && settled[i])) dummies[i].draw(q.pose(), q.wounds.of); settled[i] = near && fight.resting(q); });
-  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up && controls.held.gun && aims ? fight.reach(gun.muzzle(brain.facing), aims) : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => sound[i].draw(m.health / 100, m.pivot, !m.broken && (m.health < 100 || Math.abs(m.pivot.x - brain.x) < 2.5))); mounts.forEach((m, i) => heavies[i].draw(m, x => surface(course, SLABS, x, m.at.y + .4), m === brain.gun && up && controls.held.gun && aims && !m.hauled ? fight.reach(m.muzzle(), aims) : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots); strap.draw(shown, !puppet.gone(1) && !puppet.gone(2) && !puppet.gone(3) && brain.guns.some(g => g.kind.worn === 'back' && !g.drawn)); rockets.draw(fight.shots.list, brain.gun, brain.facing, up, real);
+  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up && controls.held.gun && aims ? fight.reach(gun.muzzle(brain.facing), aims) : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => sound[i].draw(m.health / 100, m.pivot, !m.broken && (m.health < 100 || Math.abs(m.pivot.x - brain.x) < 2.5))); mounts.forEach((m, i) => heavies[i].draw(m, x => surface(course, SLABS, x, m.at.y + .4), m === brain.gun && up && controls.held.gun && aims && !m.hauled ? fight.reach(m.muzzle(), aims) : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots); fires.draw(flashes); strap.draw(shown, !puppet.gone(1) && !puppet.gone(2) && !puppet.gone(3) && brain.guns.some(g => g.kind.worn === 'back' && !g.drawn)); rockets.draw(fight.shots.list, brain.gun, brain.facing, up, real);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }); $('pads').classList.toggle('left', brain.facing < 0);
   if (++frames % 5 === 0) report(); // the words can wait a moment
   shapes.scene.render();

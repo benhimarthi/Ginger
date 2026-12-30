@@ -47,7 +47,7 @@ const warhead = (S: Shapes, flies: boolean, z = .43) => S.piece([
 /** One firearm: in his hands, or where he wears it. */
 export function gunView(S: Shapes, kind: Firearm) {
   const all = LOOKS[kind.name], { muzzle: M } = kind, moves = (o: Part) => o.runs || o.pumps, curved = all.filter(o => o.magazine), magazine = curved.length ? S.piece(curved) : null, body = S.piece(all.filter(o => !moves(o) && !o.magazine), kind.action === 'bolt' ? [{ at: v(M.out - .025, M.up + .032), r: .021, z: .44, hex: COLOR.ink }, { at: v(M.out - .025, M.up + .032), r: .012, z: .43, hex: COLOR.white }] : []), parts = all.filter(moves).map(q => ({ ...q, m: S.box(q.hex, q.z) })), // all but what slides is one piece
-     flash = [S.triangle(COLOR.info, .4), S.triangle(COLOR.white, .38)], dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), shell = S.box(COLOR.info, .36), bolt = kind.action === 'bolt' ? { knob: S.circle(COLOR.ink, .4, .017), arm: S.box(COLOR.ink, .4) } : null, big = Math.sqrt(kind.power * (kind.pellets?.count ?? 1));
+     dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), shell = S.box(COLOR.info, .36), bolt = kind.action === 'bolt' ? { knob: S.circle(COLOR.ink, .4, .017), arm: S.box(COLOR.ink, .4) } : null, big = Math.sqrt(kind.power * (kind.pellets?.count ?? 1));
   const loaded = kind.rocket ? warhead(S, false) : null;
   let from: Vec | null = null, fall: Vec = { x: 0, y: 0 }, spin = 0, last = 9, flown = 9;
   return {
@@ -62,7 +62,6 @@ export function gunView(S: Shapes, kind: Firearm) {
       }
       for (const o of parts) { o.m.setEnabled(on); if (!on) continue; const r = o.runs ? runs : o.pumps ? back * PUMPS : 0; span(o.m, q(o.a.x - r, o.a.y), q(o.b.x - r, o.b.y), o.w); o.m.position.z = o.z + dz; }
       if (bolt) { const { knob, arm } = bolt, k = q(KNOB.x - runs, KNOB.y + KNOB.up * lift); knob.setEnabled(on); arm.setEnabled(on); put(knob, k); span(arm, q(KNOB.x - runs, .052), k, .012); knob.position.z = arm.position.z = .4 + dz; }
-      const shot = on && held && gun.since < .045; flash.forEach((m, i) => { m.setEnabled(shot); if (shot) { const l = (i ? .1 : .19) * big; put(m, q(MUZZLE.out + l / 2.2, MUZZLE.up), f > 0 ? a : Math.PI - a); m.scaling.set(l, (i ? .05 : .1) * big, 1); } });
       const out = kind.action ? gun.bolt.back > .8 && gun.loading === null ? 0 : 1 : gun.since; flown += dt; // the empty case: thrown out by the shot, or by the bolt or the pump
       if (out < last && on && !kind.rocket) { flown = 0; from = q(.03, .08); fall = { x: -f * 1.6, y: 2.6 }; spin = 0; } last = out;
       if (from) { fall.y -= 10 * dt; from = { x: from.x + fall.x * dt, y: from.y + fall.y * dt }; spin += dt * 25; put(shell, from, spin); shell.scaling.set(.035 * big, .016, 1); if (flown > .55) from = null; } shell.setEnabled(!!from);
@@ -102,14 +101,14 @@ export function heavyView(S: Shapes) {
   ]), tube = S.piece([
     { hex: COLOR.steel, z: 1.89, a: v(.2, 0), b: v(.93, 0), w: .088 }, { hex: COLOR.ink, z: 1.88, a: v(.92, 0), b: v(.95, 0), w: .094 }, { hex: COLOR.ink, z: 1.88, a: v(.9, .045), b: v(.9, .085), w: .014 }, // the jacket
   ]), through = S.piece([], holes); // one sees the barrel in them
-  const brake = S.box(COLOR.ink, 1.93), bolt = S.box(COLOR.ink, 1.86), links = S.bars(COLOR.ink, 1.8, 34), brass = S.bars(COLOR.brass, 1.79, 34), tips = S.bars(COLOR.copper, 1.78, 34), legs = S.bars(COLOR.steel, 2, 5), feet = S.bars(COLOR.ink, 1.99, 3), hub = S.circle(COLOR.ink, 1.97, .05), flash = [S.triangle(COLOR.info, 1.7), S.triangle(COLOR.white, 1.68)], steam = Array.from({ length: 5 }, () => S.circle(COLOR.mark, 1.6, 1)), dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), cases = Array.from({ length: 6 }, () => ({ m: S.box(COLOR.brass, 1.66), at: v(0, 0), go: v(0, 0), t: 9, a: 0 }));
+  const brake = S.box(COLOR.ink, 1.93), bolt = S.box(COLOR.ink, 1.86), links = S.bars(COLOR.ink, 1.8, 34), brass = S.bars(COLOR.brass, 1.79, 34), tips = S.bars(COLOR.copper, 1.78, 34), legs = S.bars(COLOR.steel, 2, 5), feet = S.bars(COLOR.ink, 1.99, 3), hub = S.circle(COLOR.ink, 1.97, .05), steam = Array.from({ length: 5 }, () => S.circle(COLOR.mark, 1.6, 1)), dots = Array.from({ length: 16 }, () => S.circle(COLOR.ink, 1.6, .03)), cases = Array.from({ length: 6 }, () => ({ m: S.box(COLOR.brass, 1.66), at: v(0, 0), go: v(0, 0), t: 9, a: 0 }));
   const all = [box, tube, through, brake, bolt, hub]; let glow = -1, time = 0, next = 0, last = 9, drawn = false;
   const smoke = (at: Vec, on: boolean, big: number) => steam.forEach((m, i) => { const u = (time * .7 + i / 5) % 1; m.setEnabled(on); if (on) { put(m, { x: at.x + (i - 2) * .1 / big + Math.sin(time * 3 + i) * .03, y: at.y + u * .5 * big }); const r = (.02 + .05 * Math.sin(Math.PI * u)) * big; m.scaling.set(r, r, 1); } });
   return {
     /** `to`: he is taking aim at this distance; `ground` for its feet. */
     draw(g: Heavy, ground: (x: number) => number, to: number | null, dt: number, near = true) {
       if (g.still && near && drawn) return; // as it was
-      all.forEach(m => m.setEnabled(near)); for (const m of [links, brass, tips, legs, feet]) m.show(near); drawn = near && g.still; if (!near) { for (const m of [...flash, ...steam, ...dots, ...cases.map(s => s.m)]) m.setEnabled(false); return; }
+      all.forEach(m => m.setEnabled(near)); for (const m of [links, brass, tips, legs, feet]) m.show(near); drawn = near && g.still; if (!near) { for (const m of [...steam, ...dots, ...cases.map(s => s.m)]) m.setEnabled(false); return; }
       time += dt; const c = g.pivot, t = g.turn, wide = Math.abs(t) < .15 ? .15 * (Math.sign(t) || g.way) : t, a = g.tilt, C = Math.cos(a), N = Math.sin(a), q = (x: number, y: number): Vec => ({ x: c.x + (x * C - y * N) * wide, y: c.y + x * N + y * C }), back = .06 * Math.max(0, 1 - g.since / .08);
       put(box, c, a * Math.sign(wide)); put(tube, c, a * Math.sign(wide)); put(through, c, a * Math.sign(wide)); box.scaling.x = tube.scaling.x = through.scaling.x = wide; for (const m of [box, tube, through]) m.scaling.y = 1; span(brake, q(.94 - back * .5, 0), q(1.1 - back * .5, 0), .046); span(bolt, q(-.14 - back, .035), q(-.06 - back, .035), .03);
       const hot = Math.round(g.heat * 8); if (hot !== glow) { glow = hot; const k = Math.max(0, hot / 8 - .25) / .75, hex = '#' + [[0x15, 0xe0], [0x17, 0x40], [0x1c, 0x1f]].map(([p, r]) => Math.round(p + (r - p) * k).toString(16).padStart(2, '0')).join(''); S.tint(through, hex); S.tint(brake, hex); }
@@ -118,11 +117,10 @@ export function heavyView(S: Shapes) {
       const down = { x: c.x, y: c.y - .1 }, k = g.lift, ends = [-.56, .1, .44].map((x, i) => { const X = c.x + x - (g.lift ? 0 : g.shakes[0].x), stands = { x: X, y: Math.max(c.y - 1.5, ground(X)) }, folded = q(-.5 + i * .05, -.14 - i * .02); return { x: stands.x + (folded.x - stands.x) * k, y: stands.y + (folded.y - stands.y) * k }; }), half = (e: Vec) => ({ x: (down.x + e.x) / 2, y: (down.y + e.y) / 2 });
       if (g.broken) { // each piece by itself; the belt lies where it fell
         const [house, jacket, ...sticks] = g.wreck, lay = (m: Flat, { ends: [A, B] }: Piece, from: number) => { const r = Math.atan2(B.y - A.y, B.x - A.x), x = Math.cos(r), y = Math.sin(r); put(m, { x: A.x - x * from, y: A.y - y * from }, r); m.scaling.x = 1; m.scaling.y = g.way; };
-        lay(box, house, PIECES.house[0]); for (const m of [tube, through]) lay(m, jacket, PIECES.jacket[0]); for (const m of [brake, bolt, hub, ...flash, ...dots, ...cases.map(o => o.m)]) m.setEnabled(false);
+        lay(box, house, PIECES.house[0]); for (const m of [tube, through]) lay(m, jacket, PIECES.jacket[0]); for (const m of [brake, bolt, hub, ...dots, ...cases.map(o => o.m)]) m.setEnabled(false);
         legs.set(sticks.map(({ ends: [A, B] }) => ({ a: A, b: B, w: .034 }))); feet.set([]); smoke({ x: (house.ends[0].x + house.ends[1].x) / 2, y: (house.ends[0].y + house.ends[1].y) / 2 }, true, 1.8); return;
       }
       hub.position.set(c.x, c.y - .1, 1.97); legs.set([...ends.map((e, i) => ({ a: down, b: e, w: i === 1 ? .028 : .036 })), { a: half(ends[0]), b: half(ends[2]), w: .02 }]); feet.set(k < .5 ? ends.map(e => ({ a: { x: e.x - .075, y: e.y + .013 }, b: { x: e.x + .075, y: e.y + .013 }, w: .026 })) : []);
-      const shot = g.since < .04; flash.forEach((m, i) => { m.setEnabled(shot); if (shot) { const l = i ? .17 : .33; put(m, q(1.1 + l / 2.2, 0), wide > 0 ? a : Math.PI - a); m.scaling.set(l, i ? .08 : .15, 1); } });
       if (g.since < last) { const s = cases[next++ % cases.length]; s.at = q(-.05, .09); s.go = v(-Math.sign(wide) * (1 + Math.random()), 2 + Math.random()); s.t = 0; } last = g.since;
       for (const s of cases) { s.t += dt; const on = s.t < .55; s.m.setEnabled(on); if (on) { s.go.y -= 10 * dt; s.at.x += s.go.x * dt; s.at.y += s.go.y * dt; s.a += dt * 25; put(s.m, s.at, s.a); s.m.scaling.set(.075, .02, 1); } }
       smoke(q(.7, .03), g.overheated || g.heat > .8 || g.health < 50, g.health < 50 ? 1.4 : 1);

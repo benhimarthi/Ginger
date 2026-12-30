@@ -93,6 +93,8 @@ Hand grenades: a `Toss` (`src/domain/body/toss.ts`) goes through reach, pin, win
 
 Drawing: every shape is a `Flat` in a `Batch` (`src/render/batch.ts`), one mesh for all that moves, one for what does not and one for what is see-through; `Shapes.ease` lowers the sharpness when the graphics chip cannot follow.
 
+Muzzle flashes: `FLASHES` (`src/domain/flash.ts`) says for every firearm what its fire, sparks and smoke look like and how far its light reaches; `Batch.lamps` lets that light fall on the shapes around it.
+
 Limp bodies: `LIMP` (`src/physics/parts.ts`) holds the human joint limits; they close in from the pose he fell in (`Puppet.slacken`, `close`), and `withhold` turns back what a hard knock pushed past them.
 
 Rockets: a `Firearm` with `rocket` fires a bullet that speeds up and goes off (`Shots.booms`); `Fight` hands each explosion to the player's next step (`Puppet.booms`), which is where grenades go off too, so everybody near feels it.
