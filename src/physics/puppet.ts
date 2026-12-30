@@ -89,7 +89,13 @@ export class Puppet {
   private lost = 0;
   private turning = 0;
   private recover = 1;
-  private clutch: { part: number; t: number } | null = null;
+  private clutch: { part: number; t: number; hand?: 0 | 1 } | null = null;
+  /** After a bullet: seconds each arm hangs without strength, he is down on one knee, and bent over. */
+  private numb = [0, 0]; private knee = 0; private bent_ = 0;
+  /** A leg was hit: he kneels. */
+  get buckled() { return this.knee > 0; }
+  /** Something still hurts that shows. */
+  get aches() { return this.knee > 0 || this.bent_ > 0 || this.numb.some(t => t > 0) || !!this.clutch; }
   private queue: { part: number; j: Vec }[] = [];
   private incoming = new Map<Contact, number>();
   private headTurn = 0;
@@ -166,7 +172,7 @@ export class Puppet {
     const j = this.joints[part] as any; if (!j) return;
     this.roots[part] = { a: { x: j.m_localAnchorA.x, y: j.m_localAnchorA.y }, b: { x: j.m_localAnchorB.x, y: j.m_localAnchorB.y } };
     this.world.destroyJoint(j); this.joints[part] = null!; this.broken.add(part);
-    if (this.clutch) { delete this.brain.targets.hand0; this.clutch = null; }
+    if (this.clutch) { delete this.brain.targets.hand0; delete this.brain.targets.hand1; this.clutch = null; } this.numb = [0, 0]; this.knee = this.bent_ = 0;
     PARTS.forEach((_, i) => {
       if (this.off(i) || !hangsOn(i, part)) return;
       this.loose[i] = this.facing; const q = this.joints[i]; if (q) { if (this.state !== 'down') this.slacken(i); q.setMaxMotorTorque(1.5); q.setMotorSpeed(0); q.enableLimit(true); }
@@ -284,7 +290,19 @@ export class Puppet {
     this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) { this.wounds.pierce(part, damage * 1.6); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; }
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
     const gives = this.dead || isLeg(part) && this.wounds.of[part] > BUCKLES; if (gives && this.state !== 'down') this.fall(j.x / MASS);
-    this.punch(part, j, at); if (this.dead) this.last.result = 'shot dead'; return damage;
+    this.punch(part, j, at); if (damage && !this.dead) this.wince(part, power); if (this.dead) this.last.result = 'shot dead'; return damage;
+  }
+
+  /** What he does about it, by where it hurts: holds his belly and bends over it, goes down on one knee, or lets the arm hang and holds it with the other hand. */
+  private wince(part: number, power: number) {
+    if (this.state !== 'up' || part === HEAD) return; const k = Math.min(1.5, .7 + .3 * power), free = !this.brain.gun.drawn && !this.brain.post;
+    if (part < HEAD) { this.bent_ = 1.7 * k; if (free) this.clutch = { part, t: 1.7 * k }; }
+    else if (isLeg(part)) this.knee = 1.5 * k;
+    else { const i = part < LIMB(1) ? 0 : 1; this.numb[i] = 2.6 * k; if (free && !this.off(LIMB(1 - i) + 3)) this.clutch = { part: LIMB(i) + 3, t: 2.4 * k, hand: (1 - i) as 0 | 1 }; }
+  }
+  private sore(dt: number) {
+    this.knee = Math.max(0, this.knee - dt); this.bent_ = Math.max(0, this.bent_ - dt); this.brain.hunched = this.bent_ > 0 && this.state === 'up';
+    this.numb = this.numb.map((t, i) => { if (t > 0) for (const p of [LIMB(i) + 3, LIMB(i) + 4]) this.strength[p] = Math.min(this.strength[p], t > .5 ? .4 : lerp(.8, .4, t / .5)); return Math.max(0, t - dt); });
   }
 
   /** Punch: an impulse (N·s) on one part at a point. */
@@ -323,10 +341,10 @@ export class Puppet {
     this.brain.shove(dv, sev);
     const limit = this.brain.grounded || this.brain.hanging || this.brain.wallRunning || this.brain.gliding || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
-    else if (sev > .25 && part <= HEAD) this.clutch = { part, t: .35 + sev * .6 };
+    else if (sev > .25 && part <= HEAD && !this.clutch) this.clutch = { part, t: .35 + sev * .6 };
   }
   private fall(dv: number) {
-    if (this.state !== 'down') this.joints.forEach((j, i) => { if (j && !this.off(i)) this.slacken(i); }); this.haul = null; this.state = 'down'; this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; this.brain.letGoOfRope(); this.brain.hook.stow();
+    if (this.state !== 'down') this.joints.forEach((j, i) => { if (j && !this.off(i)) this.slacken(i); }); this.haul = null; this.state = 'down'; this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; delete this.brain.targets.hand0; delete this.brain.targets.hand1; this.numb = [0, 0]; this.knee = this.bent_ = 0; this.brain.letGoOfRope(); this.brain.hook.stow();
     { const at = this.brain.toss.cancel(this.brain.pose); if (at) this.throwGrenade(at, { x: this.brain.vx * .5, y: .5 }, 1, FUSE); } // the pin was out: it falls beside him
     this.last.result = 'knocked down';
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); });
@@ -482,9 +500,9 @@ export class Puppet {
       }
       if (this.clutch) {
         const c = this.parts[this.clutch.part].getWorldCenter();
-        this.clutch.t -= dt;
-        if (this.clutch.t > 0 && this.state === 'up') b.targets.hand0 = { x: c.x + b.facing * .09, y: c.y };
-        else { delete b.targets.hand0; this.clutch = null; }
+        this.clutch.t -= dt; const hand = this.clutch.hand ? 'hand1' : 'hand0';
+        if (this.clutch.t > 0 && this.state === 'up') { const arm = this.clutch.hand === undefined ? null : 1 - this.clutch.hand, e = arm === null ? c : b.pose.elbows[arm], s = arm === null ? c : b.pose.shoulders[arm]; b.targets[hand] = arm === null ? { x: c.x + b.facing * .09, y: c.y } : { x: lerp(e.x, s.x, .2) + b.facing * .05, y: lerp(e.y, s.y, .2) }; } // where the arm hangs, not where it swings
+        else { delete b.targets[hand]; this.clutch = null; }
       }
       b.step(dt); if (b.toss.thrown) { const { from, vel, fuse } = b.toss.thrown; this.throwGrenade(from, vel, 1, fuse, true); } if (b.lost) { this.throwGrenade(b.lost, { x: 0, y: 0 }, 1, FUSE); b.lost = null; } this.struck = b.struck; this.ripped = b.torn && !b.torn.snapped ? b.torn.at : b.slipped; if (b.slipped) { this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0, soft: true }; } if (b.line.broken) this.tore = null; // old news
       if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
@@ -562,6 +580,7 @@ export class Puppet {
       const s = clamp(this.timer / .5, 0, 1);
       this.strength = this.strength.map(() => .2 + .8 * s);
     } else if (this.hold < 0) this.strength = this.strength.map(s => Math.min(1, s + this.recover * dt * (.35 + s)));
+    this.sore(dt);
     this.joints.forEach((j, i) => this.off(i) || j?.enableLimit(this.turning <= 0 && !this.brain.swimming) /* in the crawl the arms go right round */);
   }
 

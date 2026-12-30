@@ -1,6 +1,6 @@
 import { left, LIES, type Bit, type Litter } from '../domain/litter';
 import { COLOR } from './palette';
-import { magazineOf } from './gun-view';
+import { magazines } from './gun-view';
 import { put, type Flat, type Shapes } from './shapes';
 
 /** Along the edge of a hole. */
@@ -8,7 +8,7 @@ const EDGE = 6;
 /** Empty cases, dropped magazines and bullet holes. */
 export function litterView(S: Shapes) {
   const brass = S.bars(COLOR.brass, .37, LIES.cases), red = S.bars(COLOR.accent, .36, LIES.cases), pits = S.ribbons(COLOR.ink, 4.62, LIES.holes, EDGE);
-  const kinds: Record<string, Flat[]> = {}; for (const name of ['Pistol', 'AK-47']) kinds[name] = Array.from({ length: LIES.magazines }, () => { const m = magazineOf(S, name)!; m.setEnabled(false); return m; });
+  const kinds: Record<string, Flat[]> = {}; for (let i = 0; i < LIES.magazines; i++) for (const [name, m] of magazines(S)) { m.setEnabled(false); (kinds[name] ??= []).push(m); }
   const bar = (b: Bit, from: number, to: number) => { const { long, thick } = b.case!, k = left(b), c = Math.cos(b.a) * b.way * long * k, s = Math.sin(b.a) * b.way * long * k, at = (u: number) => ({ x: b.at.x + c * u, y: b.at.y + s * u }); return { a: at(from), b: at(to), w: thick * k }; };
   let holes = -1, last: unknown = null;
   return {

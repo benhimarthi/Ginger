@@ -3,6 +3,8 @@ import { clamp, type Facing, type Vec } from './math';
 import type { Firearm, Gun } from './body/gun';
 import type { Shots } from './shots';
 
+/** Which of the magazines that is. */
+export const magazineName = (k: Firearm) => k.name + (k.big ? '+' : '');
 /** An empty case: how long and how thick, m; `shell`: of a shotgun. */
 export interface Case { long: number; thick: number; shell: boolean }
 /** By the name of the firearm, half as big again as real ones so that they are seen on a phone; the launcher leaves none. */
@@ -20,16 +22,17 @@ export class Litter {
   cases: Bit[] = []; magazines: Bit[] = []; holes: Hole[] = [];
   /** Struck the ground in this very step, and how fast, m/s. */
   clinks: { at: Vec; v: number; magazine: boolean }[] = [];
-  private was = new WeakMap<Gun, { since: number; loading: number; spent: boolean }>();
+  private was = new WeakMap<Gun, { since: number; loading: number; spent: boolean; stuck: boolean }>();
   constructor(private floor: (x: number, y: number) => number, private any: () => number = Math.random) {}
   /** After each step of a gun somebody has in his hands; `hub`: where it turns, if that is not his hand. `vx`: how fast he goes. */
   watch(gun: Gun, f: Facing, vx = 0, hub?: Vec) {
-    const { kind } = gun, now = { since: gun.since, loading: gun.loading ?? 0, spent: false }, was = this.was.get(gun) ?? now, at = hub ?? gun.grip, d = gun.dir(f), q = (x: number, y: number): Vec => ({ x: at.x + d.x * x - d.y * f * y, y: at.y + d.y * x + d.x * f * y });
+    const { kind } = gun, now = { since: gun.since, loading: gun.loading ?? 0, spent: false, stuck: gun.stuck !== null }, was = this.was.get(gun) ?? now, at = hub ?? gun.grip, d = gun.dir(f), q = (x: number, y: number): Vec => ({ x: at.x + d.x * x - d.y * f * y, y: at.y + d.y * x + d.x * f * y });
     now.spent = was.spent || gun.since < was.since; const R = this.any, look = CASES[kind.name];
     if (now.spent && (!kind.action || gun.bolt.back > .8)) { // the shot throws it out, or the bolt or the pump does
       now.spent = false; if (look) this.add(this.cases, LIES.cases, { at: q(.03, .08), go: { x: vx - f * (1.1 + R()), y: 2.1 + 1.1 * R() }, a: gun.tilt * f, spin: f * (16 + 18 * R()), age: 0, still: false, way: f, r: look.thick / 2, axis: 0, case: look });
     }
-    const m = kind.magazine; if (m && was.loading < DROPS && now.loading >= DROPS) this.add(this.magazines, LIES.magazines, { at: q(m.x, m.y), go: { x: vx * .8 + f * .25, y: -.5 }, a: gun.tilt * f, spin: f * (1 + 3 * R()), age: 0, still: false, way: f, r: .022, axis: m.axis * f, magazine: kind.name });
+    if (was.stuck && !now.stuck && look && gun.drawn) this.add(this.cases, LIES.cases, { at: q(.03, .08), go: { x: vx - f * .8, y: 1.6 }, a: gun.tilt * f, spin: f * 14, age: 0, still: false, way: f, r: look.thick / 2, axis: 0, case: look }); // the one that jammed
+    const m = kind.magazine; if (m && was.loading < DROPS && now.loading >= DROPS) this.add(this.magazines, LIES.magazines, { at: q(m.x, m.y), go: { x: vx * .8 + f * .25, y: -.5 }, a: gun.tilt * f, spin: f * (1 + 3 * R()), age: 0, still: false, way: f, r: .022, axis: m.axis * f, magazine: magazineName(kind) });
     this.was.set(gun, now);
   }
   /** Where bullets went into a wall or the ground in this very step. */

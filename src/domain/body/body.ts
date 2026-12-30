@@ -8,6 +8,7 @@
  *   4. moveTrunk   springs chase that pose, which gives the body weight
  *   5. limbs       legs, arms and head are solved on top
  */
+import { LASER, SCOPE } from './attachments';
 import { ARM, LEG, SIZE, STAND } from '../anatomy';
 import { clamp, lerp, mix, RAD, smooth, Spring, wrap, type Facing, type Vec } from '../math';
 import { IDLE, type Commands, type Handle, type Pose, type Targets } from '../pose';
@@ -460,14 +461,16 @@ export class Body {
   step(dt: number) {
     const { input } = this, { move } = input; this.wants = move; this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0;
     this.backs = this.post ? this.steps : input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
-    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); if (!this.taut) input.move = move;
+    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move;
   }
   /** The firearms he carries, up to CARRIES of them, and the one he uses. */
-  readonly guns = [new Gun(PISTOL), new Gun(CARBINE), new Gun(SHOTGUN), new Gun(AK47), new Gun(RPG)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
+  readonly guns = [new Gun(PISTOL, [LASER]), new Gun(CARBINE, [SCOPE]), new Gun(SHOTGUN), new Gun(AK47, [LASER]), new Gun(RPG)]; gun: Gun = this.guns[0]; private next: Gun | null = null;
   /** Bodies he could shoot at. */
   foes: readonly Vec[] = [];
   /** Where to point it, from the shoulders. */
   private mark: Vec | null = null; private shootAsk = 0;
+  /** Bent over a wound in his trunk. */
+  hunched = false; private ache = new Spring();
   /** Both hands are free for a weapon. */
   private get mayShoot() { return !this.toss.busy && this.handsFree; }
   private get handsFree() { return this.arms > 0 && this.hook.free && !this.input.aiming && !this.line.wanted && !this.taut && !this.swing && !this.cling && !this.along && !this.glide && !this.zip && !this.rungs && !this.creep && !this.hang && !this.roll && !this.perch && !this.move && !this.turn_ && !this.swim && !this.missing[0] && !this.missing[1] && this.stun < .6; }

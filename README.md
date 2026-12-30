@@ -93,6 +93,8 @@ Hand grenades: a `Toss` (`src/domain/body/toss.ts`) goes through reach, pin, win
 
 Drawing: every shape is a `Flat` in a `Batch` (`src/render/batch.ts`), one mesh for all that moves, one for what does not and one for what is see-through; `Shapes.ease` lowers the sharpness when the graphics chip cannot follow.
 
+What a gun can do besides: `MODES`, `heat` and `stuck` in `Gun`. Attachments (`src/domain/body/attachments.ts`) are pieces of their own: each has a slot, says which guns it fits, and turns one `Firearm` into another; `Gun.kind` is the gun with all of them on, `Gun.base` the bare one. A new one needs an entry there and a look in `src/render/gun-looks.ts`. Who is hit reacts by where it hurts: `Puppet.wince`.
+
 What guns leave behind: `Litter` (`src/domain/litter.ts`) has the empty cases and dropped magazines that bounce and lie there, and the bullet holes; `Flashes.strike` throws the sparks where a bullet hits. `laser` and `scope` in `Firearm` say what helps him aim.
 
 Muzzle flashes: `FLASHES` (`src/domain/flash.ts`) says for every firearm what its fire, sparks and smoke look like and how far its light reaches; `Batch.lamps` lets that light fall on the shapes around it.

@@ -8,14 +8,14 @@ const WAIT = .38, AGAIN = .09;
 
 export class Menu {
   private was = new Set<number>(); private held = 0;
-  constructor(private box: HTMLDialogElement, opener: HTMLElement, private changed: (open: boolean) => void) {
+  constructor(private box: HTMLDialogElement, opener: HTMLElement, private changed: (open: boolean) => void, /** Esc, P and Start open it. */ private main = true) {
     opener.addEventListener('click', () => this.show());
     // The dialog hands the focus back to the Menu button, and the next Space, a jump, would press it.
     box.addEventListener('close', () => { (document.activeElement as HTMLElement | null)?.blur(); this.changed(false); });
     box.addEventListener('click', e => { if (e.target === box) this.hide(); }); // beside it
     addEventListener('keydown', e => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!this.open && (e.code === 'Escape' || e.code === 'KeyP')) { e.preventDefault(); this.show(); } else if (this.open && e.code === 'KeyP') this.hide();
+      if (!this.main) return; if (!this.open && (e.code === 'Escape' || e.code === 'KeyP')) { e.preventDefault(); this.show(); } else if (this.open && e.code === 'KeyP') this.hide();
     });
   }
   get open() { return this.box.open; }
@@ -29,7 +29,7 @@ export class Menu {
     const fresh = (i: number) => now.has(i) && !this.was.has(i), way = [UP, DOWN, LEFT, RIGHT].find(i => now.has(i));
     this.held = way === undefined || !this.was.has(way) ? 0 : this.held + dt;
     const again = this.held > WAIT; if (again) this.held -= AGAIN;
-    if (fresh(START)) this.open ? this.hide() : this.show();
+    if (fresh(START)) this.open ? this.hide() : this.main && this.show();
     else if (this.open) {
       if (fresh(LEAVE)) this.hide();
       else if (fresh(PRESS)) (document.activeElement as HTMLElement | null)?.click();

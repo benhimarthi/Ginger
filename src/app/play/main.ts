@@ -1,4 +1,7 @@
 /** Movement: play the character with a controller, the keyboard or the pad on screen. */
+import { SILENCER, type Attachment } from '../../domain/body/attachments';
+import type { Gun } from '../../domain/body/gun';
+import { Workshop } from './workshop';
 import { Flashes } from '../../domain/flash';
 import { Litter } from '../../domain/litter';
 import { litterView } from '../../render/litter-view';
@@ -65,6 +68,7 @@ document.addEventListener('visibilitychange', () => (document.hidden || menu.ope
 
 const gamepad = new GamepadSource(), screen = new ScreenPad($('stick'), $('knob'), { run: $('run'), sprint: $('sprint'), crouch: $('crouch'), jump: $('jump'), flip: $('flip'), forth: $('forth'), back: $('back'), hook: $('hook'), gun: $('gun'), swap: $('swap'), stow: $('stow'), nade: $('grenade') });
 const menu = new Menu($<HTMLDialogElement>('menu'), $('open'), open => (open ? player.sleep() : player.wake())); $('resume').addEventListener('click', () => menu.hide());
+const shop: Menu = new Menu($<HTMLDialogElement>('shop'), $('parts'), open => { if (open) { workshop.show(brain.guns, brain.gun === brain.post ? brain.guns[0] : brain.gun); player.wake(); } else report(); }, false), workshop = new Workshop($('shopping'), (g, a) => fit(g, a)); $('fitted').addEventListener('click', () => shop.hide());
 const pointer = new Pointer(canvas, () => controls.held.hook || controls.held.gun || controls.held.nade, (x, y) => { const p = view.toWorld(x, y), s = mix(brain.pose.shoulders[0], brain.pose.shoulders[1], .5); return { x: p.x - s.x, y: p.y - s.y - (controls.held.gun ? BARREL : 0) }; });
 const controls: Controls = new Controls([gamepad, new Keyboard(), screen, pointer]), stay = new StayLow();
 
@@ -103,11 +107,18 @@ for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click',
   const to = PLACES[id];
   brain.letGoOfGun(); if (id === 'range') { const [m] = mounts; if (m.broken || m.health < 100) m.mend(); else if (Math.abs(m.at.x - RANGE.heavy) > 30) m.put(RANGE.heavy, surface(course, SLABS, RANGE.heavy, 99)); } // carried off, it is back on the range
   const uses = brain.guns.indexOf(brain.gun);
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT); brain = puppet.brain; brain.gun = brain.guns[uses]; brain.mounts = mounts; fight.all[0] = puppet; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
+  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT); const had = brain.guns; brain = puppet.brain; brain.guns.forEach((g, i) => g.like(had[i])); brain.gun = brain.guns[uses]; brain.mounts = mounts; fight.all[0] = puppet; puppet.wounds.seed = luck(); brain.luck = luck(); tune();
   brain.place(brain.x, to.way, .9); view.show(brain.x);
   for (const k of Object.keys(PLACES) as Place[]) if (k === id) $(k).setAttribute('aria-current', 'location'); else $(k).removeAttribute('aria-current');
   menu.hide();
 });
+
+// ---------- what he can change on his gun ----------
+const mayChange = () => brain.gun !== brain.post && !menu.open && !shop.open, change = () => { const { gun } = brain; if (!mayChange() || !gun.kind.auto) return; gun.change(); foley.turns(); report(); };
+/** Puts it on the gun he has in his hands, or takes it off. */
+const fit = (g: Gun, a: Attachment) => { g.attach(a); foley.turns(); report(); };
+$('mode').addEventListener('click', change);
+addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; if (e.code === 'KeyM') change(); else if (e.code === 'KeyN' && mayChange()) fit(brain.gun, SILENCER); else if (e.code === 'KeyB') { if (shop.open) shop.hide(); else if (mayChange()) shop.show(); } });
 
 $('mend').addEventListener('click', () => { puppet.mend(); menu.hide(); });
 
@@ -124,7 +135,7 @@ function report() {
   const on = gamepad.status === 'connected', n = buttonNames(gamepad.id);
   put('device', on ? 'Controller connected. Start opens and closes this menu.' : gamepad.status === 'blocked' ? 'This window does not let pages read a controller. Open the game file directly in your browser to use one.'
     : 'Got a controller? Connect it and press any of its buttons. Start opens this menu.');
-  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); { const { gun } = brain; put('k-gun', gun.loading !== null ? 'loading' : `${on ? n.gun : 'J'} · ${gun.rounds}`); put('ammo', `${gun.kind.name} · ${gun.loading !== null && !gun.kind.works ? 'loading' : `${gun.loading !== null ? 'loading, ' : ''}${gun.rounds} of ${gun.kind.rounds} rounds`}`); put('k-swap', on ? n.swap : 'K'); put('k-stow', on ? n.stow : 'L'); put('k-nade', `${on ? n.nade : 'G'} · ${brain.toss.left}`); const { post } = brain; put('stows', post ? post.hauled ? 'Set down' : 'Let go' : brain.mountNear ? 'Grab' : brain.armed ? 'Holster' : 'Draw'); put('swaps', post ? post.hauled ? 'Set down' : 'Pick up' : 'Switch'); if (post && brain.gun === post && (post.overheated || post.heat > .45)) put('ammo', `${gun.kind.name} · ${gun.rounds} rounds · ${post.overheated ? 'too hot, let it cool' : 'getting hot'}`); } dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
+  put('k-jump', on ? n.jump : 'Space'); put('k-flip', on ? n.flip : 'F'); put('k-crouch', on ? n.crouch : 'S'); put('k-hook', on ? n.hook : 'H'); { const { gun } = brain; put('k-gun', gun.loading !== null ? 'loading' : `${on ? n.gun : 'J'} · ${gun.rounds}`); put('ammo', `${gun.kind.name} · ${gun.stuck !== null ? 'jammed, he clears it' : gun.loading !== null && !gun.kind.works ? 'loading' : `${gun.loading !== null ? 'loading, ' : ''}${gun.rounds} of ${gun.kind.rounds} rounds${gun.kind.heats && gun.heat > .55 ? ' · hot, it may jam' : ''}`}`); { const free = gun !== brain.post; $('mode').hidden = !free || !gun.kind.auto; $('parts').hidden = !free; put('mode', { auto: 'Automatic', burst: '3 shots', single: '1 shot' }[gun.mode]); } put('k-swap', on ? n.swap : 'K'); put('k-stow', on ? n.stow : 'L'); put('k-nade', `${on ? n.nade : 'G'} · ${brain.toss.left}`); const { post } = brain; put('stows', post ? post.hauled ? 'Set down' : 'Let go' : brain.mountNear ? 'Grab' : brain.armed ? 'Holster' : 'Draw'); put('swaps', post ? post.hauled ? 'Set down' : 'Pick up' : 'Switch'); if (post && brain.gun === post && (post.overheated || post.heat > .45)) put('ammo', `${gun.kind.name} · ${gun.rounds} rounds · ${post.overheated ? 'too hot, let it cool' : 'getting hot'}`); } dash('forth', on ? n.forth : 'R'); dash('back', on ? n.back : 'Q'); put('k-run', on ? n.run : 'Shift'); put('k-sprint', on ? n.sprint : 'E');
   put('hurt', news());
   put('speed', Math.abs(brain.vx).toFixed(1)); put('high', brain.gliding ? ` · ${Math.max(0, brain.lift).toFixed(0)} m up` : '');
   const { line } = brain, left = line.broken ? 0 : Math.max(1, Math.round(line.left * 100)); put('rope', `Rope ${line.broken ? 'snapped' : left + '%'} · ${line.spares || 'no'} spare${line.spares === 1 ? '' : 's'}`);
@@ -158,14 +169,15 @@ function watch(dt: number, end: { x: number } | null) {
   if (to && !end && watched && (watched.x - to.x) * (to.x - brain.x) > 0) watched.t = 0; // it is still on its way there
   else if (to) watched = { x: to.x, t: 0 }; else if (watched && (watched.t += dt) > (fight.last && fight.last.part < 0 && fight.last.age < 2 ? 1.5 : .9)) watched = null;
 }
-let sight = 0, bank = 0, wrecked = 0, frames = 0; const settled = foes.map(() => false); // drawn once lying or standing still
+let smokes = 0, sight = 0, bank = 0, wrecked = 0, frames = 0; const settled = foes.map(() => false); // drawn once lying or standing still
 shapes.engine.runRenderLoop(() => {
-  const began = performance.now(), real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read(); menu.read(gamepad.pad, real);
-  if (menu.open) { report(); shapes.scene.render(); return; }
+  const began = performance.now(), real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = controls.read(); shop.open ? shop.read(gamepad.pad, real) : menu.read(gamepad.pad, real);
+  if (menu.open || shop.open) { report(); shapes.scene.render(); return; }
   want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.forth ||= brain.input.forth; want.back ||= brain.input.back; want.swap ||= brain.input.swap; want.stow ||= brain.input.stow; if (brain.input.nade && !want.nade) { want.nade = true; want.aim = brain.input.aim; } if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } if (brain.input.shoot && !want.shoot) { want.shoot = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up', real);
   Object.assign(brain.input, want); wrecked = mounts.some(m => m.broken) ? wrecked + real : 0;
-  for (bank += real; bank >= STEP; bank -= STEP) { fight.look(); puppet.step(STEP); fight.step(STEP); for (const q of fight.all) { const { gun, vx } = q.brain; if (gun.fired && q.state === 'up') flashes.add(gun.kind.name, gun.fired.from, gun.fired.dir, { x: vx, y: 0 }, () => gun.muzzle(q.brain.facing)); } for (const m of fight.shots.marks) if (!m.age && m.out) flashes.strike(m.at, m.out, m.dir!, m.power!); if (puppet.state === 'up') litter.watch(brain.gun, brain.post?.way ?? brain.facing, brain.vx, brain.gun === brain.post ? brain.post.pivot : undefined); litter.marks(fight.shots); litter.step(STEP);
+  for (bank += real; bank >= STEP; bank -= STEP) { fight.look(); puppet.step(STEP); fight.step(STEP); for (const q of fight.all) { const { gun, vx } = q.brain; if (gun.fired && q.state === 'up') flashes.add(gun.kind.quiet ? 'Silenced' : gun.kind.name, gun.fired.from, gun.fired.dir, { x: vx, y: 0 }, () => gun.muzzle(q.brain.facing)); } for (const m of fight.shots.marks) if (!m.age && m.out) flashes.strike(m.at, m.out, m.dir!, m.power!); if (puppet.state === 'up') litter.watch(brain.gun, brain.post?.way ?? brain.facing, brain.vx, brain.gun === brain.post ? brain.post.pivot : undefined); litter.marks(fight.shots); litter.step(STEP);
+    { const { gun } = brain; if ((smokes -= STEP) < 0 && gun.kind.heats && gun.drawn && gun.heat > .45 && gun.since > .12 && puppet.state === 'up') { smokes = .16 - .08 * gun.heat; flashes.wisp(gun.muzzle(brain.facing), 1 + gun.heat); } }
     flashes.step(STEP); debris.step(STEP, puppet); debris.hits(fight.shots); foley.step(STEP, puppet); foley.guns(fight, litter); }
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';

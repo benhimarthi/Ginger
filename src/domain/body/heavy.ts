@@ -137,7 +137,7 @@ export class Heavy extends Gun {
     this.trigger = o.pulls ? .12 : Math.max(0, this.trigger - dt); if (!this.trigger || !on) return;
     if (!this.rounds) { this.loading ??= 0; return; } if (this.overheated) { if (o.pulls && this.since > .6) { this.clicked = true; this.since = .3; } return; }
     if (this.loading !== null || this.since < HEAVY.again) return;
-    const a = this.tilt + (o.any() * 2 - 1) * loose, f = this.way; this.fired = { from: this.muzzle(), dir: { x: Math.cos(a) * f, y: Math.sin(a) }, power: HEAVY.power, speed: HEAVY.speed, range: HEAVY.range, behind: HEAVY.muzzle.out };
+    const a = this.tilt + (o.any() * 2 - 1) * loose, f = this.way; this.fired = { from: this.muzzle(), dir: { x: Math.cos(a) * f, y: Math.sin(a) }, power: HEAVY.power, speed: HEAVY.speed, range: HEAVY.range, behind: HEAVY.muzzle.out, tracer: this.rounds % 4 === 0 };
     this.since = 0; this.rounds--; this.heat += HEATS; if (this.heat >= 1) { this.heat = 1; this.overheated = true; } if (!this.rounds) this.loading = 0;
     const jolt = () => (o.any() < .5 ? -1 : 1) * (.6 + .4 * o.any()); this.bump.v += lerp(.55, .4, skill) * jolt(); this.shakes[0].v += lerp(2, 1.4, skill) * jolt(); this.shakes[1].v += lerp(1.6, 1.1, skill) * jolt(); this.shove.v += lerp(.4, .25, skill) * (o.any() * 2 - 1); // its weight and the tripod take the kick: it only shakes
   }

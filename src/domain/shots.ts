@@ -2,7 +2,7 @@
 import { clamp, type Vec } from './math';
 import type { Rocket, Shot } from './body/gun';
 
-export interface Bullet { at: Vec; dir: Vec; gone: number; /** Whoever fired it: it cannot hit him. */ by: number; power: number; speed: number; range: number; behind: number; fades?: number; rocket?: Rocket }
+export interface Bullet { at: Vec; dir: Vec; gone: number; /** Whoever fired it: it cannot hit him. */ by: number; power: number; speed: number; range: number; behind: number; fades?: number; rocket?: Rocket; tracer?: boolean }
 /** A rocket that has gone off. */
 export interface Boom { at: Vec; size: number; by: number }
 /** Something it met: how far along this step, 0 to 1. */
@@ -19,7 +19,7 @@ export class Shots {
   /** Went off in this very step. */
   booms: Boom[] = [];
   constructor(private solid: (p: Vec) => boolean) {}
-  add(s: Shot, by: number) { for (const dir of [s.dir, ...s.more ?? []]) this.list.push({ at: { ...s.from }, dir, gone: 0, by, power: s.power, speed: s.speed, range: s.range, behind: s.behind, fades: s.fades, rocket: s.rocket }); }
+  add(s: Shot, by: number) { for (const dir of [s.dir, ...s.more ?? []]) this.list.push({ at: { ...s.from }, dir, gone: 0, by, power: s.power, speed: s.speed, range: s.range, behind: s.behind, fades: s.fades, rocket: s.rocket, tracer: s.tracer }); }
   /** Which way is out of what lies there. */
   private surface(at: Vec, dir: Vec): Vec {
     let x = 0, y = 0; for (let i = 0; i < 16; i++) { const a = (i + .5) * Math.PI / 8, u = { x: Math.cos(a), y: Math.sin(a) }; if (!this.solid({ x: at.x + u.x * .07, y: at.y + u.y * .07 })) { x += u.x; y += u.y; } }

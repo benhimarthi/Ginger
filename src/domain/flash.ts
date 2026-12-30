@@ -20,6 +20,7 @@ export const FLASHES: Record<string, Look> = {
   Shotgun: { glow: 1.7, long: .72, wide: .19, peak: .56, point: .6, lasts: .095, sparks: 16, cone: .5, speed: 11, smoke: 9, cloud: .085, stays: .9 },
   'AK-47': { glow: 1.15, long: .64, wide: .08, peak: .3, point: 1.2, lasts: .055, sides: { at: [.95, 2.15], long: .23 }, sparks: 3, cone: .22, speed: 10, smoke: 2, cloud: .04, stays: .5 },
   'Machine gun': { glow: 1.6, long: 1, wide: .12, peak: .26, point: 1.15, lasts: .055, sides: { at: [.8], long: .3 }, sparks: 4, cone: .12, speed: 20, smoke: 2, cloud: .055, stays: .6 },
+  Silenced: { glow: .35, long: .13, wide: .025, peak: .3, point: 1.1, lasts: .04, sparks: 0, cone: 0, speed: 0, smoke: 4, cloud: .035, stays: .6 },
   RPG: { glow: 2.5, long: .75, wide: .19, peak: .42, point: .9, lasts: .12, sparks: 22, cone: .75, speed: 9, smoke: 10, cloud: .1, stays: 1 },
 };
 /** How many corners a flame has along each side. */
@@ -49,6 +50,8 @@ export class Flashes {
   }
   /** Brightest at once, then it dies away. */
   get lights(): Light[] { return this.shines.map(({ at, reach, t, lasts }) => ({ at, reach, power: (1 - t / lasts) ** 1.5 })); }
+  /** Smoke that curls up from a hot barrel. */
+  wisp(at: Vec, big: number) { const R = this.any; this.clouds.push({ at: { ...at }, go: { x: (R() - .5) * .25, y: .5 + .3 * R() }, r: (.02 + .02 * R()) * big, t: 0, lasts: .7 + .4 * R() }); if (this.clouds.length > MOST.clouds) this.clouds.shift(); }
   /** A bullet hits something hard: sparks fly off it, away from where it came, and a little dust. */
   strike(at: Vec, out: Vec, dir: Vec, power: number) {
     const R = this.any, n = Math.round(clamp(2.5 + 3 * power, 3, 9)), in_ = dir.x * out.x + dir.y * out.y, off = { x: dir.x - 1.7 * in_ * out.x, y: dir.y - 1.7 * in_ * out.y };

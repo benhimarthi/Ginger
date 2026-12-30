@@ -23,12 +23,16 @@ export class Foley {
 
   private wing = false; private loop = false; private loose = false; private cut = false; private knot = false; private spares = 9; private soaked = false; private strokes = 0;
   private loads = 0; private gun: unknown = null; private bolt = 0; private rounds = 0; private low = new Set<Puppet>();
+  /** He turns a switch or a screw on his gun. */
+  turns() { this.hit('mag', .4, 1.7); }
+  private racks = 0;
   /** Shots, what they hit, the magazine, and those who fall. */
   guns(fight: Fight, litter?: Litter) {
     const [me, ...others] = fight.all, x = me.centre(0).x, { gun } = me.brain, pan = (at: number) => clamp((at - x) / 10, -.7, .7), far = (at: number) => 1 / (1 + Math.abs(at - x) / 14);
-    for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') { const { kind } = q.brain.gun, force = kind.power * (kind.pellets?.count ?? 1); this.hit('shot', .75 * Math.min(1.3, Math.sqrt(force)) * far(q.centre(0).x), 1 / Math.sqrt(force), pan(q.centre(0).x)); }
+    for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') { const { kind } = q.brain.gun, silenced = kind.quiet, force = kind.power * (kind.pellets?.count ?? 1); this.hit('shot', (silenced ? .16 : .75) * Math.min(1.3, Math.sqrt(force)) * far(q.centre(0).x), (silenced ? 1.9 : 1) / Math.sqrt(force), pan(q.centre(0).x)); }
     for (const c of litter?.clinks ?? []) c.magazine ? this.hit('mag', clamp(c.v / 6, .15, .6) * far(c.at.x), .75, pan(c.at.x)) : this.hit('rung', clamp(c.v / 30, .03, .13) * far(c.at.x), 2.6, pan(c.at.x)); // brass on the ground
     if (gun.clicked) this.hit('mag', .4, 1.5); if (gun !== this.gun) { if (this.gun) this.hit('rack', .4, 1.2); this.gun = gun; }
+    if (this.racks < .5 && gun.racks >= .5) this.hit('rack', .7, 1.05); this.racks = gun.racks;
     const w = gun.working ?? 0; if (this.bolt < .2 && w >= .2 || this.bolt < .7 && w >= .7) this.hit('rack', .7, w < .6 ? .85 : .95); this.bolt = w; if (gun.kind.works && gun === this.gun && gun.rounds > this.rounds) this.hit('mag', .5, 1.5); this.rounds = gun.rounds;
     const l = gun.kind.works ? 0 : gun.loading ?? 0; if (this.loads < .5 && l >= .5) this.hit('mag', .8); if (this.loads < .84 && l >= .84) this.hit('rack', .6); this.loads = l;
     const met = fight.shots.marks.filter(m => !m.age), first = [met.find(m => m.flesh), met.find(m => !m.flesh)]; for (const m of first) if (m) m.flesh ? this.hit('body', .5 * far(m.at.x), 1.5, pan(m.at.x)) : this.hit('wall', .3 * far(m.at.x), 1.6, pan(m.at.x));

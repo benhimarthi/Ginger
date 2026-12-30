@@ -69,7 +69,7 @@ it('dummies left alone cost nothing, and still answer to a bullet or a blast', (
   const h = q.health; r.p.blast({ x: q.centre(0).x + 1, y: q.centre(0).y - .8 }, 1); r.run(.3, () => ({})); expect(q.health).toBeLessThan(h);
 });
 it('a leg that is hit again gives way, and he gets up', () => {
-  const r = range(); r.run(1.5, t => ({ shoot: once(t, .4, .8), aim: { x: -6, y: -1.05 } })); expect(r.q.state).toBe('down'); expect(r.q.dead).toBe(false); r.run(7, () => ({})); expect(r.q.state).toBe('up');
+  const r = range(); r.run(1, t => ({ shoot: once(t, .4), aim: { x: -6, y: -1.05 } })); const { part } = r.fight.last!; expect(r.q.state, 'once: down on one knee').toBe('up'); r.q.shot(part, r.q.centre(part), { x: -1, y: 0 }, 1); expect(r.q.state).toBe('down'); expect(r.q.dead).toBe(false); r.run(7, () => ({})); expect(r.q.state).toBe('up');
 });
 it('the magazine runs out and is changed', () => {
   const r = range(.5); r.run(5, t => ({ shoot: Math.round(t / DT) % 24 === 0, aim: { x: -1, y: 1 } }), () => { if (r.shots.length === PISTOL.rounds && r.b.gun.loading !== null) expect(r.b.gun.rounds).toBe(0); });
@@ -191,7 +191,7 @@ it.each([1, 3])('the muzzle stays off the ground up and down the hills (gun %s)'
 it.each([['a flip', { move: 0, run: 0 }, { flip: true }], ['a roll', { move: 1, run: 1 }, { crouch: true }]] as const)('after %s he draws it again by himself, unless told to holster it', (_, goes, does) => {
   for (const told of [false, true]) {
     const r = range(1, 1, []); r.b.gun = r.b.guns[3]; r.b.gun.ready(); r.run(1.5, () => goes); expect(r.b.gun.out).toBe(1); let least = 1;
-    r.run(4, t => ({ ...goes, ...(once(t, 1.6) ? does : {}), stow: told && once(t, 1.9) }), () => { least = Math.min(least, r.b.gun.out); }); expect(least, 'his hands were free for it').toBe(0); expect(r.b.gun.out).toBe(told ? 0 : 1); expect(r.b.armed).toBe(!told); expect(r.b.gun.kind).toBe(AK47);
+    r.run(4, t => ({ ...goes, ...(once(t, 1.6) ? does : {}), stow: told && once(t, 1.9) }), () => { least = Math.min(least, r.b.gun.out); }); expect(least, 'his hands were free for it').toBe(0); expect(r.b.gun.out).toBe(told ? 0 : 1); expect(r.b.armed).toBe(!told); expect(r.b.gun.base).toBe(AK47);
   }
 });
 
