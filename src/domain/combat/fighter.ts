@@ -9,8 +9,8 @@ export type Slip = 'back' | 'spot' | 'in'; export type Form = 'duck' | 'sway' | 
 const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, LINKS = .5, READY = 3;
 /** A guard gives way after so much damage caught on it, and for so long he cannot take it up again; it comes back after a moment without a blow, so much a second; and what it is worth when it is back. */
 const HOLDS = 42, BROKEN = 1.7, /** Nothing meets him for so long when he gets away, s. */ ESCAPES = .3, RESTS = 1.1, MENDS = .3, AGAIN = .6, /** Stunned by that, s. */ REELS = .6;
-/** So many moves in a row are a combination, and more than the second do not go into one. After it he has to get his breath back before he can strike again: so long, s, and so much longer for every move beyond the first number. */
-const PACKAGE = 3, FULL = 5, BREATH = 2, MORE = .5;
+/** So many moves in a row are a combination, and more than the second do not go into one. After it he has to get his breath back before he can strike again, s. */
+const PACKAGE = 3, FULL = 5, BREATH = 1.5;
 /** This much of the way home, and the next move of a combination may start: fists, feet. */
 const CHAINS = { hand: .3, foot: .75 };
 
@@ -49,7 +49,7 @@ export class Fighter {
   /** That button carries the combination on, or there is none yet. */
   private goes(p: Press) { const { chain, row } = this; return row < PACKAGE || row < FULL && !!this.style.links[chain.at(-1)!]?.[p]; }
   /** The combination is over. */
-  protected conclude() { const n = this.row; this.chain = []; this.row = 0; if (n >= PACKAGE) this.winded = Math.max(this.winded, (BREATH + MORE * (Math.min(n, FULL) - PACKAGE)) * this.pace); }
+  protected conclude() { const n = this.row; this.chain = []; this.row = 0; if (n >= PACKAGE) this.winded = Math.max(this.winded, BREATH); }
   /** Through his guard: that gives him new breath, and the blows so far do not count. */
   fresh() { this.row = this.winded = 0; }
   /** Nothing leads on from its last move: over at once. */

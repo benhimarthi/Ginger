@@ -89,6 +89,7 @@ const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
+/** In a fight the quick step back is there again sooner, s. */ const AWAY_AGAIN = 7;
 /** Seconds to get past somebody. */ const PASSES = .32;
 const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
@@ -1793,7 +1794,7 @@ export class Body {
     this.onward = tap.twice && way > 0; if (this.onward) tap.way = 0;
   }
   /** A dash that really happened has to come back first. */
-  private used(way: number) { this.waits[way > 0 ? 'forth' : 'back'] ||= this.dashWait; }
+  private used(way: number) { this.waits[way > 0 ? 'forth' : 'back'] ||= way < 0 && (this.fists.engaged || this.rival?.hostile) ? Math.min(this.dashWait, AWAY_AGAIN) : this.dashWait; }
   /** A quick back handspring away from whatever is in front. It takes the same skill as a flip. */
   private springAway() {
     if (!this.arms) return false;

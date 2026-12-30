@@ -214,14 +214,14 @@ describe('caught in a combination', () => {
     for (const does of [{ strike: true }, { kick: true }, { guard: true }, { move: -1 }, { flip: true }, { jump: true }, { shove: true }, { forth: true }, { crouch: true }] as Partial<Commands>[]) { const { r, caught, blows } = beaten(does, 0, { upTo: 1.7 }), mine = r.hits.filter(h => !h.by); expect(mine, JSON.stringify(does)).toHaveLength(4); expect(mine.every(h => !h.blocked)).toBe(true); expect(caught).toBeGreaterThan(.5); expect(blows).toBe(0); }
   });
   it('the quick step back takes him out of it; without one he stays', () => {
-    const a = beaten({ back: true }); expect(a.r.hits.filter(h => !h.by).length).toBeLessThan(4); expect(a.r.q.state).toBe('up'); expect(a.r.p.centre(0).x - a.r.q.centre(0).x).toBeGreaterThan(1.5); expect(a.r.q.brain.waits.back).toBeGreaterThan(5);
+    const a = beaten({ back: true }); expect(a.r.hits.filter(h => !h.by).length).toBeLessThan(4); expect(a.r.q.state).toBe('up'); expect(a.r.p.centre(0).x - a.r.q.centre(0).x).toBeGreaterThan(1.5); expect(a.r.q.brain.waits.back).toBeGreaterThan(3); expect(a.r.q.brain.waits.back).toBeLessThan(7);
     const b = beaten({ back: true }, 0, { dash: 9, upTo: 1.7 }); expect(b.r.hits).toHaveLength(4);
   });
   it('one blow alone catches nobody, and after two he is soon free to hit back', () => {
     const one = ring(); let c = 0; one.run(1.5, t => ({ strike: once(t, .3) }), () => { c += +one.q.brain.fists.caught; }); expect(c).toBe(0);
     const two = ring(); let last = 0, hits = 0; two.run(3, t => ({ strike: once(t, .3, .65) }), t => { if (two.q.brain.fists.caught) last = t; two.q.brain.input.strike = t > .8 && !hits; hits += +two.q.brain.fists.busy; }); expect(last).toBeGreaterThan(.7); expect(last).toBeLessThan(1.7); expect(hits).toBeGreaterThan(0);
   });
-  it('the partner gets away now and then too', () => { let away = 0; for (const seed of [3, 9, 21, 44]) { const r = ring({ mind: new Sparring(0, seed) }); r.q.brain.fists.unbalance(.8); r.run(2, t => ({ strike: once(t, .1, .4, .75, 1.1) }), () => { if (r.q.brain.waits.back > 9.9) { away++; r.q.brain.waits.back = 9.8; } }); } expect(away).toBeGreaterThan(0); });
+  it('the partner gets away now and then too', () => { let away = 0; for (const seed of [3, 9, 21, 44]) { const r = ring({ mind: new Sparring(0, seed) }); r.q.brain.fists.unbalance(.8); r.run(2, t => ({ strike: once(t, .1, .4, .75, 1.1) }), () => { if (r.q.brain.waits.back > 6.9) { away++; r.q.brain.waits.back = 6.8; } }); } expect(away).toBeGreaterThan(0); });
 });
 describe('the dash into somebody', () => {
   /** `guard`: he has his arms up from the start; otherwise he tries as soon as he has been run into. */
