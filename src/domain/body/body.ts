@@ -108,7 +108,8 @@ const LEANS = 5 * RAD;
 /** And how far his knees give there, as a share of a crouch. */
 const SQUATS = .22;
 /** Walking backwards behind it, and as fast as he can, m/s. */
-const BACKS = [1.05, 1.9];
+const BACKS = [1.05, 1.9]; /** Within so many m of somebody he fights he keeps his eyes on him. */
+const FACES = 3.6;
 /** The fastest he goes forward while he aims, m/s: a fast walk, and for a master a slow run; and the mastery from which on he begins to run. */
 const AIMS = [2, 2.8], RUNS_AIMING = .8, BACKS_RUN = 2.5;
 const BRACED: Shape = { tilt: -24, rel: [6, 7, 8], head: 6, thigh: [46, 34], knee: [30, 88], foot: [0, 0], arm: [84, 78], elbow: [12, 24] };
@@ -475,7 +476,7 @@ export class Body {
   private driven = 0;
   drive(v: number) { if (this.upright) this.driven = clamp(this.driven + v, -4, 4); }
   /** Face to face with somebody, and not on the run: to duck is only to duck. */
-  private get spars() { const { fists, rival: r, input } = this; return fists.busy || fists.engaged && !!r && !r.down && Math.abs(r.x - this.x) < 1.8 && Math.max(input.run, input.sprint) < .5; }
+  private get spars() { const { fists, rival: r, input } = this; return fists.busy || this.backs || fists.engaged && !!r && !r.down && Math.abs(r.x - this.x) < 1.8 && Math.max(input.run, input.sprint) < .5; }
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
   private squareUp(dt: number) {
     const { input, fists, rival: r, facing: f } = this; if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
@@ -484,7 +485,10 @@ export class Body {
       input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;
       if (lands !== null && near && d < 1.6) { const v = clamp((d - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
-    const backs = near && !input.jump && !input.charge && (fists.engaged || r!.hostile) && input.move * f < 0 && Math.max(input.run, input.sprint) < .5 && this.jumpT < 0; if (backs) input.run = input.sprint = 0; return backs;
+    // As long as the other one lives and is near, he never shows him his back, however fast he goes.
+    const fights = !!r && this.upright && (fists.engaged || r.hostile) && Math.abs(r.belly.y - this.height.x) < 1 && !input.jump && !input.charge;
+    if (fights && d < -.25 && d > -FACES && input.move * f >= 0 && !fists.busy) { if (this.vx * f > 3.5) { input.move = 0; return false; } this.turnBack(); return input.move * f > 0; }
+    return fights && d > 0 && d < FACES && input.move * f < 0;
   }
   /** He keeps walking into whoever stands there and fights: then he pushes him off. */
   private crowded = 0;
