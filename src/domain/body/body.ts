@@ -497,7 +497,7 @@ export class Body {
     if (!spec || fists.doing !== 'recover') this.onto = null;
     else if (spec.leg && spec.steps && this.onto === null) {
       const { side } = fists, feet = this.footwork, was = feet.at(side), other = feet.at(1 - side), room = near && !r!.down ? Math.max(0, d - ROOM_LEFT) : 9, to = Math.min(Math.max((other - this.x) * f + STRIDE, (was - this.x) * f + spec.steps), room + STRIDE / 2);
-      this.onto = feet.comeDown(side, this.x + f * Math.max(to, (other - this.x) * f + .12)) - f * STRIDE / 2;
+      this.onto = feet.comeDown(side, this.x + f * Math.max(to, (other - this.x) * f + .12), fists.time(3) * .85) - f * STRIDE / 2;
     }
     if (spec) {
       input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;

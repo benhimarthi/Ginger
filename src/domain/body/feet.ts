@@ -16,6 +16,8 @@ const HIP_TURN = .035;
 const AHEAD = .14, KNEELS = -.6;
 /** Behind a gun: where the front and the back foot stand, m from the hips. */
 const APART = [.27, -.23];
+/** The most one foot stands above the other in a fight, m. */
+const STAIR = .2;
 
 /** Ankle range, from toes pointed to toes pulled up, and how far the toes trail in a run. */
 const POINT = 60 * RAD, FLEX = 20 * RAD, TRAIL = 20 * RAD;
@@ -35,6 +37,7 @@ export interface Foot {
   since: number;        // seconds since landing
   strike: number;       // pitch at landing
   plain?: boolean;      // on its way straight to the next step, without the measured swing
+  set?: boolean;        // on its way to a place that is settled, wherever the body goes
   push: boolean;        // still on the ground, pushing the body into a jump
 }
 
@@ -101,7 +104,7 @@ export class Feet {
   }
   private lift(i: number, dur: number, to: number) {
     const q = this.list[i];
-    Object.assign(q, { mode: 'swing', t: 0, dur, from: { ...q.ankle }, fromPitch: q.pitch, fromSlope: q.slope, to, plain: false });
+    Object.assign(q, { mode: 'swing', t: 0, dur, from: { ...q.ankle }, fromPitch: q.pitch, fromSlope: q.slope, to, plain: false, set: false });
   }
   private plant(i: number, x: number, strike = 0) {
     const q = this.list[i];
@@ -187,8 +190,8 @@ export class Feet {
       if ((1 - q.t) * q.dur > time) q.t += c.dt * ((1 - q.t) / time - 1 / q.dur);
     }
     // Keep aiming at where the body will be, so the foot lands under it.
-    if (this.moving) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * (lerp(.08, lerp(.16, .11, c.sprint), r) - AHEAD * c.duck);
-    if (this.shuffles) q.to = this.post(i, c, (1.5 - Math.min(1, q.t)) * q.dur);
+    if (this.moving && !q.set) q.to = c.x + c.vx * ((1 - Math.min(1, q.t)) * q.dur + c.duty * c.cycle / 2) - c.dir * (lerp(.08, lerp(.16, .11, c.sprint), r) - AHEAD * c.duck);
+    if (this.shuffles && !q.set) q.to = this.post(i, c, (1.5 - Math.min(1, q.t)) * q.dur);
     // Never onto a wall: stop short of it.
     const wall = wallAhead(this.ground, c.x, c.dir, 1.2).d; if (wall < 1.2) q.to = c.x + c.dir * Math.min((q.to - c.x) * c.dir, wall - F.toe - .03);
     // Nor over a deep edge: the last step is on it, then the body goes over.
@@ -222,7 +225,9 @@ export class Feet {
   }
 
   /** Where a foot belongs in the fighting stance, `ahead` seconds from now. */
-  private post(i: number, c: Frame, ahead: number) { const [a, b] = this.list, front = (a.x - b.x) * c.facing >= 0 ? 0 : 1; return c.x + c.vx * ahead + c.facing * APART[i === front ? 0 : 1] * this.broad; }
+  private post(i: number, c: Frame, ahead: number) { const [a, b] = this.list, front = (a.x - b.x) * c.facing >= 0 ? 0 : 1; return this.level(c.x + c.vx * ahead + c.facing * APART[i === front ? 0 : 1] * this.broad, this.list[1 - i].ankle.x); }
+  /** On stairs or a hill the feet stay closer together, or he would sink down between them: that spot, or one nearer to `from`, no more than a stair up or down. */
+  private level(x: number, from: number) { const y = this.ground(from); for (let k = 0; k < 12 && Math.abs(this.ground(x) - y) > STAIR; k++) x = lerp(x, from, .12); return x; }
   private shuffle(c: Frame) {
     if (!c.grounded || c.stay || this.list.some(q => q.mode === 'swing' || q.mode === 'held')) return;
     const goes = c.speed > .15 ? c.dir : 0, off = this.list.map((q, i) => { const d = this.post(i, c, 0) - q.x; return Math.abs(d) + (goes && d * goes > 0 && (q.x - this.list[1 - i].x) * goes > 0 ? .04 : 0); }), i = off[0] > off[1] ? 0 : 1;
@@ -247,14 +252,14 @@ export class Feet {
   }
 
   // ---------- what the pelvis needs to know ----------
-  /** A foot that kicked comes down there, or before a wall or an edge: where that is. */
-  comeDown(i: number, x: number) {
+  /** A foot that kicked comes down there after `dur` seconds, or before a wall or an edge: where that is. Until then the other one carries him, and his hips stay up. */
+  comeDown(i: number, x: number, dur: number) {
     const from = this.list[1 - i].x, way = Math.sign(x - from) || 1, far = Math.min(Math.abs(x - from), wallAhead(this.ground, from, way, 1.5).d - F.toe - .03, edgeAhead(this.ground, from, way, 1.5) - .1);
-    this.plant(i, from + way * Math.max(.05, far)); return this.list[i].x;
+    const to = this.level(from + way * Math.max(.05, far), from); this.lift(i, dur, to); this.list[i].plain = this.list[i].set = true; return to;
   }
   /** Average ground height under both feet. */
   footing() {
-    const [a, b] = this.list.map(q => this.ground(q.mode === 'swing' ? lerp(q.from.x, q.to, .5) : q.ankle.x));
+    const [a, b] = this.list.map(q => q.mode === 'swing' && q.set ? lerp(this.ground(q.from.x), this.ground(q.to), smooth(q.t * 1.5)) : this.ground(q.mode === 'swing' ? lerp(q.from.x, q.to, .5) : q.ankle.x));
     return (a + b) / 2;
   }
   /** How far a leg is through its own stride, 0 = landing. */

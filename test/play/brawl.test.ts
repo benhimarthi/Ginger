@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Sparring } from '../../src/domain/combat/sparring';
+import type { Feet } from '../../src/domain/body/feet';
 import { IDLE, type Commands } from '../../src/domain/pose';
 import { course, Decks, GAPS, SLABS, SPAR } from '../../src/domain/terrain';
 import { Fight } from '../../src/physics/fight';
@@ -97,5 +98,12 @@ describe('nobody fights on the spot', () => {
   it('three punches take him forward too, but never into the other one', () => {
     const r = ring({ gap: 9 }), x = r.b.x; r.run(1.8, t => ({ strike: once(t, .3, .6, .9) })); expect(x - r.b.x).toBeGreaterThan(.4); expect(x - r.b.x).toBeLessThan(1.2);
     const s = ring({ gap: 1 }); let least = 9; s.run(3, t => ({ strike: once(t, .3, .6), kick: once(t, 1.2, 1.9) }), () => { if (s.q.state === 'up') least = Math.min(least, s.p.centre(0).x - s.q.centre(0).x); }); expect(least).toBeGreaterThan(.4); expect(s.hits.length).toBeGreaterThan(2);
+  });
+});
+describe('he stays up while he fights his way along', () => {
+  for (const [what, every] of [['kick', .5], ['kick', .8], ['strike', .3], ['strike', .7]] as ['kick' | 'strike', number][]) it(`${what} every ${every} s, on the flat, up the stairs and down the slope: his hips never sink`, () => {
+    const p = new Puppet(course, 0, [], SLABS), b = p.brain; b.control = .5; b.place(0, 1, .95); let least = 9;
+    for (let k = 0; k < 120 * 14; k++) { Object.assign(b.input, IDLE, { [what]: k > 60 && (k - 60) % Math.round(every * 120) === 0 }); p.step(DT); const down = (b as unknown as { footwork: Feet }).footwork.planted; if (b.grounded && down.length) least = Math.min(least, b.pose.pelvis.y - Math.min(...down.map(q => course(q.x)))); }
+    expect(p.state).toBe('up'); expect(b.x).toBeGreaterThan(3.5); expect(least).toBeGreaterThan(.7);
   });
 });
