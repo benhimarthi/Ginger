@@ -63,6 +63,7 @@ export class Fists extends Fighter {
       if (doing === 'hold') this.holding = { x: p.pelvis.x + f * heaves.at.x, y: Math.min(p.ankles[0].y, p.ankles[1].y) - SIZE.foot.height + heaves.at.y };
     }
     this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
+    this.dazes = clamp(this.dazes + (this.dizzy > .06 && doing !== 'hurt' /* thrown about by the blow itself */ && doing !== 'dodge' && doing !== 'parry' ? dt / .08 : -dt / .16), 0, 1); if (this.dazes) { const w = smooth(this.dazes) * (1 - .6 * reels), roll = Math.sin(this.dizzy * 15); q = moved(leaned(q, -.05 * w + .08 * roll * w, (.12 + .2 * Math.sin(this.dizzy * 15 + 1)) * w), 0, -.025 * w); } // a little dizzy: his head rolls
     this.puffs = clamp(this.puffs + (this.winded > .25 && !this.flying && !this.busy && doing !== 'hurt' && doing !== 'dodge' && doing !== 'parry' ? dt / .25 : -dt / .2), 0, 1); const puffs = smooth(this.puffs) * (1 - .6 * c), heaving = Math.sin(this.winded * 9); if (puffs) q = leaned(q, (.36 + .06 * heaving) * puffs, .16 * puffs); // out of breath, bent over it
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, { slip, form } = this, [lean, neck, dx, dy, up] = slip === 'back' ? [-.42, -.1, -.12, -.05, 0] : slip === 'in' ? this.passing ? [.85, -.35, 0, -.34, 0] : [.62, .1, .04, -.24, 0] : form === 'duck' ? [.7, -.3, -.1, -.3, 0] : form === 'sway' ? [-1, .1, -.24, -.14, 0] : [.2, -.1, -.04, .2, .42]; q = moved(leaned(q, lean * w, neck * w), f * dx * w, dy * w);
@@ -111,7 +112,7 @@ export class Fists extends Fighter {
     this.last = q.hands; this.feet = q.ankles; return q;
   }
   /** How far off his balance he looks, 0 to 1. */
-  private reel = 0; /** And how far out of breath. */ private puffs = 0;
+  private reel = 0; /** How dizzy; */ private dazes = 0; /** and how far out of breath. */ private puffs = 0;
   /** Which hand is in front, from one to the other: they change places, not jump. */
   private ahead = 0;
   /** What the arms do in a kick: the one on that side swings down and back past the hip as the leg goes out, the other hand stays before the chin. Off the ground both go up first, and that other one reaches out in front. */

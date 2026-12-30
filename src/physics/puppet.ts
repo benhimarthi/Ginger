@@ -47,6 +47,8 @@ const FAR = 25;
 const WHIRL = 22;
 /** The joints' own limits are soft: they may give this much, rad, before the bones stop it. */
 const SPARE = .06;
+/** Nobody can beat him down again for so long after he got up, s. */
+const SAFE = .5;
 /** A blast this strong throws whoever stands behind a machine gun off it. */
 const OFF_IT = .12;
 
@@ -343,13 +345,15 @@ export class Puppet {
   /** How fast its trunk goes, and a push to all of it, m/s. */
   get going() { return (this.parts[0].getLinearVelocity().x + this.parts[3].getLinearVelocity().x) / 2; }
   lean(dv: number) { this.parts.forEach((q, i) => { if (this.off(i)) return; const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x + dv, y: v.y }); }); }
+  /** Getting up, and for a moment after it, everything ends on his arms and costs him nothing, until he strikes himself. */
+  private safe = 0; get risen() { return !this.dead && (this.state === 'rising' || this.state === 'up' && this.safe > 0); }
   /** A fist or a foot landed there. `blocked`: on his arms. Returns the damage. */
-  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1): number {
-    const opened = blocked && !this.dead && this.brain.fists.wear(hurts * lerp(1.2, .8, this.brain.control)), whole = push; if (blocked) { push *= .4; hurts *= .2; } const loose = this.off(part), steady = this.brain.fists.steady && this.state === 'up' && !this.dead, damage = loose || this.dead ? 0 : Math.round(hurts / this.brain.heavy ** .5), j = { x: dir.x * push, y: dir.y * push };
+  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1, /** Late in a combination it costs less health, but shakes him no less. */ worth = 1): number {
+    blocked ||= this.risen; const opened = blocked && !this.dead && !this.risen && this.brain.fists.wear(hurts * lerp(1.2, .8, this.brain.control)), whole = push; if (blocked) { push *= .4; hurts *= this.risen ? 0 : .2; } const loose = this.off(part), steady = this.brain.fists.steady && this.state === 'up' && !this.dead, full = loose || this.dead ? 0 : hurts / this.brain.heavy ** .5, damage = Math.round(full * worth), j = { x: dir.x * push, y: dir.y * push };
     this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage) this.blasted = this.fell = this.scraped = this.slammed = this.tore = null;
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
     if (steady && this.health > 0) { this.punch(part, { x: j.x * .15, y: j.y * .15 }, at); return damage; } // too much strength in him already: it hurts, and that is all
-    if (this.state === 'up') this.shaken += damage; if (!blocked) this.brain.fists.hurt(.1 + push / 400);
+    if (this.state === 'up') this.shaken += Math.round(full); if (!blocked) { this.brain.fists.hurt(.1 + push / 400); if (hurts) this.brain.fists.daze(); }
     if (this.state === 'up' && (this.dead || this.shaken > FLOORS)) { this.shaken = 0; this.fall(j.x / MASS * 1.4); }
     // On his guard: the harder the blow, the further he slides. Otherwise he staggers back.
     if (this.state === 'up' && !((blocked && !opened || whole > FLINGS && part <= HEAD) && this.brain.braceFor(dir.x * whole * (blocked && !opened ? SLIDES : FLUNG) / this.brain.heavy, blocked && !opened))) this.brain.drive(dir.x * whole * (blocked && !opened ? .7 : 1) * (isLeg(part) ? .4 : 1) * drives * DRIVES / this.brain.heavy);
@@ -558,12 +562,13 @@ export class Puppet {
     for (const m of this.brain.mounts) m.rest(dt); // also while he lies on the ground
     const b = this.brain;
     this.timer += dt; b.recharge(dt);
+    if (this.safe > 0) { this.safe -= dt; if (b.fists.busy || b.input.strike || b.input.kick) this.safe = 0; else if (this.state === 'up' && b.fists.engaged && b.rival) b.input.guard = true; }
     this.burn(dt); this.struck = this.ripped = null;
     this.fly(dt); if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
         Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, nade: false, tossing: false });
-        if (!b.gettingUp) this.state = 'up';
+        if (!b.gettingUp) { this.state = 'up'; this.safe = SAFE; }
       }
       if (this.clutch) {
         const c = this.parts[this.clutch.part].getWorldCenter();
