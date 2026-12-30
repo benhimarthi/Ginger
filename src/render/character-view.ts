@@ -19,7 +19,7 @@ export function characterView(shapes: Shapes, flat?: { hex: string; z: number } 
   const palms = [S.circle(C.skin, .5, .05), S.circle(C.skin, 2.95, .05)];
   const feet = [0, 1].map(i => ({ sole: S.box(C.skin, i ? 2.5 : 1.3), toe: S.triangle(C.skin, i ? 2.5 : 1.3) }));
   const trunk = [S.box(C.trunk, 2), S.box(C.trunk, 2), S.box(C.trunk, 2)], trunkW = [.2, .19, .17];
-  const trunkJ = [.105, .095, .105, .06].map(r => S.circle(C.trunk, 2, r));
+  const JOINTS = [.105, .095, .105, .06], trunkJ = JOINTS.map(r => S.circle(C.trunk, 2, r));
   const chest = S.circle(C.trunk, 2, .125);
   const neck = S.box(C.far, 2.1), skull = S.circle(C.skin, 1.9, SIZE.head), nose = S.triangle(C.skin, 1.9), eye = S.circle(COLOR.white, 1.8, .02);
 
@@ -66,5 +66,12 @@ export function characterView(shapes: Shapes, flat?: { hex: string; z: number } 
   const show = (on: boolean) => bodyMeshes.forEach(m => m.setEnabled(on)), tint = (hex: string) => bodyMeshes.forEach(m => shapes.tint(m, hex));
   /** Washed out to white, 0 to 1. */
   const pale = (k: number) => bodyMeshes.forEach(m => { m.pale = k; });
-  return { draw, fade, show, tint, pale };
+  /** After `draw`: squeezed flat by a blow from the side, head and trunk, each 0 to 1: narrower, and bulging up and down. */
+  let flattened = false;
+  const squeeze = ({ head, trunk: k }: { head: number; trunk: number }) => {
+    if (!head && !k && !flattened) return; flattened = head + k > 0;
+    const near = 1 - .38 * head; skull.scaling.set(SIZE.head * near, SIZE.head * (1 + .24 * head), 1); for (const m of [eye, nose]) m.position.x = skull.position.x + (m.position.x - skull.position.x) * near;
+    trunk.forEach((m, i) => { m.scaling.y = trunkW[i] * (1 - [.3, .42, .2][i] * k); }); trunkJ.forEach((m, i) => m.scaling.set(JOINTS[i] * (1 - [.25, .4, .35, .1][i] * k), JOINTS[i], 1)); chest.scaling.set(.125 * (1 - .2 * k), .125 * (1 + .1 * k), 1);
+  };
+  return { draw, fade, show, tint, pale, squeeze };
 }

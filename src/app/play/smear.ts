@@ -1,21 +1,21 @@
 /**
- * The torn edge of whatever moves fast, after the drawing of the fist: along the side it comes from, its black outline is pulled out into dashes,
- * thick at the body and pointed behind, all along the way it moves; a few of them begin inside. The side it goes to
- * is only frayed a little, and streaks of light run through the shape along the way it goes, after the drawing of the many hands.
+ * The torn edge of whatever moves fast, after the drawing of the fist: along the side it comes from, its black outline is pulled out into fine straight lines,
+ * packed like hair, all along the way it moves; a few of them begin inside. The side it goes to
+ * is only frayed a little, after the drawing of the many hands.
  */
 import { SIZE } from '../../domain/anatomy';
 import { clamp, lerp, type Vec } from '../../domain/math';
 import type { Pose } from '../../domain/pose';
 import { uneven } from './uneven';
 
-/** A dash: from the thick end to the point. */
-export interface Dash { a: Vec; b: Vec; w: number; /** A streak inside it, in whose lighter colour; black without. */ light?: number }
+/** One hair: from its root to its end. */
+export interface Dash { a: Vec; b: Vec; w: number }
 /** From what speed on, m/s; how long for each m/s, and at most, m. */
-const FROM = 1.8, LONG = .022, MOST = .2;
+const FROM = 1.8, LONG = .026, MOST = .24;
 /** One for so much of an edge, m; how wide, m; how far inside some begin, m; drawn anew so often, s; and how quickly the speed is followed, 1/s. */
-const EVERY = .03, WIDE = .024, INSIDE = .05, REDRAWN = .035, FOLLOWS = 90;
-/** Ahead of it the edge is frayed so much, m; and one in so many dashes behind has a streak of light that runs so far through, m. */
-const FRAYS = .035, LIT = 3, THROUGH = .12;
+const EVERY = .011, WIDE = .0075, INSIDE = .06, REDRAWN = .035, FOLLOWS = 90;
+/** Ahead of it the edge is frayed so much, m. */
+const FRAYS = .035;
 
 interface Shape { a: Vec; b: Vec; ra: number; rb: number }
 type What = 'legs' | 'arms' | 'trunk';
@@ -40,7 +40,7 @@ export class Smear {
     now.forEach(([, , s], i) => { const o = was[i][2], v = this.speeds[i]; for (const e of ['a', 'b'] as const) { v[e].x += clamp((s[e].x - o[e].x) / dt - v[e].x, -30, 30) * k; v[e].y += clamp((s[e].y - o[e].y) / dt - v[e].y, -30, 30) * k; } this.fastest = Math.max(this.fastest, Math.hypot(v.a.x, v.a.y), Math.hypot(v.b.x, v.b.y)); });
   }
   /** `of`: which parts, or all of them. */
-  dashes(of?: (what: What, side: 0 | 1) => boolean, /** Only what is faster than that, m/s. */ least = FROM, /** Whose colours. */ tone = 0, /** Frayed ahead as well. */ frays = true): Dash[] {
+  dashes(of?: (what: What, side: 0 | 1) => boolean, /** Only what is faster than that, m/s. */ least = FROM, /** Frayed ahead as well. */ frays = true): Dash[] {
     const out: Dash[] = [], drawn = Math.floor(this.time / REDRAWN);
     this.last?.forEach(([what, side, { a, b, ra, rb }], n) => {
       if (of && !of(what, side)) return; const v = this.speeds[n], l = Math.hypot(b.x - a.x, b.y - a.y), u = l ? { x: (b.x - a.x) / l, y: (b.y - a.y) / l } : { x: 1, y: 0 }, seed = drawn * 17 + n * 3.7;
@@ -49,12 +49,11 @@ export class Smear {
         const vx = lerp(v.a.x, v.b.x, t), vy = lerp(v.a.y, v.b.y, t), speed = Math.hypot(vx, vy); if (speed < least) return;
         const dx = -vx / speed, dy = -vy / speed, on = nx * dx + ny * dy; 
         const r = lerp(ra, rb, t), pick = uneven(seed, i), x = lerp(a.x, b.x, t) + nx * r, y = lerp(a.y, b.y, t) + ny * r;
-        if (on < -.12) { if (!frays || on > -.45 || i % 2) return; const f = FRAYS * lerp(.3, 1, pick) * clamp(speed / 8, .3, 1); out.push({ a: { x: x + dx * .012, y: y + dy * .012 }, b: { x: x - dx * f, y: y - dy * f }, w: WIDE * .8 }); return; }
+        if (on < -.12) { if (!frays || on > -.45 || i % 2) return; const f = FRAYS * lerp(.3, 1, pick) * clamp(speed / 8, .3, 1); out.push({ a: { x: x + dx * .012, y: y + dy * .012 }, b: { x: x - dx * f, y: y - dy * f }, w: WIDE }); return; }
         const tuft = .5 + .5 * Math.sin(i * .9 + drawn * 2.1), long = Math.min(MOST, (speed - FROM * .6) * LONG) * lerp(.22, 1, pick ** 2) * lerp(.45, 1.1, tuft) * lerp(.55, 1, clamp(on, 0, 1)), into = INSIDE * uneven(seed, i + 300) ** 2 * clamp(on, 0, 1) + .006;
-        out.push({ a: { x: x - dx * into, y: y - dy * into }, b: { x: x + dx * long, y: y + dy * long }, w: WIDE * lerp(.55, 1.25, uneven(seed, i + 600)) * clamp(speed / 5, .5, 1) });
-        if (on > .4 && !(i % LIT)) { const far = Math.min(THROUGH, r * 1.5) * lerp(.5, 1, uneven(seed, i + 500)); out.push({ a: { x, y }, b: { x: x - dx * far, y: y - dy * far }, w: WIDE * .9, light: tone }); }
+        out.push({ a: { x: x - dx * into, y: y - dy * into }, b: { x: x + dx * long, y: y + dy * long }, w: WIDE * lerp(.7, 1.2, uneven(seed, i + 600)) });
       };
-      const along = Math.round(l / EVERY); for (let i = 0; i < along; i++) { const t = (i + uneven(seed, i + 900)) / along; dash(t, -u.y, u.x, i); dash(t, u.y, -u.x, i + 100); }
+      const along = Math.round(l / EVERY); for (let i = 0; i < along; i++) { const t = (i + uneven(seed, i + 900)) / along; dash(t, -u.y, u.x, i); dash(t, u.y, -u.x, i + 1000); }
       for (const [t, r, way] of [[0, ra, -1], [1, rb, 1]] as const) { const round = Math.max(3, Math.round(Math.PI * r / EVERY)); for (let i = 0; i < round; i++) { const q = ((i + uneven(seed, i + 950 + t * 50)) / round - .5) * Math.PI, c = Math.cos(q) * way, s = Math.sin(q); dash(t, u.x * c - u.y * s, u.y * c + u.x * s, i + 200 + t * 50); } }
     }); return out;
   }
