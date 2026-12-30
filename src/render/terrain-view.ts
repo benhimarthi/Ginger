@@ -1,4 +1,4 @@
-import { EDGE, corners, outline, type LowGap, type Ground, type Panel, type Sill, type Slab } from '../domain/terrain';
+import { EDGE, RIGHT, TRACK, shapeOfGround, type LowGap, type Ground, type Panel, type Sill, type Slab } from '../domain/terrain';
 import type { Vec } from '../domain/math';
 import { COLOR } from './palette';
 import { put, span, type Shapes } from './shapes';
@@ -20,11 +20,14 @@ export function drawTerrain(S: Shapes, ground: Ground, slabs: readonly Slab[] = 
   for (const s of slabs) for (const [color, depth, grow] of [[COLOR.ink, 4.95, .012], [COLOR.earth, 4.9, 0]] as const) {
     const b = S.box(color, depth); put(b, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }); b.scaling.set(s.to - s.from + grow * 2, s.thick + grow * 2, 1);
   }
-  const pts = corners(outline(ground));
+  const pts = shapeOfGround(ground) as Vec[];
   S.area(COLOR.earth, 5, pts, -8);
   for (let i = 1; i < pts.length; i++) { const line = S.box(COLOR.ink, 4.9); span(line, pts[i - 1], pts[i], .012); line.scaling.x += .008; }
-  for (let x = -EDGE; x <= EDGE; x++) { // metre marks, so travel is visible
+  for (let x = -EDGE; x <= RIGHT; x += x < 330 ? 1 : 2) { // metre marks, so travel is visible
     const m = S.triangle(COLOR.mark, 4.8); put(m, { x, y: ground(x) - .16 }, Math.PI / 2); m.scaling.set(.04, .04, 1);
   }
-  for (const s of [-1, 1]) { const w = S.box(COLOR.earth, 4.7); put(w, { x: s * (EDGE + 4), y: 2 }); w.scaling.set(8, 20, 1); }
+  if (ground(TRACK.from + 9) === TRACK.y) for (let x = TRACK.from + 4; x < RIGHT; x += 10) { // posts along the road, so that speed can be seen
+    const g = ground(x), p = S.box(COLOR.mark, 5.2), top = S.box(COLOR.accent, 5.1); put(p, { x, y: g + .3 }); p.scaling.set(.07, .62, 1); put(top, { x, y: g + .52 }); top.scaling.set(.072, .09, 1);
+  }
+  for (const x of [-EDGE - 4, RIGHT + 4]) { const w = S.box(COLOR.earth, 4.7); put(w, { x, y: x > 0 ? ground(RIGHT) : 2 }); w.scaling.set(8, 20, 1); }
 }

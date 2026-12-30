@@ -21,6 +21,9 @@ export class ViewWindow {
   show(x: number) { this.x = x; this.y = this.ground(x) + this.height / 2 - this.under; }
   /** Metres shown below the ground he stands on. */
   private get under() { return .45 + this.metres(Math.min(this.covered(), this.canvas.clientHeight * .6)); }
+  /** The middle of what is on screen, and how far it goes to either side. */
+  get middle() { return this.x; }
+  get half() { return this.width / 2; }
   private get width() { return this.w * this.zoom; }
   private get height() { return this.h * this.zoom; }
   /** While something is dragged the view waits, so it does not run away from the pointer. */

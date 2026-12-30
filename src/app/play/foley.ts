@@ -3,6 +3,7 @@ import { clamp, lerp, type Vec } from '../../domain/math';
 import type { Puppet } from '../../physics/puppet';
 import type { Litter } from '../../domain/litter';
 import type { Fight } from '../../physics/fight';
+import type { Vehicle } from '../../domain/vehicle/vehicle';
 import type { Speaker } from '../../sound/player';
 
 /** A hand or a foot that was faster than the first and is slower than the second has come to rest, m/s. */
@@ -25,7 +26,21 @@ export class Foley {
   private loads = 0; private gun: unknown = null; private bolt = 0; private rounds = 0; private low = new Set<Puppet>();
   /** He turns a switch or a screw on his gun. */
   turns() { this.hit('mag', .4, 1.7); }
-  private racks = 0;
+  private racks = 0; private ticks = 0; private threw = false;
+  /** Engines, tyres, and what a bicycle does when he does not pedal. */
+  drives(dt: number, me: Puppet, all: readonly Vehicle[]) {
+    const x = me.centre(0).x, on = me.state === 'up' ? me.brain.ride?.on ?? null : null, far = (q: Vehicle) => 1 / (1 + Math.abs(q.at.x - x) / 10);
+    for (const [name, kind] of [['motor', 'Motorcycle'], ['engine', 'Car']] as const) {
+      const q = all.find(o => o.spec.name === kind), runs = !!q && q === on, k = q ? Math.abs(q.speed) / q.spec.speeds[2] : 0, gear = Math.min(3, Math.floor(k * 4)), pulls = q?.flying ? .5 + .5 * q.gas : (k * 4 - gear) * .75 + gear * .08; // four gears: it climbs, drops back and climbs again
+      this.out.level(name, runs ? .16 + .34 * q!.gas + .1 * k : 0, name === 'motor' ? lerp(.55, 1.45, clamp(pulls, 0, 1)) : lerp(.6, 1.35, clamp(pulls, 0, 1)));
+    }
+    const slips = all.reduce((m, q) => { const v = Math.abs(q.speed), down = q.wheels.some(w => w.down); return Math.max(m, down && !q.flying && v > 2.5 && q.driver && (q.locked || q.braking && q.strength > q.spec.brakes * .7) ? clamp(v / 14, .15, .7) * (q.spec.name === 'Bicycle' ? .4 : 1) * far(q) : 0); }, 0); this.out.level('skid', slips, on?.spec.name === 'Car' ? .85 : 1.1);
+    for (const q of all) {
+      if (q.landed > 1.6) { this.hit('land', clamp(q.landed / 10, .15, 1) * far(q), q.spec.two ? .95 : .7); if (q.landed > 5) this.hit('wall', clamp(q.landed / 14, 0, .8) * far(q), q.spec.two ? 1.3 : .8); }
+      if (q.spec.crank && q.gas < .15 && !q.braking && Math.abs(q.speed) > 1) { this.ticks += Math.abs(q.speed) * dt * 3.2; if (this.ticks > 1) { this.ticks %= 1; this.hit('rack', .07 * far(q), 2.6); } } // the freewheel
+    }
+    const off = !!me.unseated && !me.unseated.leapt && me.unseated.age < .05; if (off && !this.threw) { this.hit('wall', .9, .85); this.hit('rung', .7, .7); } this.threw = off;
+  }
   /** Shots, what they hit, the magazine, and those who fall. */
   guns(fight: Fight, litter?: Litter) {
     const [me, ...others] = fight.all, x = me.centre(0).x, { gun } = me.brain, pan = (at: number) => clamp((at - x) / 10, -.7, .7), far = (at: number) => 1 / (1 + Math.abs(at - x) / 14);
@@ -78,7 +93,7 @@ export class Foley {
     if (now.flipping) { const from = this.turned; this.turned += turn; if (Math.floor(Math.abs(this.turned) - WHOOSH) > Math.floor(Math.abs(from) - WHOOSH) && Math.abs(this.turned) > WHOOSH) this.hit('spin', .75); } else this.turned = 0;
 
     // Feet that step.
-    const speed = Math.abs(b.vx), steps = up && !b.climbing && !b.hanging && !b.clinging && !b.swimming && !now.flipping && !now.dashing && !now.rolling && !now.tumbling && !b.sliding && !b.creeping;
+    const speed = Math.abs(b.vx), steps = up && !b.riding && !b.climbing && !b.hanging && !b.clinging && !b.swimming && !now.flipping && !now.dashing && !now.rolling && !now.tumbling && !b.sliding && !b.creeping;
     b.feet.forEach((foot, i) => {
       const down = foot.mode === 'plant' || foot.mode === 'slide';
       if (down && !this.down[i] && steps && (b.grounded || b.wallRunning) && !this.quiet && speed > .15) b.wading > .05 ? this.hit('paddle', lerp(.18, .5, clamp(speed / 3, 0, 1)), 1.15) : this.hit('step', lerp(.24, .85, clamp(speed / 6, 0, 1)) * (1 - .5 * b.ducked) /* crouched it treads softly */, low * lerp(.94, 1.1, clamp(speed / 6, 0, 1)));

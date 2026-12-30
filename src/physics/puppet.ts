@@ -16,7 +16,7 @@ import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, lerp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
-import { EDGE, corners, outline, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { atEnd, EDGE, inside, RIGHT, shapeOfGround, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import type { Pool } from '../domain/water';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
@@ -130,8 +130,8 @@ export class Puppet {
     this.ropes = ropes.map(r => new Rope(r));
     this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings); this.brain.soft = soft; this.brain.line.coils = coils.map(at => ({ at, gone: 0 }));
     const earth = this.world.createBody();
-    earth.createFixture(new Chain(corners(outline(ground))), { friction: .8 });
-    for (const s of [-1, 1]) earth.createFixture(new Edge({ x: s * EDGE, y: -2 }, { x: s * EDGE, y: 40 }));
+    earth.createFixture(new Chain(shapeOfGround(ground) as Vec[]), { friction: .8 });
+    for (const x of [-EDGE, RIGHT]) earth.createFixture(new Edge({ x, y: -2 }, { x, y: 40 }));
     for (const s of slabs) earth.createFixture(new Box((s.to - s.from) / 2, s.thick / 2, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }, 0), { friction: .8 });
     for (const g of gaps) earth.createFixture(new Box((g.to - g.from) / 2, (g.top - g.under) / 2, { x: (g.from + g.to) / 2, y: (g.top + g.under) / 2 }, 0), { friction: .8 });
     this.aim(this.brain.pose);
@@ -268,7 +268,7 @@ export class Puppet {
     if (part && other.isStatic()) {
       if (this.off(part.getUserData() as number)) return; // a loose piece
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.rolling || this.brain.creeping || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.gliding || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.riding || this.brain.rolling || this.brain.creeping || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.gliding || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -412,9 +412,9 @@ export class Puppet {
 
     const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
     // A sprint is no easier to knock over than a run.
-    const speed = this.brain.hanging || this.brain.laddering || this.brain.gliding || this.brain.clinging || this.brain.swimming ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
+    const speed = this.brain.riding || this.brain.hanging || this.brain.laddering || this.brain.gliding || this.brain.clinging || this.brain.swimming ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
-    const limit = this.brain.grounded || this.brain.hanging || this.brain.wallRunning || this.brain.gliding || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
+    const limit = this.brain.grounded || this.brain.riding || this.brain.hanging || this.brain.wallRunning || this.brain.gliding || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
     if (this.braced > 0) return; // hand to hand: what floors him is the damage
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
     else if (sev > .25 && part <= HEAD && !this.clutch) this.clutch = { part, t: .35 + sev * .6 };
@@ -479,6 +479,14 @@ export class Puppet {
       b.setAngularVelocity(b.getAngularVelocity() * .3 + Math.sign(v) * (i <= HEAD ? .8 : 0));
     });
   }
+  /** What being thrown off a vehicle cost him, or jumping off it. */
+  unseated: { jolt: number; damage: number; leapt: boolean; age: number } | null = null;
+  /** Off the saddle: he flies on with the speed it had. */
+  private unseat({ v, spin, jolt, leapt }: NonNullable<Body['thrown']>) {
+    const damage = leapt ? 0 : Math.round(clamp((jolt - 3) * 2.6, 0, 60) / this.brain.heavy ** .5); this.scraped = this.slammed = this.fell = this.blasted = this.tore = null; this.unseated = { jolt, damage, leapt: !!leapt, age: 0 }; this.unhurt = 0; this.health = Math.max(0, this.health - damage);
+    this.fall(0); this.last.result = leapt ? 'jumped off' : 'thrown off'; const c = this.centre(1);
+    this.parts.forEach((q, i) => { if (this.off(i)) return; const p = q.getWorldCenter(), k = i <= HEAD ? 1 : .94; q.setLinearVelocity({ x: v.x * k - spin * (p.y - c.y), y: v.y + spin * (p.x - c.x) }); q.setAngularVelocity(spin); });
+  }
   /** Go limp on purpose. */
   drop() { if (this.state !== 'down') { this.last = { part: -1, impulse: 0, result: '' }; this.fall(0); } }
 
@@ -509,7 +517,7 @@ export class Puppet {
   blast(at: Vec, size = 1) {
     if (this.blasts.length >= MAX_GRENADES) this.blasts.shift();
     this.blasts.push({ at, age: 0, size });
-    const manned = this.state === 'up' && !!this.brain.post; for (const m of this.brain.mounts) if (m.hurt(at, size, this.ground) && this.brain.post === m) this.brain.letGoOfGun();
+    const manned = this.state === 'up' && (!!this.brain.post || this.brain.riding); for (const m of this.brain.mounts) if (m.hurt(at, size, this.ground) && this.brain.post === m) this.brain.letGoOfGun();
     const b = this.brain, c = this.parts[1].getWorldCenter(), force = blastForce(this.ground, at, c, size), alive = this.health > 0;
     const o = outcome(force, b.control, alive && this.state === 'up' && b.canRetreat(at.x));
     if (o.result === 'nothing') return;
@@ -566,7 +574,7 @@ export class Puppet {
   step(dt: number) {
     for (const m of this.brain.mounts) m.rest(dt); // also while he lies on the ground
     const b = this.brain;
-    this.timer += dt; b.recharge(dt);
+    this.timer += dt; b.recharge(dt); if (this.unseated && (this.unseated.age += dt) > 5) this.unseated = null;
     if (this.safe > 0) { this.safe -= dt; if (b.fists.busy || b.input.strike || b.input.kick) this.safe = 0; else if (this.state === 'up' && b.fists.engaged && b.rival) b.input.guard = true; }
     this.burn(dt); this.struck = this.ripped = null;
     this.fly(dt); if (this.state === 'down') this.lie(dt);
@@ -582,10 +590,11 @@ export class Puppet {
         else { delete b.targets[hand]; this.clutch = null; }
       }
       b.step(dt); if (b.toss.thrown) { const { from, vel, fuse } = b.toss.thrown; this.throwGrenade(from, vel, 1, fuse, true); } if (b.lost) { this.throwGrenade(b.lost, { x: 0, y: 0 }, 1, FUSE); b.lost = null; } this.struck = b.struck; this.ripped = b.torn && !b.torn.snapped ? b.torn.at : b.slipped; if (b.slipped) { this.scraped = this.slammed = this.fell = this.blasted = null; this.tore = { damage: 0, soft: true }; } if (b.line.broken) this.tore = null; // old news
-      if (Math.abs(b.x) > EDGE - .5) { b.x = Math.sign(b.x) * (EDGE - .5); b.vx = 0; } // the walls at both ends
+      if (atEnd(b.x, .5)) { b.x = inside(b.x, .5); b.vx = 0; } // the walls at both ends
       if (b.crash && this.state === 'up') this.smash(b.crash); if (b.slammed) this.slam(b.slammed);
       if (b.buckled && this.state === 'up') { this.fall(0); this.last.result = 'the leg gave way'; }
       if (b.tripped && this.state === 'up') this.trip(); if (b.torn && this.state === 'up') this.tear(b.torn.stands, b.torn.snapped, b.torn.soft); if ((b.unroped || b.skids) && this.state === 'up') this.unrope(b.skids ? 'fast' : b.slipped ? 'crumbled' : 'snapped');
+      if (b.thrown && this.state === 'up') this.unseat(b.thrown);
       if (b.spilled && this.state === 'up') { this.fall(0); this.last.result = 'came down in the middle of a flip'; this.crunch(b.spilled, true, true); }
       const old = this.goals;
       this.aim(b.pose);
@@ -694,7 +703,7 @@ export class Puppet {
       }
       const c = b.getLocalCenter(), t = rotate(c.x, c.y, g.ang), was = rotate(c.x, c.y, old[i].ang), at = b.getWorldCenter(), v = b.getLinearVelocity();
       const cap = rising ? 2.2 : 14, k = rising ? 9 : 34;
-      const lim = (e: number, u: number) => clamp(u, -14, 14) + clamp(e * k, -cap, cap);
+      const quick = this.brain.riding ? 70 : 14, lim = (e: number, u: number) => clamp(u, -quick, quick) + clamp(e * k, -cap, cap);
       const tx = g.pos.x + t.x, ty = g.pos.y + t.y;
       const wx = lim(old[i].pos.x + was.x - at.x, (tx - old[i].pos.x - was.x) / dt), wy = lim(old[i].pos.y + was.y - at.y, (ty - old[i].pos.y - was.y) / dt);
       const grip = .85 * s ** 5;

@@ -23,7 +23,7 @@ import { SCURRY, SNEAK } from '../style/crouch';
 import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
 import { WALK } from '../style/walk';
-import { firmness, type Soft, Decks, EDGE, edgeAhead, edgeAt, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Panel, type Sill, type Slab, type Ring } from '../terrain';
+import { firmness, type Soft, Decks, atEnd, EDGE, RIGHT, edgeAhead, edgeAt, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Panel, type Sill, type Slab, type Ring } from '../terrain';
 import { arc, gapAhead, mark, strideTo, type Gap } from './leap';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Plunge } from './plunge';
@@ -52,6 +52,8 @@ import { bend, blend, build, moved, shapeOf, type Shape } from './figure';
 import { Creep, LIES } from './creep';
 import { Grapple } from './grapple';
 import { Zip } from './zip';
+import { Ride } from '../vehicle/ride';
+import type { Vehicle } from '../vehicle/vehicle';
 import { Heavy, STANDS as BEHIND } from './heavy';
 import { aimedAt, lob, Toss } from './toss';
 import { Gun, AK47, BARREL, CARBINE, PISTOL, RPG, SHOTGUN } from './gun';
@@ -480,7 +482,7 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
+    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.thrown = null; this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
     this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.bladeOn(dt); this.fistsOn(dt); this.pose = this.fists.wield.hold(this.pose, this.mayFight ? smooth(this.fists.up) : 0, [!this.missing[2], !this.missing[3]], x => this.ground(x)); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
@@ -499,7 +501,7 @@ export class Body {
   readonly fists = new Fists(); /** The one he would hit. */ rival: Rival | null = null;
   private get mayFight() { return this.handsFree && !this.gun.drawn && !this.armed && !this.next && !this.toss.busy && !this.post && !this.sliding; }
   /** Standing or walking about, so that somebody else can stand in his way. */
-  get upright() { return this.grounded && !this.turn_ && !this.roll && !this.move && !this.rungs && !this.creep && !this.swim && !this.swing && !this.along && !this.cling && !this.hang && !this.zip && !this.glide && !this.perch && !this.limp && this.jumpT < 0; }
+  get upright() { return !this.ride && this.grounded && !this.turn_ && !this.roll && !this.move && !this.rungs && !this.creep && !this.swim && !this.swing && !this.along && !this.cling && !this.hang && !this.zip && !this.glide && !this.perch && !this.limp && this.jumpT < 0; }
   /** Somebody stands there: he gets no further. */
   bump(dx: number, vx: number) { this.x += dx; this.vx = this.lastVx = vx; }
   /** A blow drives him back: he goes with it, on his feet, and it wears off. */
@@ -596,11 +598,11 @@ export class Body {
   hunched = false; private ache = new Spring();
   /** Both hands are free for a weapon. */
   private get mayShoot() { return !this.toss.busy && this.handsFree; }
-  private get handsFree() { return this.arms > 0 && this.hook.free && !this.input.aiming && !this.line.wanted && !this.taut && !this.swing && !this.cling && !this.along && !this.glide && !this.zip && !this.rungs && !this.creep && !this.hang && !this.roll && !this.perch && !this.move && !this.turn_ && !this.swim && !this.missing[0] && !this.missing[1] && this.stun < .6; }
+  private get handsFree() { return !this.ride && this.arms > 0 && this.hook.free && !this.input.aiming && !this.line.wanted && !this.taut && !this.swing && !this.cling && !this.along && !this.glide && !this.zip && !this.rungs && !this.creep && !this.hang && !this.roll && !this.perch && !this.move && !this.turn_ && !this.swim && !this.missing[0] && !this.missing[1] && this.stun < .6; }
   /** He wants to shoot at something behind him: he stops and turns round first. */
   private get behind() { return this.toss.busy && this.toss.vel.x * this.facing < 0 && this.grounded && this.handsFree || this.shootAsk > 0 && !!this.mark && this.mark.x * this.facing < -.2 && this.grounded && this.mayShoot; }
   private gunOn(dt: number) {
-    if (this.input.stow) { const m = this.mountNear; if (m) { this.input.stow = false; this.grab(m); } } if (this.post) { this.manOn(this.post, dt); return; }
+    if (this.input.stow) { const m = this.mountNear; if (m) { this.input.stow = false; this.grab(m); } else { const q = this.rideNear; if (q) { this.input.stow = false; this.getOn(q); } } } if (this.post) { this.manOn(this.post, dt); return; }
     const { input, gun, pose: p } = this, s = mix(p.shoulders[0], p.shoulders[1], .5), dash = this.turn_ instanceof Dash && gun.raised /* it stays in his hand, but he shoots only afterwards */, able = this.mayShoot || dash;
     if (!able && gun.raised) this.again = true; if (this.handsFull) this.again = false;
     if (dash && input.shoot) { this.later = true; input.shoot = false; }
@@ -690,7 +692,7 @@ export class Body {
   /** He has a gun in his hand, or will have it back in a moment. */
   get armed() { return !this.post && this.gun.raised || this.again; }
   /** What keeps his hands for longer; after that it stays away. */
-  private get handsFull() { return !this.hook.free || this.input.aiming || this.line.wanted || !!(this.taut || this.swing || this.cling || this.along || this.glide || this.zip || this.rungs || this.creep || this.hang || this.swim) || !this.arms; }
+  private get handsFull() { return !this.hook.free || this.input.aiming || this.line.wanted || !!(this.ride || this.taut || this.swing || this.cling || this.along || this.glide || this.zip || this.rungs || this.creep || this.hang || this.swim) || !this.arms; }
   private act(dt: number) {
     this.footwork.braced = this.skidding; this.footwork.firm = !!this.fists.blow?.leg; this.footwork.shuffles = this.strafes; this.footwork.broad = lerp(1, 1.4, this.fists.up); this.footwork.wide = !!this.post && !this.post.hauled && !this.input.move && Math.abs(this.vx) < .5 || (this.gun.raised && this.gun.drawn && this.gun.carried < .5 || this.toss.busy && this.toss.held || this.fists.up > .3 && !this.fists.kicks) && !this.wants && !this.input.crouch && Math.abs(this.vx) < .5;
     this.crash = this.landed = 0; this.struck = null; this.buckled = this.tripped = false; this.spilled = this.slammed = 0; this.torn = this.slipped = null; this.skids = false;
@@ -701,6 +703,7 @@ export class Body {
     this.ducking = this.input.crouch || this.defied;
     this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
     if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);
+    if (this.ride) { this.rideOn(this.ride, dt); return; }
     if (!this.swim) this.getWet(dt); this.spread_(dt); if (this.pose) this.before = this.pose.com;
     if (this.swim || this.missing[0] || this.missing[1] || !this.arms) this.creep = null;
     if (this.swim) { this.swimOn(this.swim, dt); return; }
@@ -831,7 +834,7 @@ export class Body {
   /** Is it in a position to handspring away from something at x? */
   canRetreat(from: number) {
     if (this.missing[0] || this.missing[1] || !this.arms) return false;
-    if (this.creep || this.swim || this.swing || this.zip || this.glide || this.cling || this.hang || this.along || this.rungs || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
+    if (this.ride || this.creep || this.swim || this.swing || this.zip || this.glide || this.cling || this.hang || this.along || this.rungs || this.perch || this.move || this.sliding || this.jumpT >= 0 && !this.grounded) return false;
     if (this.turn_ instanceof Handspring && (from - this.x) * this.facing < 0) return false;
     return this.springRoom(Math.sign(this.x - from) || -this.facing);
   }
@@ -840,7 +843,7 @@ export class Body {
   /** Level, open ground behind it. */
   private springRoom(back: number) {
     const { x } = this, here = this.decks.solid(x);
-    let room = Math.abs(x + back * SPRING_ROOM) < EDGE - .6;
+    let room = !atEnd(x + back * SPRING_ROOM, .6);
     for (let u = .1; u < SPRING_ROOM && room; u += .1) room = Math.abs(this.decks.solid(x + back * u) - here) < .12 + u * .3 && Math.abs(this.decks.solid(x + back * u) - this.decks.solid(x + back * (u - .1))) < .1;
     return room;
   }
@@ -1069,6 +1072,39 @@ export class Body {
     this.comeUp(p, -1); this.crouch.reset(); this.absorb = 0; this.rising = -1; this.lean.reset(.1); this.grounded = false; this.lastVx = this.vx;
     const { x: h, v } = this.height, left = fallTime(v, h - this.sea(this.x + this.vx * .4) - STAND * .93, GRAVITY); this.flight = { since: .05, left, lead: -1, how: left > FALL_TIME ? 'fall' : undefined, first: this.footwork.foremost, free };
   }
+  // ---------- vehicles ----------
+  /** Those that stand about, and the one he is on. */
+  rides: readonly Vehicle[] = []; ride: Ride | null = null; private upside = 0;
+  get riding() { return this.ride !== null; }
+  /** Thrown off, or jumped off too fast: with this speed, turning this fast, and what the jolt was that did it, m/s. */
+  thrown: { v: Vec; spin: number; jolt: number; /** He chose to. */ leapt?: boolean } | null = null;
+  /** One within reach, if his hands and feet are free for it. */
+  get rideNear() { return !this.ride && !this.post && this.arms > 0 && this.upright && this.mayShoot && !this.sliding ? this.rides.filter(q => !q.driver && Math.abs(q.speed) < 2 && Math.abs(q.at.x - this.x) < (q.spec.two ? .95 : 1.35) && Math.abs(q.at.y - this.ground(this.x)) < 1.3).sort((a, b) => Math.abs(a.at.x - this.x) - Math.abs(b.at.x - this.x))[0] ?? null : null; }
+  private getOn(q: Vehicle) {
+    this.gun.holster(); this.again = this.later = false; this.next = null; this.shootAsk = 0; if (q.way !== this.facing && q.spec.two) q.turnRound();
+    this.ride = new Ride(q, this.pose, this.ground); this.vx = this.lastVx = 0; this.upside = 0; this.grounded = false; this.duck.reset(); this.kneel.reset(); this.footwork.mark = null; this.ledge = this.gap = null; this.touch = null; this.driven = this.pushed = 0;
+  }
+  private rideOn(on: Ride, dt: number) {
+    const { input } = this, q = on.on, two = q.spec.two, ask = { move: input.move, run: input.run, sprint: input.sprint, back: input.up, down: input.crouch, hop: input.jump, brake: input.jump || input.charge, skill: this.control };
+    if (input.flip && !q.flying && Math.abs(q.speed) < 3 && !on.leaving) q.turnRound(); if (input.stow && on.t > .7) { input.stow = false; this.getOff(on); if (!this.ride) return; }
+    input.jump = input.flip = input.forth = input.back = input.hook = input.aiming = input.stow = input.shoot = input.swap = input.nade = input.tossing = input.blade = false; input.aim = null; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
+    const p = this.pose = on.step(dt, ask, this.control, [!this.missing[2], !this.missing[3]]); this.facing = p.facing; this.x = p.pelvis.x; this.vx = this.lastVx = q.v.x; this.height.x = p.pelvis.y; this.height.v = q.v.y; this.offX.reset(); this.lean.reset(.05); this.grounded = false;
+    this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); }); this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
+    if (on.done) { this.ride = null; on.drop(); const keep = this.input; this.place(this.x, this.facing, STAND); this.input = keep; return; }
+    if (on.leaving || on.t < .6) return;
+    // What throws him off: his head or his back on the ground, a wall, a landing too hard to hold on, or lying there upside down.
+    const { jolt, slope } = q, way = Math.sign(q.v.x - jolt.x) || this.facing, along = -(jolt.x * Math.cos(slope) + jolt.y * Math.sin(slope)) * way, down = Math.abs(jolt.y * Math.cos(slope) - jolt.x * Math.sin(slope)), holds = lerp(.8, 1.35, this.control);
+    const under = [p.head, p.spine[2]].some(h => h.y - .07 < this.ground(h.x) || this.decks.inside(h)), hard = Math.max(along / (q.spec.holds * holds), down / ((two ? 13 : 19) * holds)); this.upside = q.upset && !q.flying ? this.upside + dt : 0;
+    if (under || hard > 1 || this.upside > .5) { const b = { x: q.v.x - jolt.x * .8, y: q.v.y }, l = Math.max(along, down * .5, under ? Math.hypot(b.x, b.y) * .5 : 0); this.offRide({ x: b.x * (two ? .9 : .55), y: Math.max(.6, Math.min(b.y, 6)) + Math.min(3.2, Math.abs(b.x) * .16) }, -this.facing * Math.min(5, Math.abs(b.x) * .3), l); return; }
+    if (this.sea(q.at.x) > q.at.y + .25) { on.drop(); this.ride = null; this.fallFrom(p, true); }
+  }
+  private offRide(v: Vec, spin: number, jolt: number, leapt = false) { this.ride?.drop(); this.ride = null; this.thrown = { v, spin, jolt, leapt }; this.vx = this.lastVx = v.x; this.fallFrom(this.pose, true); }
+  /** Standing still he steps off. On the move he leaps off, and has to run it out; from too fast he can only roll. */
+  private getOff(on: Ride) {
+    const { v } = on.on, fast = Math.abs(v.x); if (fast < 3 && !on.on.flying) { on.leave(); return; }
+    if (fast > lerp(6.5, 11, this.control)) { this.offRide({ x: v.x * .9, y: Math.max(v.y, 0) + 2.6 }, -Math.sign(v.x) * 2.5, 0, true); return; }
+    on.drop(); this.ride = null; this.vx = v.x; this.height.v = Math.max(v.y, 0) + 3.2; if (v.x * this.facing < -1) this.turnBack(); this.fallFrom(this.pose, true);
+  }
   // ---------- wingsuit ----------
   private glide: Glide | null = null; private pressing = false;
   get gliding() { return this.glide !== null; }
@@ -1126,7 +1162,7 @@ export class Body {
   drift(dx: number) { if (this.swim) this.swim.x += dx; this.glide?.push(dx); if (!this.swing && !this.hang && !this.zip && !this.cling) this.x += dx; }
   /** Let go of the rope or the ladder. */
   letGoOfRope() {
-    this.taut = null; this.braced = 0;
+    this.taut = null; this.braced = 0; this.ride?.drop(); this.ride = null;
     if (this.hang) this.offEdge = .5;
     this.rungs = this.along = this.hang = this.swim = this.zip = this.cling = this.glide = null;
     if (!this.swing) return;
@@ -1154,7 +1190,7 @@ export class Body {
     }
     const f = lying.facing;
     this.place(x, f, .5, lying); this.pose = lying;
-    this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.decks.solid, from, way as Facing, far).d, Math.max(0, EDGE - from * way)), this.control);
+    this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.decks.solid, from, way as Facing, far).d, Math.max(0, way > 0 ? RIGHT - from : from + EDGE)), this.control);
   }
   /** Face the other way. Lean angles are facing-relative, so negating them keeps the body where it is. */
   private flip() {
@@ -1592,7 +1628,7 @@ export class Body {
     this.flipAsk = this.absorb = 0; this.climbAsk = false;
   }
   /** The ground with the walls at both ends of the course. */
-  private solid: Ground = x => (Math.abs(x) > EDGE - .5 ? 99 : this.decks.shut(x));
+  private solid: Ground = x => (atEnd(x, .5) ? 99 : this.decks.shut(x));
   /** A flip that had no room for it: it hits something, or it has turned enough and falls on. */
   private tumbleOn(flip: Tumble, p: Pose) {
     const f = this.facing, hit = flip.strikes(p, x => this.decks.ceiling(x)), { v } = flip;
@@ -1606,7 +1642,7 @@ export class Body {
   }
   /** Nothing in the way and no hole or steep slope for this far. */
   private open(way: number, far: number) {
-    const { x } = this; let y = this.ground(x); if (Math.abs(x + way * far) > EDGE - .6) return false;
+    const { x } = this; let y = this.ground(x); if (atEnd(x + way * far, .6)) return false;
     for (let u = .1; u <= far; u += .1) { const next = this.decks.shut(x + way * u); if (Math.abs(next - y) > .075 || this.decks.ceiling(x + way * u, .5) - next < 3.2) return false; y = next; }
     return true;
   }
@@ -1853,7 +1889,7 @@ export class Body {
   /** Metres of open ground this way, up to `far`: a dash stops short of walls, steps and edges. */
   private clear(way: number, far: number) {
     const { x } = this; let y = this.decks.solid(x), u = .1;
-    for (; u <= far + .5; u += .1) { const next = this.decks.solid(x + way * u); if (Math.abs(next - y) > .075 || Math.abs(x + way * u) > EDGE - .6) break; y = next; }
+    for (; u <= far + .5; u += .1) { const next = this.decks.solid(x + way * u); if (Math.abs(next - y) > .075 || atEnd(x + way * u, .6)) break; y = next; }
     return clamp(u - .6, 0, far);
   }
   private flipOn(flip: Flip | Dismount | Plunge | Handspring | Dash | GetUp | TumbleUnder | Tow, dt: number) {

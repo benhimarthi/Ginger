@@ -1,6 +1,7 @@
 /** What the character and the grenades throw up: tells the dust and the sharp pieces what just happened. */
 import { Dust } from '../../domain/dust';
 import { Shards } from '../../domain/shards';
+import type { Vehicle } from '../../domain/vehicle/vehicle';
 import type { Puppet } from '../../physics/puppet';
 import type { Shots } from '../../domain/shots';
 
@@ -28,6 +29,15 @@ export class Debris {
     if (!puppet.under || puppet.dead) { this.puff = .5; return; }
     if ((this.puff -= dt) > 0) return; const h = puppet.pose().head, choking = puppet.breath <= 0; this.puff = choking ? .16 : 1.7;
     puppet.brain.waters.find(w => w.over(h.x))?.bubble({ x: h.x + puppet.brain.facing * .13, y: h.y }, choking ? 2 : 4);
+  }
+  private spun = 0;
+  /** Wheels that come down hard, slide, or are given a lot of gas. */
+  wheels(dt: number, all: readonly Vehicle[]) {
+    this.spun -= dt; for (const q of all) {
+      if (q.landed > 2.2) for (const w of q.wheels) if (w.down) this.dust.wheel(w.at.x, w.at.y, Math.min(1, q.landed / 13) * (q.spec.name === 'Bicycle' ? .5 : 1), 0);
+      const v = Math.abs(q.speed), hard = q.spec.name === 'Bicycle' ? .1 : .25, slides = (q.locked || q.braking) && v > 3, digs = q.gas > .8 && v < 9 && q.spec.name !== 'Bicycle'; if (this.spun > 0 || !q.driver || q.flying || !slides && !digs) continue;
+      const w = q.wheels[(q.way > 0) === !slides || q.locked ? 0 : 1], r = q.wheels[q.way > 0 ? 0 : 1], at = slides && !q.locked ? w : r; if (at.down) { this.dust.wheel(at.at.x, at.at.y, hard * (slides ? Math.min(1, v / 12) : .7), slides ? q.way * .5 : -q.way); this.spun = .07; }
+    }
   }
   /** Bullets that have just gone into a wall or the ground. */
   hits(shots: Shots) { for (const m of shots.marks) if (!m.age && !m.flesh) { this.dust.land(m.at.x, m.at.y, 2.4); } }

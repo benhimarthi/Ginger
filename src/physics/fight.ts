@@ -1,4 +1,5 @@
 /** Everybody who can shoot or be shot, and the bullets between them. Each body has its own world of rigidbodies; the bullets go through all of them. */
+import type { Vehicle } from '../domain/vehicle/vehicle';
 import { CARRIED, LETS_GO } from '../domain/combat/heave';
 import { clamp, type Vec } from '../domain/math';
 import type { Facing } from '../domain/math';
@@ -33,6 +34,7 @@ const CLASHES = { within: .09, reach: .45, gap: .14, back: 2.6, /** Two kicks: t
 /** Hit in the middle of his own blow, or after one into thin air: so much harder, and dizzy for so much longer. */
 const /** Bare arms are not much of a guard against a blade: so much more of it gets through. */ BARE = 2.2, COUNTERED = { harder: 1.3, longer: 1.5 };
 
+const lerpTo = (a: number, b: number, t: number) => a + (b - a) * t, isLow = (q: Vehicle) => !q.spec.two;
 export class Fight {
   /** Who has hit how often in a row. */
   private tallies = new Map<Puppet, Tally>();
@@ -68,10 +70,10 @@ export class Fight {
       if (!q.dead) { this.dead.delete(q); const home = this.homes[n]; if (home && !busy && q.brain.fists.engaged) q.brain.input.move = 0; else if (home && !busy && q.state === 'up' && q.brain.grounded) this.goHome(q, home); continue; }
       const t = (this.dead.get(q) ?? 0) + dt; this.dead.set(q, t); if (t > BACK) { this.dead.delete(q); this.calm.delete(q); q.mend(); }
     }
-    this.strikes(dt); this.catches(); this.snares(dt); this.rams(); this.keepApart(dt);
+    this.strikes(dt); this.runsOver(); this.catches(); this.snares(dt); this.rams(); this.keepApart(dt);
     this.all.forEach((q, i) => { if (i && !this.awake(q)) return; const s = q.brain.gun.fired; if (!s || q.state !== 'up') return; this.shots.add(s, i); if (s.rocket) this.rear(i, s.from, s.dir, s.behind); });
     this.shots.step(dt, (a, b, by, rocket) => {
-      let first: Met | null = null; if (rocket) for (const m of me.brain.mounts) { const t = m.met(a, b); if (t !== null) first = { t, then: () => {} }; }
+      let first: Met | null = null; if (rocket) { for (const m of [...me.brain.mounts, ...me.brain.rides]) { const t = m.met(a, b); if (t !== null && (!first || t < (first as Met).t)) first = { t, then: () => {} }; } }
       this.all.forEach((q, i) => { if (i === by || !this.awake(q)) return; const m = q.between(a, b); if (m && (!first || m.t < first.t)) first = { t: m.t, then: (at, dir, power) => { this.calm.delete(q); const damage = q.shot(m.part, at, dir, power); if (!by && damage) { const same = this.last && this.last.who === q && this.last.age < .06 ? this.last.damage : 0; /* pellets of one shot */ this.last = { who: q, part: m.part, damage: damage + same, down: q.state === 'down', dead: q.dead, age: 0 }; } } }; });
       return first;
     });
@@ -155,6 +157,20 @@ export class Fight {
     });
   }
   /** A dash into somebody: it ends there, and he staggers back, open to anything. With his guard up already it is the other way round: who dashed bounces off, a little off his balance himself. */
+  /** Whoever stands in the way of a vehicle: a slow one pushes him along, a fast one throws him over its front. */
+  slowed: { q: Vehicle; dv: number }[] = [];
+  private runsOver() {
+    this.slowed = []; for (const q of this.all[0].brain.rides) {
+      const { v, spec } = q, u = Math.abs(v.x), way = Math.sign(v.x) as 1 | -1; if (u < 1.2 || q.upset) continue;
+      this.all.forEach((him, i) => {
+        if (him.state !== 'up' || him.brain.ride || !this.awake(him) || !i && !q.driver && (u < 4 || q.alone < 2)) return; // not by the one he has just jumped off
+        const c = him.centre(0), d = (c.x - q.at.x) * way; if (d < 0 || d > spec.reach + .12 || c.y - .9 > q.at.y + .7 || c.y + .9 < q.at.y - spec.r) return;
+        this.calm.delete(him); const m = spec.mass + 70, share = 70 / (70 + m); if (u < 4) { him.brain.bump(way * (spec.reach + .12 - d), v.x * .9); this.slowed.push({ q, dv: -v.x * share * .1 }); return; }
+        const at = { x: c.x - way * .1, y: c.y }, hurts = Math.min(75, (u - 3) * (spec.two ? 2.4 : 3.1)), damage = him.struckBy(isLow(q) ? 2 : 1, at, { x: way, y: .2 }, 60, hurts, false); him.fling({ x: v.x * lerpTo(.75, 1.02, 1 - share), y: 2.2 + u * .16 }, way * Math.min(6, u * .35));
+        this.blows.push({ at, by: 0, who: him, damage, blocked: false, push: Math.min(150, 50 + u * 6), age: 0, hurls: true }); if (i) this.last = { who: him, part: 1, damage, down: true, dead: him.dead, age: 0 }; this.slowed.push({ q, dv: -v.x * share * .7 });
+      });
+    }
+  }
   private rams() {
     this.all.forEach((me, by) => {
       if (me.state !== 'up' || !me.brain.ramming) return; const f = me.brain.facing;

@@ -8,7 +8,7 @@ export interface Speaker {
 
 const FILES = import.meta.glob<string>('./clips/*.mp3', { eager: true, query: '?inline', import: 'default' });
 /** Length of one round of the endless ones in seconds; the file has a little more on both sides, because MP3 adds silence there. */
-const ROUND: Record<string, number> = { slide: .8, wind: 2 }, SKIP = .07;
+const ROUND: Record<string, number> = { slide: .8, wind: 2, motor: 1.6083, engine: 1.5891, skid: 0.4917 }, SKIP = .07;
 
 /** The recordings are made with room to spare; the limiter behind this keeps many at once from distorting. */
 const LOUDEST = 2.3;

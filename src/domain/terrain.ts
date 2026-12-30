@@ -150,6 +150,19 @@ export const SOFT: Soft[] = [
   { from: -262, to: -248, low: 1.2, high: 1.8, firm: EARTH }, { from: -238, to: -224, low: 1.2, high: 1.8, firm: SAND },
 ];
 export const firmness = (areas: readonly Soft[], { x, y }: Vec) => areas.reduce((f, s) => (x > s.from - .1 && x < s.to + .1 && y > s.low && y < s.high + .12 ? Math.min(f, s.firm) : f), 1);
+/** For driving, at the far right, all of it at least `y` high: a flat road, rolling hills, a row of bumps, a jump over a hollow, a big hill with a jump on top, a last straight, and a bank that rises to stop whoever comes too fast. */
+export const TRACK = { from: 326, y: 6.5, hills: [420, 520], bumps: [556, 586], jump: { from: 640, lip: 652, up: 2.5, land: 664, over: 672, end: 700 }, hill: { from: 740, top: 764, flat: 772, end: 800, up: 7 }, bank: 876 } as const;
+/** Where the vehicles stand, to begin with. */
+export const PARKED = { bicycle: 338, motorcycle: 343.5, car: 350 } as const;
+function track(x: number): number {
+  const { y, hills: h, bumps: b, jump: j, hill: m, bank } = TRACK, wave = (from: number, long: number, up: number) => up * (1 - Math.cos((x - from) * 2 * Math.PI / long)) / 2, rise = (from: number, to: number) => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
+  if (x > h[0] && x < h[1]) return y + wave(h[0], 25, 1.9);
+  if (x > b[0] && x < b[1]) return y + wave(b[0], 3.75, .34);
+  if (x > j.from && x <= j.lip) return y + j.up * ((x - j.from) / (j.lip - j.from)) ** 1.8;
+  if (x > j.lip && x < j.end) return y + 1.9 * rise(j.lip + 5, j.land) * (1 - rise(j.over, j.end));
+  if (x > m.from && x < m.end) return y + m.up * (x < m.flat ? rise(m.from, m.top) : 1 - rise(m.flat, m.end));
+  return x > bank ? y + ((x - bank) / 9) ** 2 : y;
+}
 /** Test course: flat in the middle; stairs, a ramp and the mountain to the right; to the left small hills, then a low block, one a little taller than the character, one far taller, a long box, and a wall. At the far right the tower. */
 export const course: Ground = x => {
   if (x > 3 && x < 9) {
@@ -163,6 +176,7 @@ export const course: Ground = x => {
   if (x > LAST_PIT.from && x < LAST_PIT.to) return LAST_PIT.y;
   if (x > BEACH.from && x < POOLS[0].to) return 6.5 - (6.5 - BEACH.deep) * Math.min(1, (x - BEACH.from) / (BEACH.to - BEACH.from));
   if (x > TOWER.from && x < TOWER.to) return TOWER.y;
+  if (x > TRACK.from) return track(x);
   if (x > 10) return mountain(x);
   if (x > -21 && x < -20) return 1.1;
   if (x > -29.5 && x < -28) return 1.9;
@@ -223,12 +237,19 @@ export function wayOut(ground: Ground, p: Vec): Vec {
   return { x: 0, y: up };
 }
 
-/** The course runs from -EDGE to EDGE. */
-export const EDGE = 330;
+/** The course runs from -EDGE to RIGHT. */
+export const EDGE = 330, RIGHT = 900;
+/** Is x within `by` metres of either end, or beyond it? */
+export const atEnd = (x: number, by: number) => x < by - EDGE || x > RIGHT - by;
+/** The nearest place that is not. */
+export const inside = (x: number, by: number) => Math.min(RIGHT - by, Math.max(by - EDGE, x));
+const drawn = new WeakMap<Ground, Vec[]>();
+/** The ground's corners. They never change, so they are worked out only once. */
+export function shapeOfGround(ground: Ground): readonly Vec[] { let pts = drawn.get(ground); if (!pts) drawn.set(ground, pts = corners(outline(ground))); return pts; }
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */
 export function outline(ground: Ground): Vec[] {
   const pts: Vec[] = [];
-  for (let i = 0; i <= EDGE * 40; i++) { const x = -EDGE + i * .05; pts.push({ x, y: ground(x) }); }
+  for (let i = 0; i <= (EDGE + RIGHT) * 20; i++) { const x = -EDGE + i * .05; pts.push({ x, y: ground(x) }); }
   for (let i = pts.length - 1; i > 0; i--) {
     if (Math.abs(pts[i].y - pts[i - 1].y) < .06) continue;
     let lo = pts[i - 1].x, hi = pts[i].x;

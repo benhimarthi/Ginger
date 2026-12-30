@@ -107,6 +107,8 @@ export class Dust {
     this.gone += d; this.trim();
   }
   private trim() { if (this.puffs.length > MOST) this.puffs.splice(0, this.puffs.length - MOST); }
+  /** Thrown up by a wheel that spins, slides or comes down: `hard` 0 to 1, `way` the way it flies. */
+  wheel(x: number, y: number, hard: number, way: number) { this.land(x, y, 1.6 + 5 * hard, way * 2.5); }
   /** Something came down here this fast: a cloud to each side, the bigger the harder. Moving along, more of it stays behind. */
   land(x: number, y: number, hit: number, vx = 0, heavy = 1) {
     if (hit < LANDS) return;
