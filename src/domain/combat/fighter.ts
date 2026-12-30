@@ -46,7 +46,7 @@ export class Fighter {
   /** How far through this state, 0 to 1. */
   get part() { const n = ['wind', 'strike', 'hold', 'recover'].indexOf(this.doing); return n < 0 ? 0 : Math.min(1, this.t / this.time(n as 0 | 1 | 2 | 3)); }
   /** On its way, and has not hit anything yet. */
-  get live() { return !this.met && (this.doing === 'hold' || this.doing === 'strike' && (this.blow!.path === 'straight' && !this.blow!.knee || this.part > (this.blow!.knee ? .85 : .6))); /* one from below goes up in front of him first */ }
+  get live() { return !this.met && (this.doing === 'hold' || this.doing === 'strike' && (this.blow!.path === 'straight' && (!this.blow!.leg || this.blow!.flips) || this.part > (this.blow!.knee ? .85 : this.blow!.leg ? .8 : .6))); /* one from below goes up in front of him first, and a leg has to be nearly stretched */ }
   /** Seconds until it lands, or null. */
   get due() { return this.doing === 'wind' ? this.time(0) - this.t + this.time(1) : this.doing === 'strike' && !this.met ? this.time(1) - this.t : null; }
 

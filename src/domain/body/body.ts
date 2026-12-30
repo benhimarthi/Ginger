@@ -194,6 +194,8 @@ const FEET = .12, FLOAT = .85;
 const STRIDE = .62, ROOM_LEFT = .9;
 /** From what speed on he slides when a blow lands on his guard, m/s, and how fast the ground stops him, m/s². */
 const SKIDS = 1.9, STOPS = 6;
+/** How fast he goes forward as he kicks, m/s. */
+const DRIVEN = 1.5;
 const HEADLONG = .6, HIGH = .9, PLUNGE = 5.2;
 /** Jumping down at least this far, m, the body stretches out; stepping off, a landing faster than this, m/s, takes a hand. */
 const DEEP = .8, STEEP = 6;
@@ -488,7 +490,8 @@ export class Body {
   private pushed = 0;
   get skidding() { return this.pushed !== 0; }
   /** A blow on his guard. A hard one makes him slide, the further the harder it was; for a light one he only steps back. */
-  braceFor(v: number) { if (!this.upright || !this.grounded || Math.abs(v) < SKIDS) return false; if (Math.abs(v) > Math.abs(this.pushed)) this.pushed = clamp(v, -5, 5); this.driven = 0; return true; }
+  braceFor(v: number, guarded = true) { this.guarded = guarded; if (!this.upright || !this.grounded || Math.abs(v) < SKIDS) return false; if (Math.abs(v) > Math.abs(this.pushed)) this.pushed = clamp(v, -5, 5); this.driven = 0; return true; }
+  private guarded = true;
   private skidBack(dt: number) {
     const { input } = this; if (!this.upright || !this.grounded || this.duck.x > .7 || Math.abs(this.pushed) <= STOPS * dt) { this.pushed = 0; this.footwork.stopSliding(); return false; }
     input.move = input.run = input.sprint = 0; input.jump = input.charge = input.flip = false; this.vx = this.pushed; this.pushed -= Math.sign(this.pushed) * STOPS * dt; return true;
@@ -514,7 +517,7 @@ export class Body {
     }
     if (spec) {
       input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;
-      if (lands !== null && near && d < 1.6) { const v = clamp(((r!.x - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (this.onto !== null) { const v = near && d < ROOM_LEFT ? 0 : clamp((this.onto - this.x) * f / Math.max(.05, fists.time(3) - fists.t), 0, 3); this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
+      if (lands !== null && near && d < 1.6) { const v = clamp(((r!.x - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (this.onto !== null) { const v = near && d < ROOM_LEFT ? 0 : clamp((this.onto - this.x) * f / Math.max(.05, fists.time(3) - fists.t), 0, 3); this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) { const on = spec.steps && fists.doing === 'strike' ? DRIVEN * f : 0; this.vx += clamp(on - this.vx, -14 * dt, 14 * dt); } // all of him goes into it
       if (!spec.leg && spec.steps && lands !== null && !(near && d < ROOM_LEFT)) { const v = spec.steps / (fists.time(0) + fists.time(1)); if (this.vx * f < v) this.vx += f * Math.min(30 * dt, v - this.vx * f); } // and a punch takes him along
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
     // As long as the other one lives and is near, he never shows him his back, however fast he goes.
@@ -540,7 +543,7 @@ export class Body {
   private fistsOn(dt: number) {
     if (this.turn_ instanceof Flip && this.fists.blow?.flips) { this.input.strike = this.input.kick = this.input.shove = false; this.fists.pace = 1; this.fists.step(dt); return; } // the flip has the body, the kick is in it
     const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick; let asks: Press | null = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (this.skidding && Math.abs(this.pushed) > 1.2) asks = null; if (!this.mayFight) { fists.rest(dt); return; }
-    const d = r ? (r.x - this.x) * this.facing : 9; const covers = input.guard || this.skidding || this.alert && !shoves && this.wants * this.facing < .05; if ((asks || covers) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
+    const d = r ? (r.x - this.x) * this.facing : 9; const covers = input.guard || this.skidding && this.guarded || this.alert && !shoves && this.wants * this.facing < .05; if ((asks || covers) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
     if (asks) fists.press(asks); if (both) fists.press('kick'); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
     this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: covers, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, high: input.up && this.grounded && (asks !== 'kick' || this.open(-this.facing, 1.9)), low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) });
     if (fists.blow?.leaps && !this.leapt && fists.doing === (fists.blow.leg ? 'strike' : 'hold') && this.grounded && this.upright) { this.grounded = false; const leg = fists.blow.leg; if (!leg) this.vx = this.lastVx = this.facing * .9; this.height.v = leg ? 2.1 : 3.3; this.flight = { since: 0, left: leg ? .4 : .6, lead: -1 }; this.footwork.leaveGround(); this.leapt = this.hopping = true; } else if (this.grounded) this.hopping = false; if (!fists.busy) this.leapt = false; // off the ground with it

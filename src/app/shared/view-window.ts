@@ -25,6 +25,8 @@ export class ViewWindow {
   private get height() { return this.h * this.zoom; }
   /** While something is dragged the view waits, so it does not run away from the pointer. */
   /** `lift` is how far the character is off the ground, `wide` how much more of the world to show. */
+  /** A moment's jolt, off the place it looks at. */
+  jolt = { x: 0, y: 0 };
   follow(at: number, dragging: boolean, dt: number, lift = 0, ahead = 0, wide = 0) {
     const x = at + ahead, level = Math.abs(this.ground(x) - this.ground(at)) > 1 ? this.ground(at) : this.ground(x); // not up a wall in front
     const k = 1 - Math.exp(-dt * 4), dx = x - this.x, slack = dragging ? this.width * .32 : 0;
@@ -34,7 +36,7 @@ export class ViewWindow {
     this.zoom += (1 + .6 * Math.min(1, Math.max(0, relief - .7) / 2.5) + wide - this.zoom) * k * .35;
     const g = level + Math.max(0, lift - .35), off = g - Math.min(.15, g * .2) + this.height / 2 - this.under - (this.zoom - 1) * .9 - this.y;
     this.y += off * (1 - Math.exp(-dt * (2.4 + 6 * Math.abs(off))));
-    this.shapes.look(this.x, this.y, this.width, this.height);
+    this.shapes.look(this.x + this.jolt.x, this.y + this.jolt.y, this.width, this.height);
   }
   /** How much wider than usual it has to be for so many metres. */
   fits(metres: number) { return clamp(metres / this.w - 1, 0, 3); }
