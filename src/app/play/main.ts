@@ -124,10 +124,9 @@ addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.a
 $('mend').addEventListener('click', () => { puppet.mend(); menu.hide(); });
 
 // ---------- grenades ----------
-/** One drops in front of the character, or wherever the scene is tapped. */
+/** One drops in front of the character. */
 const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: course(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
 $('drop').addEventListener('click', () => { drop(); menu.hide(); });
-canvas.addEventListener('pointerdown', e => controls.held.hook || controls.held.gun || controls.held.nade || puppet.throwGrenade(view.toWorld(e.clientX, e.clientY), { x: 0, y: 0 }, num('blast') / 100));
 
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
 /** A dash button counts down the seconds until it works again. */
