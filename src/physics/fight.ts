@@ -3,6 +3,7 @@ import { CARRIED, LETS_GO } from '../domain/combat/heave';
 import { clamp, type Vec } from '../domain/math';
 import type { Facing } from '../domain/math';
 import type { Rival } from '../domain/body/fists';
+import { Tally } from '../domain/combat/tally';
 import type { Sparring } from '../domain/combat/sparring';
 import { Shots, type Met } from '../domain/shots';
 import type { Puppet } from './puppet';
@@ -14,13 +15,18 @@ const REAR = { back: 1, size: .5 };
 /** Left alone and still for this long, s, a dummy costs nothing until something happens to it. */
 const RESTS = 1;
 
+/** Somebody sent flying can be caught up with for so long, s; it takes about that long to be there. And hit again up there he goes up once more, m/s, and it hurts him less. */
+const CATCH = 1.6, SOON = .5, /** Hit in the middle of a jump he goes back so fast, m/s. */ KNOCKED = 2.2, JUGGLES = { x: 1.2, y: 3.2 }, SOFTER = .7;
 /** Two who stand keep this far apart, m. From this closing speed on, m/s, one knocks the other back. */
 /** The same between two who fight: an arm's length. */
 const SPACE = .78, /** A fist or a shoe is this big, m. */ BULK = .07, /** And with a knee, or a grip. */ CLOSE = .54, APART = .5, RAMS = 2.6;
 
 export class Fight {
+  /** Who has hit how often in a row. */
+  private tallies = new Map<Puppet, Tally>();
+  tally(q: Puppet) { let t = this.tallies.get(q); if (!t) this.tallies.set(q, t = new Tally()); return t; }
   /** Blows that have just landed. */
-  blows: { at: Vec; by: number; who: Puppet; damage: number; blocked: boolean; push: number; age: number; /** Only taken hold of. */ grabs?: boolean }[] = [];
+  blows: { at: Vec; by: number; who: Puppet; damage: number; blocked: boolean; push: number; age: number; /** Only taken hold of. */ grabs?: boolean; /** It sent him flying. */ hurls?: boolean }[] = [];
   /** The last hit by the player. */
   last: { who: Puppet; part: number; damage: number; down: boolean; dead: boolean; age: number; /** On his arms. */ blocked?: boolean } | null = null;
   readonly shots: Shots; private dead = new Map<Puppet, number>(); private calm = new Map<Puppet, number>();
@@ -31,8 +37,8 @@ export class Fight {
   resting(q: Puppet) { return (this.calm.get(q) ?? 0) > RESTS; }
   /** Before the player's own step: tells him what there is to aim at. */
   look() { const me = this.all[0]; me.brain.foes = this.all.slice(1).filter(q => !q.dead && this.awake(q)).map(q => q.centre(3));
-    const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, down: q.state !== 'up', guarded: q.brain.fists.guards }); let best: Puppet | null = null, least = 4, n = -1; const x = me.centre(0).x, f = me.brain.facing;
-    this.all.forEach((q, i) => { if (!i || q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, d = Math.abs(u) + (u * f < 0 ? .8 : 0) + (q.state === 'up' ? 0 : .5); if (d < least) { least = d; best = q; n = i - 1; } if (this.minds[i - 1]) q.brain.rival = me.dead ? null : seen(me, true); });
+    const seen = (q: Puppet, hostile: boolean): Rival => ({ x: q.state === 'up' ? q.brain.x : q.centre(0).x, head: q.centre(4), chest: q.centre(3), belly: q.centre(2), shin: q.centre(6), hostile, down: q.state !== 'up', guarded: q.brain.fists.guards, flies: !!q.flung?.up, ahead: q.flung && q.flung.t < CATCH ? q.soon(SOON) : undefined }); let best: Puppet | null = null, least = 4, n = -1; const x = me.centre(0).x, f = me.brain.facing;
+    this.all.forEach((q, i) => { if (!i || q.dead || !this.awake(q)) return; const u = q.centre(0).x - x, away = Math.abs(u) + (u * f < 0 ? .8 : 0) + (q.state === 'up' ? 0 : .5), d = q.flung && q.flung.t < CATCH ? away * .35 : away; if (d < least) { least = d; best = q; n = i - 1; } if (this.minds[i - 1]) q.brain.rival = me.dead ? null : seen(me, true); });
     me.brain.rival = best && seen(best, !!this.minds[n]); }
   /** After the player's own step: the others, and the bullets. */
   step(dt: number) {
@@ -67,7 +73,7 @@ export class Fight {
     });
   }
   private strikes(dt: number) {
-    this.throws();
+    this.throws(); for (const [q, t] of this.tallies) t.step(dt, this.all.some(p => p !== q && p.flung?.up)); for (const q of this.tallies.keys()) if (!this.all.includes(q)) this.tallies.delete(q);
     for (const b of this.blows) b.age += dt; this.blows = this.blows.filter(b => b.age < .25);
     this.all.forEach((me, by) => {
       const { fists } = me.brain, f = me.brain.facing, { blow: spec, side } = fists; if (!spec || !fists.live || me.state !== 'up' || !this.awake(me)) { this.tips.delete(me); this.pace.delete(me); return; } const { from: root, to: tip, v: now } = me.limb(spec.leg, side, spec.knee), v = Math.max(now, this.pace.get(me) ?? 0), long = Math.hypot(tip.x - root.x, tip.y - root.y) || 1, to = { x: tip.x + (tip.x - root.x) / long * BULK, y: tip.y + (tip.y - root.y) / long * BULK }, from = spec.path === 'rising' ? { x: root.x + (to.x - root.x) * .4, y: root.y + (to.y - root.y) * .4 } : root;
@@ -75,10 +81,12 @@ export class Fight {
       this.pace.set(me, v); const was = this.tips.get(me); this.tips.set(me, to); const lines: Vec[] = spec.path === 'rising' ? [from, ...(was ? [was] : []), ...(fists.doing === 'hold' ? [root] : [])] : [from];
       let best: { q: Puppet; part: number; t: number; from: Vec } | null = null; for (const from of lines) for (const q of this.all) if (q !== me && this.awake(q) && (!by || q === this.all[0])) { const m = q.between(from, to, true); if (m && (spec.path !== 'rising' || m.part === 4 || fists.doing === 'hold') /* on its way up only the chin counts */ && (!best || m.t < best.t)) best = { q, from, ...m }; } if (!best) return;
       if (spec.flips && best.part > 4) return; if (spec.knee && best.q.state === 'up') best.part = Math.min(best.part, 1); /* up there it is the belly, whatever it brushed on the way */ else if (spec.leg && spec.path === 'straight' && spec.aim !== 'shin' && best.q.state === 'up' && best.part % 5 < 3 && best.part > 4) best.part = 0; /* so with a kick that goes up past his thigh */ if (best.q.brain.fists.slips(spec)) { best.q.brain.fists.counter = .8; return; }
-      if (spec.grabs) { const { q } = best; if (q.state !== 'up' || !q.brain.upright) return; fists.land(); this.calm.delete(q); const damage = q.grabbed(spec.damage * fists.power); this.holds.push({ by: me, q }); this.blows.push({ at: q.centre(3), by, who: q, damage, blocked: false, push: spec.push, age: 0, grabs: true }); if (!by) this.last = { who: q, part: 3, damage, down: true, dead: q.dead, age: 0, blocked: false }; return; }
+      if (spec.grabs) { const { q } = best; if (q.state !== 'up' || !q.brain.upright) return; fists.land(); this.calm.delete(q); const damage = q.grabbed(spec.damage * fists.power); this.holds.push({ by: me, q }); this.tally(me).add(damage); this.tally(q).end(); this.blows.push({ at: q.centre(3), by, who: q, damage, blocked: false, push: spec.push, age: 0, grabs: true }); if (!by) this.last = { who: q, part: 3, damage, down: true, dead: q.dead, age: 0, blocked: false }; return; }
       const { q, part, t, from: o } = best, at = { x: o.x + (to.x - o.x) * t, y: o.y + (to.y - o.y) * t }, power = fists.power * clamp(v / spec.speed, .5, 1.15), blocked = q.state === 'up' && q.brain.fists.guards && q.brain.facing !== f && (part <= 4 || spec.aim !== 'shin'); /* only what is meant for the legs goes under it */
       const a = Math.atan2(spec.lifts, 1), dir = { x: Math.cos(a) * f, y: Math.sin(a) }, push = spec.push * power; fists.touch(at); this.calm.delete(q); me.jarred(spec.leg, side, { x: -dir.x * push * .12, y: -dir.y * push * .12 });
-      const damage = q.struckBy(part, at, dir, push, spec.damage * power, blocked, spec.drives); if (spec.sweeps && !blocked) q.swept(); if (!me.brain.grounded) me.brain.bump(0, me.brain.vx * .2); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0 }); if (!by && spec.damage) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
+      const up = !!q.flung?.up, lies = q.lies, damage = q.struckBy(part, at, dir, push, spec.damage * power * (up ? SOFTER : 1), blocked, spec.drives), mine = this.tally(me); if (!blocked && spec.damage && damage) { mine.add(damage); this.tally(q).end(); }
+      if (q.state === 'up' && !q.brain.grounded && !blocked) q.brain.bump(0, f * KNOCKED * clamp(push / 60, .6, 1.4)); // out of his jump, back the way he came
+      const hurls = !!spec.hurls && !blocked && !lies && mine.hits > 1, go = hurls ? spec.hurls! : JUGGLES, k = clamp(power, .8, 1.1); if (hurls || up) q.fling({ x: go.x * f * k, y: go.y * k }, hurls ? -f * (spec.steep ? 4 : 2.5) : -f); if (spec.sweeps && !blocked) q.swept(); if (!me.brain.grounded) me.brain.bump(0, me.brain.vx * .2); this.blows.push({ at, by, who: q, damage, blocked, push, age: 0, hurls }); if (!by && spec.damage) this.last = { who: q, part, damage, down: q.state === 'down', dead: q.dead, age: 0, blocked };
     });
   }
   /** Nobody walks through anybody: they stop at each other, and at a run he knocks the other one back. */

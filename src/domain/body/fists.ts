@@ -10,7 +10,7 @@ import { bend, moved } from './figure';
 import { leaned } from './trunk';
 
 /** The one he is up against, by the places to aim for. */
-export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; down: boolean; guarded: boolean }
+export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; down: boolean; guarded: boolean; /** Sent flying: still in the air. */ flies?: boolean; /** And where he will be a moment from now: there one can dash after him. */ ahead?: number }
 /** A beginner needs this many times as long for a blow, a master the second; and what is behind it, the same way. */
 const SLOW = [1.35, .8], FORCE = [.75, 1.15];
 /** Where the hands are held, from the shoulders: ready, and close before the face; the one in front first. */
@@ -82,7 +82,7 @@ export class Fists extends Fighter {
       const w = cocks * (1 - back), dx = o.stands ? (p.ankles[stand].x - q.pelvis.x) * (s.knee ? .3 : s.front ? .35 : s.sweeps ? .15 : .75) * w + (s.knee ? f * .14 * there : 0) : 0; q = moved(q, dx - (s.sweeps ? f * .06 * w : 0) + (s.knee || s.sweeps || !o.stands ? 0 : f * (s.aim === 'shin' ? .05 : .15) * there - f * .07 * wound) /* back first, then the hips go through with it */, s.sweeps && o.stands ? -.2 * w : o.stands && !s.knee ? -.05 * wound + .02 * there : 0); if (o.stands && !s.knee && !s.sweeps) { const up = .07 * there, a = p.ankles[stand]; p = { ...p, ankles: p.ankles.map((v, i) => i === stand ? { x: a.x + f * .04 * there, y: a.y + up } : v), soles: p.soles.map((v, i) => i === stand ? v - .6 * there : v) }; } // up on the ball of that foot; his weight goes over the other foot
       if (o.stands) { q.ankles[stand] = { ...p.ankles[stand] }; q.soles[stand] = p.soles[stand]; const h = q.hips[stand], a = q.ankles[stand], over = Math.hypot(h.x - a.x, h.y - a.y) - LEG * .995; if (over > 0) q = { ...moved(q, 0, -over), ankles: q.ankles }; [q.knees[stand], q.ankles[stand]] = bend(q.hips[stand], p.ankles[stand], SIZE.thigh, SIZE.shin, 1, f); }
       const h = q.hips[side], home = p.ankles[side], chamber = s.knee ? { x: h.x - f * .3, y: h.y - .64 } /* far behind him, and up through the middle */ : s.front ? { x: h.x + f * .36, y: h.y - .14 } /* the knee nearly at his chest */ : { x: h.x + f * (s.aim === 'shin' ? .2 : .26), y: h.y - (s.aim === 'shin' ? .55 : s.aim === 'belly' ? .18 : .34) };
-      if (goes < .5) this.to = this.toward(h, f, s, o.rival, s.knee ? SIZE.thigh : LEG * .985, s.knee ? 40 : s.aim === 'shin' ? -52 : 4, s.knee ? [28, 62] : s.aim === 'head' ? [0, 74] : [o.stands ? -64 : -50, 28]);
+      if (goes < .5) this.to = this.toward(h, f, s, o.rival, s.knee ? SIZE.thigh : LEG * .985, s.knee ? 40 : s.aim === 'shin' ? -52 : 4, s.knee ? [28, 62] : s.steep ? [54, 80] : s.aim === 'head' ? [0, 74] : [o.stands ? -64 : -50, 28]);
       const through = !s.sweeps && o.stands; if (through) this.spot = null; else this.stop_(h, f, .09); // a kick goes on through him, until the leg is straight
       const end = { x: h.x + this.to.x - (s.knee ? f * .13 : 0), y: h.y + this.to.y - (s.knee ? .4 : 0) }, at = back ? back < .5 ? mix(end, chamber, smooth(back * 2)) : mix(chamber, home, smooth(back * 2 - 1)) : mix(mix(home, chamber, cocks), end, goes);
       [q.knees[side], q.ankles[side]] = bend(h, at, SIZE.thigh, SIZE.shin, 1, f); const shin = Math.atan2((q.ankles[side].x - q.knees[side].x) * f, q.knees[side].y - q.ankles[side].y); q.soles[side] = lerp(p.soles[side], shin * .85 + .1, w);
@@ -122,7 +122,7 @@ export class Fists extends Fighter {
   private stop_(root: Vec, f: Facing, short: number) { if (!this.spot) return; this.to = { x: this.spot.x - root.x - f * short, y: this.spot.y - root.y }; this.spot = null; }
   /** From shoulder or hip to where it should land: a little into him, as far as the limb goes. */
   private toward(root: Vec, f: Facing, s: Blow, rival: Rival | null, most: number, level: number, range: number[]): Vec {
-    const to = rival && (rival.x - root.x) * f > 0 && Math.abs(rival.x - root.x) < 1.7 ? rival.down ? rival.chest : rival[s.aim] : null, a = to ? clamp(Math.atan2(to.y - root.y, Math.max(.05, (to.x - root.x) * f)) / RAD, range[0], range[1]) : level;
+    const to = rival && (rival.x - root.x) * f > 0 && Math.abs(rival.x - root.x) < 1.7 ? rival.down ? rival.chest : rival[s.aim] : null, a = to ? clamp(Math.atan2(to.y - root.y, Math.max(.05, (to.x - root.x) * f)) / RAD, range[0], rival!.flies ? 82 : range[1]) : s.steep ? 68 : level;
     const r = rotate(to ? clamp(Math.hypot(to.x - root.x, to.y - root.y) + .08, most * (s.leg && !s.knee && !s.sweeps ? .93 : .6), most) : most, 0, a * RAD); return { x: r.x * f, y: r.y };
   }
 }

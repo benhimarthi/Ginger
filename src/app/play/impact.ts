@@ -96,10 +96,10 @@ export class Impact {
     this.chips = this.chips.filter(c => c.age < FLIES); for (const m of this.slams) m.age += dt; this.slams = this.slams.filter(m => m.age < SHOWS);
     for (const b of fight.blows) if (!b.age) {
       if (b.grabs) { this.reeling.set(b.who, 0); this.thrown.add(b.who); continue; } // he only takes hold of him
-      const by = fight.all[b.by], tip = this.end(by), way = Math.sign(b.at.x - by.centre(0).x) || 1, k = weight(b.push), seed = ++this.count, at = { ...(tip ?? b.at) }; this.feel(b.push, way, b.blocked);
-      this.marks.push({ at, age: 0, blocked: b.blocked, way, weight: k, seed, great: k > GREAT && !b.blocked, from: { x: by.centre(3).x, y: at.y }, by, tip, who: b.who, head: Math.abs(b.at.y - b.who.pose().head.y) < .24 }); this.landed.set(by, 0); this.reeling.set(b.who, 0);
+      const by = fight.all[b.by], tip = this.end(by), way = Math.sign(b.at.x - by.centre(0).x) || 1, k = weight(b.push), great = !b.blocked && (k > GREAT || !!b.hurls), seed = ++this.count, at = { ...(tip ?? b.at) }; this.feel(b.push, way, b.blocked);
+      this.marks.push({ at, age: 0, blocked: b.blocked, way, weight: k, seed, great, from: { x: by.centre(3).x, y: at.y }, by, tip, who: b.who, head: Math.abs(b.at.y - b.who.pose().head.y) < .24 }); this.landed.set(by, 0); this.reeling.set(b.who, 0);
       for (let i = 0; i < Math.round(CHIPS * k ** 1.5); i++) { const a = lerp(-.5, .8, uneven(seed, i + 40)), v = lerp(2, 6, uneven(seed, i + 60)) * (.6 + .4 * k); this.chips.push({ at: { ...at }, v: { x: Math.cos(a) * v * way, y: Math.sin(a) * v + .8 }, r: lerp(.018, .04, uneven(seed, i + 80)), turn: a, age: 0 }); }
-      if (k > GREAT && !b.blocked) for (let i = 0; i < STONES; i++) { const x = b.who.centre(0).x + lerp(-1.3, 1.3, (i + uneven(seed, i)) / STONES), y = floor(x, at.y + .3); if (Number.isFinite(y)) this.chips.push({ at: { x, y: y + .04 }, v: { x: lerp(-1, 1, uneven(seed, i + 20)) + way, y: lerp(2, 4.2, uneven(seed, i + 30)) }, r: lerp(.02, .055, uneven(seed, i + 50) ** 2), turn: i, age: 0 }); }
+      if (great) for (let i = 0; i < STONES; i++) { const x = b.who.centre(0).x + lerp(-1.3, 1.3, (i + uneven(seed, i)) / STONES), y = floor(x, at.y + .3); if (Number.isFinite(y)) this.chips.push({ at: { x, y: y + .04 }, v: { x: lerp(-1, 1, uneven(seed, i + 20)) + way, y: lerp(2, 4.2, uneven(seed, i + 30)) }, r: lerp(.02, .055, uneven(seed, i + 50) ** 2), turn: i, age: 0 }); }
       if (k > .6 && by.state === 'up' && by.brain.grounded) { const p = by.pose(), i = by.brain.fists.blow?.leg ? 1 - by.brain.fists.side : p.ankles[0].x * way < p.ankles[1].x * way ? 0 : 1; stirs(p.ankles[i].x, p.ankles[i].y, k); }
     }
     this.dashes = this.marks.flatMap(m => m.blocked ? [] : hairs(m, m.head, m.who.pose()));

@@ -89,7 +89,7 @@ const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
-const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
+const FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
 /** Holding the button of the hook longer than this is aiming, s. */
 /** From this mastery on he keeps his feet, however far the hook drags him. */
@@ -191,6 +191,8 @@ const GAP_TIME = .75, GAP_RISE = .67;
 const FEET = .12, FLOAT = .85;
 /** Charge from which it goes headlong into a roll, if it also gets this high, m, and there is this much to take up on landing, m/s. */
 /** From the front foot to the back one after a kick, and what he leaves between himself and the other one, m. */
+/** A dash after somebody ends so far before him, m. */
+const SHORT = .85;
 const STRIDE = .62, ROOM_LEFT = .9;
 /** From what speed on he slides when a blow lands on his guard, m/s, and how fast the ground stops him, m/s². */
 const SKIDS = 1.9, STOPS = 6;
@@ -508,7 +510,7 @@ export class Body {
     if (input.flip && this.fighting) { input.flip = false; const way = this.wants * f > .3 ? 'in' : 'back'; if (fists.dodge(way)) this.drive(f * (way === 'in' ? 1.2 : -3)); }
     if (this.pushed && this.skidBack(dt)) return this.vx * f < 0;
     if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
-    const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && Math.abs(r!.belly.y - this.height.x) < 1;
+    const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && (r!.flies || Math.abs(r!.belly.y - this.height.x) < 1);
     // A kick ends in a step: the foot comes down ahead, and the body goes after it. How far depends on the room the other one leaves.
     if (!spec || fists.doing !== 'recover') this.onto = null;
     else if (spec.leg && spec.steps && this.onto === null) {
@@ -542,7 +544,7 @@ export class Body {
   sag() { if (this.grounded) this.absorb = 1; }
   private fistsOn(dt: number) {
     if (this.turn_ instanceof Flip && this.fists.blow?.flips) { this.input.strike = this.input.kick = this.input.shove = false; this.fists.pace = 1; this.fists.step(dt); return; } // the flip has the body, the kick is in it
-    const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick; let asks: Press | null = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (this.skidding && Math.abs(this.pushed) > 1.2) asks = null; if (!this.mayFight) { fists.rest(dt); return; }
+    const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick; let asks: Press | null = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (this.skidding && Math.abs(this.pushed) > 1.2) asks = null; if (this.chasing || this.after > 0) this.saved = asks ?? this.saved; if (!this.mayFight) { if (!this.turn_) this.saved = null; fists.rest(dt); return; } if (this.after > 0) asks = null; else { asks ??= this.saved; this.saved = null; }
     const d = r ? (r.x - this.x) * this.facing : 9; const covers = input.guard || this.skidding && this.guarded || this.alert && !shoves && this.wants * this.facing < .05; if ((asks || covers) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
     if (asks) fists.press(asks); if (both) fists.press('kick'); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
     this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: covers, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, high: input.up && this.grounded && (asks !== 'kick' || this.open(-this.facing, 1.9)), low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) });
@@ -688,7 +690,7 @@ export class Body {
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
     if (this.carried && !this.move && this.grounded) this.spring();
     if (this.turn_) { this.flipOn(this.turn_, dt); return; }
-    if (this.tap.ask) this.dash();
+    if (this.after > 0) this.chase(dt); if (this.tap.ask) this.dash();
     if (this.flipAsk) this.somersault();
     if (!this.move && !this.turn_) this.overEdge();
     if (!this.move && !this.turn_) this.tackle();
@@ -1726,6 +1728,7 @@ export class Body {
     tap.t += dt; tap.ask = Math.max(0, tap.ask - dt);
     if (!way) return;
     const second = way === tap.way && tap.t < DOUBLE && !tap.twice;
+    if (way > 0 && this.rival?.ahead !== undefined && (this.rival.ahead - this.x) * this.facing > 0) { tap.way = 0; tap.ask = 0; this.after = .5; return; }
     if (!second && this.waits[way > 0 ? 'forth' : 'back']) return;
     tap.twice = second; tap.way = way; tap.t = 0; tap.ask = .15;
     if (!tap.twice || !(on instanceof Dash) || on.way !== way) return;
@@ -1745,6 +1748,18 @@ export class Body {
     if (this.roomToRoll()) { this.turn_ = null; this.lastVx = this.vx; this.dive(lead, 2, 'sprint', true); return; }
     this.vx = v; if (on) this.pushOn(on, ON);
   }
+  /** He has sent somebody flying the way he looks: a dash catches up with him, and costs nothing. */
+  private get chasable() { const { rival: r, facing: f } = this; return r?.ahead !== undefined && (r.ahead - this.x) * f > SHORT + .4 && !this.armed && !this.gun.drawn && !this.turn_; }
+  /** For so long he still means to, s: first his leg has to come home. */
+  private after = 0;
+  get chasing() { return this.turn_ instanceof Dash && this.turn_.chases; }
+  private chase(dt: number) {
+    this.after -= dt; const { fists } = this; if (fists.busy && !(fists.doing === 'recover' && fists.part > .5)) return; this.after = 0; if (!this.chasable) return; // near enough already
+    if (!this.grounded || this.sliding || this.move || this.jumpT >= 0) return; const f = this.facing, far = this.clear(f, Math.min(CHASE.far, (this.rival!.ahead! - this.x) * f - SHORT)); if (far < .4) return;
+    this.fists.stop(); const on = this.turn_ = new Dash(this.pose, 1, this.footwork.foremost, { ...CHASE, far }, Math.max(0, this.vx * f), .7, this.ground); on.twice = on.chases = true; this.absorb = this.driven = 0; this.climbAsk = this.onward = false;
+  }
+  /** What he pressed during that dash comes as soon as he is there. */
+  private saved: Press | null = null;
   private dash() {
     const { tap, facing: f } = this, way = tap.way as 1 | -1, along = this.vx * f;
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.stun > .3 || Object.keys(this.reach).length) return;

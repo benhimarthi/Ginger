@@ -51,6 +51,7 @@ const SPARE = .06;
 const OFF_IT = .12;
 
 /** N·s / 60 of blows that add up to knock him down: three good punches, or two kicks. */
+const /** Sent flying: how much of it is left each time he is hit again up there, and how the air slows him down, 1/s. */ LESS = .8, DRAG = 1.6;
 const FLOORS = 34; /** What a blow does to where he stands, m/s for each N·s. */
 /** How stiffly whoever is picked up is held at the hips, 1/s, how strong the one who lifts is, N, and what everything falls with. */
 const HOIST = 15, ARMS = 3400, /** N/m */ RESTS = 4200, GRAVITY_ = 10.5;
@@ -311,6 +312,24 @@ export class Puppet {
   }
   /** His feet are gone from under him: down on one knee. */
   swept() { if (this.state === 'up') { this.knee = Math.max(this.knee, .9); this.brain.fists.hurt(.6); this.brain.sag(); } }
+  /** Sent flying by the last blow of a combination: how long ago, s, how often he was hit again up there, and whether he still is. */
+  flung: { t: number; again: number; up: boolean } | null = null;
+  /** All of him goes off at that speed, turning over backwards. */
+  fling(v: Vec, spin: number) {
+    if (this.state !== 'down') this.fall(0); const again = this.flung?.up ? this.flung.again + 1 : 0, k = LESS ** again / this.brain.heavy ** .5, c = this.centre(1), on = this.parts.filter((_, i) => !this.off(i)), mean = on.reduce((a, q) => { const u = q.getLinearVelocity(); return { x: a.x + u.x / on.length, y: a.y + u.y / on.length }; }, { x: 0, y: 0 });
+    for (const q of on) { const p = q.getWorldCenter(), u = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x * k + (u.x - mean.x) * .3 - spin * (p.y - c.y), y: v.y * k + (u.y - mean.y) * .3 + spin * (p.x - c.x) }); q.setAngularVelocity(q.getAngularVelocity() * .3 + spin); }
+    this.flung = { t: 0, again, up: true }; this.timer = this.quiet = 0; this.last.result = 'sent flying';
+  }
+  /** On the ground, all of him. */
+  get lies() { const c = this.centre(1); return this.state === 'down' && c.y - this.ground(c.x) < .45; }
+  /** Where he will be in so many seconds, if nothing stops him. */
+  soon(secs: number) { return this.centre(0).x + (this.flung?.up ? this.going * (1 - Math.exp(-DRAG * secs)) / DRAG : 0); }
+  /** Fast at first, then the air slows him down, so that he can be caught. */
+  private fly(dt: number) {
+    const s = this.flung; if (!s) return; s.t += dt; if (this.state !== 'down') { this.flung = null; return; } if (!s.up) return;
+    const c = this.centre(1); if (s.t > .15 && c.y - this.ground(c.x) < .45) { s.up = false; return; }
+    this.parts.forEach((q, i) => { if (this.off(i)) return; const u = q.getLinearVelocity(); q.setLinearVelocity({ x: u.x * Math.exp(-DRAG * dt), y: u.y }); });
+  }
   /** Somebody has hold of him, and throws him. */
   grabbed(hurts: number) { const damage = Math.round(hurts / this.brain.heavy ** .5); this.unhurt = 0; this.health = Math.max(0, this.health - damage); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; this.fall(0); this.last.result = 'thrown'; return damage; }
   /** Held at the hips, there: all the rest of him hangs from that. */
@@ -539,7 +558,7 @@ export class Puppet {
     const b = this.brain;
     this.timer += dt; b.recharge(dt);
     this.burn(dt); this.struck = this.ripped = null;
-    if (this.state === 'down') this.lie(dt);
+    this.fly(dt); if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
         Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, nade: false, tossing: false });
@@ -726,7 +745,7 @@ export class Puppet {
     this.brain.drift((p.x - g.x) * (1 - s) * 7 * dt);
     const chest = this.parts[3].getAngle(), off = Math.hypot(p.x - g.x, p.y - g.y);
     this.lost = off > .4 || Math.abs(wrap(chest - this.goals[3].ang)) > 1.5 ? this.lost + dt : 0;
-    if (this.lost > (this.braced > 0 ? .5 : .12)) this.fall(0);
+    if (this.lost > (this.braced > 0 || this.brain.chasing ? .5 : .12)) this.fall(0);
   }
 
   /** Down: limp, but still a living body. It curls up a little and brings the arms in. */

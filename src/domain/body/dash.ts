@@ -36,6 +36,8 @@ export class Dash {
   speed: number;
   /** The second, longer push: so fast that it leaves shadows. */
   twice = false;
+  /** After somebody he has sent flying. */
+  chases = false;
   /** Still gathering when it was pushed on. */
   private waiting = false;
   constructor(pose: Pose, /** 1 = forwards, -1 = backwards. */ readonly way: 1 | -1, readonly lead: number, burst: Burst, speed: number, private leave: number, private ground: Ground) {
