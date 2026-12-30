@@ -10,9 +10,9 @@ import { uneven } from './uneven';
 /** A dash: from the thick end to the point. */
 export interface Dash { a: Vec; b: Vec; w: number }
 /** From what speed on, m/s; how long for each m/s, and at most, m. */
-const FROM = 1.8, LONG = .034, MOST = .34;
+const FROM = 1.8, LONG = .022, MOST = .2;
 /** One for so much of an edge, m; how wide, m; how far inside some begin, m; drawn anew so often, s; and how quickly the speed is followed, 1/s. */
-const EVERY = .021, WIDE = .026, INSIDE = .05, REDRAWN = .035, FOLLOWS = 90;
+const EVERY = .03, WIDE = .024, INSIDE = .05, REDRAWN = .035, FOLLOWS = 90;
 
 interface Shape { a: Vec; b: Vec; ra: number; rb: number }
 type What = 'legs' | 'arms' | 'trunk';
@@ -37,13 +37,13 @@ export class Smear {
     now.forEach(([, , s], i) => { const o = was[i][2], v = this.speeds[i]; for (const e of ['a', 'b'] as const) { v[e].x += clamp((s[e].x - o[e].x) / dt - v[e].x, -30, 30) * k; v[e].y += clamp((s[e].y - o[e].y) / dt - v[e].y, -30, 30) * k; } this.fastest = Math.max(this.fastest, Math.hypot(v.a.x, v.a.y), Math.hypot(v.b.x, v.b.y)); });
   }
   /** `of`: which parts, or all of them. */
-  dashes(of?: (what: What, side: 0 | 1) => boolean): Dash[] {
+  dashes(of?: (what: What, side: 0 | 1) => boolean, /** Only what is faster than that, m/s. */ least = FROM): Dash[] {
     const out: Dash[] = [], drawn = Math.floor(this.time / REDRAWN);
     this.last?.forEach(([what, side, { a, b, ra, rb }], n) => {
       if (of && !of(what, side)) return; const v = this.speeds[n], l = Math.hypot(b.x - a.x, b.y - a.y), u = l ? { x: (b.x - a.x) / l, y: (b.y - a.y) / l } : { x: 1, y: 0 }, seed = drawn * 17 + n * 3.7;
       /** At `t` along it, on the edge that looks that way. */
       const dash = (t: number, nx: number, ny: number, i: number) => {
-        const vx = lerp(v.a.x, v.b.x, t), vy = lerp(v.a.y, v.b.y, t), speed = Math.hypot(vx, vy); if (speed < FROM) return;
+        const vx = lerp(v.a.x, v.b.x, t), vy = lerp(v.a.y, v.b.y, t), speed = Math.hypot(vx, vy); if (speed < least) return;
         const dx = -vx / speed, dy = -vy / speed, on = nx * dx + ny * dy; if (on < -.12) return; // that side goes ahead: clean
         const r = lerp(ra, rb, t), pick = uneven(seed, i), tuft = .5 + .5 * Math.sin(i * .9 + drawn * 2.1), long = Math.min(MOST, (speed - FROM * .6) * LONG) * lerp(.22, 1, pick ** 2) * lerp(.45, 1.1, tuft) * lerp(.55, 1, clamp(on, 0, 1)), x = lerp(a.x, b.x, t) + nx * r, y = lerp(a.y, b.y, t) + ny * r, into = INSIDE * uneven(seed, i + 300) ** 2 * clamp(on, 0, 1) + .006;
         out.push({ a: { x: x - dx * into, y: y - dy * into }, b: { x: x + dx * long, y: y + dy * long }, w: WIDE * lerp(.55, 1.25, uneven(seed, i + 600)) * clamp(speed / 5, .5, 1) });

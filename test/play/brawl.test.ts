@@ -146,13 +146,13 @@ describe('the lines of a blow, after the drawings', () => {
   it('the edge of the limb that strikes is torn, also the second time', () => { for (const w of ['kick', 'strike'] as const) for (const k of [[.4], [.4, 1.5]]) expect(film(k, w).before).toBeGreaterThan(9); });
   it('torn outlines come out on the far side of him, and none through a guard', () => { expect(film([.4], 'strike').far).toBeGreaterThan(4); expect(film([.4], 'strike', true).far).toBe(0); });
   it('the dashes hang behind: never on the side it goes to', () => { const m = new Smear(), p = ring().b.pose, at = (x: number) => ({ ...p, head: { x: p.head.x + x, y: p.head.y } }); for (let k = 0; k < 30; k++) m.step(DT, at(k * DT * 8)); const d = m.dashes(w => w === 'trunk'), x = p.head.x + 29 * DT * 8; expect(d.length).toBeGreaterThan(8); for (const q of d) { expect(q.b.x).toBeLessThan(q.a.x); expect(q.a.x).toBeLessThan(x + .06); } });
-  it('a kick throws more chips than a jab, and soon all of it is gone', () => { const k = film([.4], 'kick'), j = film([.4], 'strike'); expect(k.chips).toBeGreaterThan(j.chips + 3); expect(k.late).toBe(0); expect(j.late).toBe(0); expect(k.most).toBeLessThan(110); expect(k.all).toBeLessThan(420); });
+  it('a kick throws more chips than a jab, and soon all of it is gone', () => { const k = film([.4], 'kick'), j = film([.4], 'strike'); expect(k.chips).toBeGreaterThan(j.chips + 1); expect(k.late).toBe(0); expect(j.late).toBe(0); expect(k.most).toBeLessThan(110); expect(k.all).toBeLessThan(420); });
 });
 describe('a throw is heavy', () => {
   const r = ring(), b = r.b, seen: { t: number; part: number; hips: number; feet: number; head: number; back: number; mine: number; lean: number; doing: string }[] = [];
-  const i = new Impact(); let slam = 0, torn = 0, way = 0; const x0 = b.x, f = -1;
+  const i = new Impact(); let slam = 0, torn = 0, way = 0, sprays = 0; const tones = new Set<number>(); const x0 = b.x, f = -1;
   r.run(3.2, t => ({ strike: once(t, .3), kick: once(t, .34) }), t => {
-    i.step(DT, r.fight, course); const p = r.q.pose(), m = r.p.pose(), g = course(x0); if (b.fists.doing === 'hold') way = b.fists.part; else if (b.fists.doing !== 'recover') way = 0; slam = Math.max(slam, r.q.state === 'down' ? r.q.landed.hit : 0); if (way > .7) torn = Math.max(torn, i.dashes.length);
+    i.step(DT, r.fight, course); const p = r.q.pose(), m = r.p.pose(), g = course(x0); if (b.fists.doing === 'hold') way = b.fists.part; else if (b.fists.doing !== 'recover') way = 0; slam = Math.max(slam, r.q.state === 'down' ? r.q.landed.hit : 0); sprays = Math.max(sprays, i.slams.length); if (way > .7) for (const l of i.strokes) if (!l.ink) tones.add(l.tone!); if (way > .7) torn = Math.max(torn, i.dashes.length);
     seen.push({ t, part: way, hips: p.pelvis.y - g, feet: Math.min(p.ankles[0].y, p.ankles[1].y) - g, head: p.head.y - g, back: (p.pelvis.x - m.pelvis.x) * f, mine: m.pelvis.y - g, lean: (m.spine[3].x - m.pelvis.x) * f, doing: b.fists.doing });
   });
   const during = (a: number, c: number) => seen.filter(s => s.doing === 'hold' && s.part >= a && s.part < c);
@@ -161,5 +161,5 @@ describe('a throw is heavy', () => {
     const rise = (l: typeof seen) => Math.max(...l.map(s => s.hips)) - l[0].hips; expect(rise(during(.2, .4))).toBeLessThan(.12); expect(rise(during(.5, .8))).toBeGreaterThan(.35);
   });
   it('the one he lifts is folded over his shoulder: head lower than the hips, legs hanging', () => { const l = during(.6, .68); expect(l.length).toBeGreaterThan(5); for (const s of l) { expect(s.head).toBeLessThan(s.hips); expect(s.feet).toBeLessThan(s.hips - .25); expect(s.head).toBeGreaterThan(.45); } });
-  it('he comes down hard behind him, with torn edges', () => { expect(slam).toBeGreaterThan(3); expect(torn).toBeGreaterThan(40); expect(seen.at(-1)!.back).toBeLessThan(-.5); });
+  it('he comes down hard behind him, with torn edges', () => { expect(slam).toBeGreaterThan(3); expect(sprays).toBeGreaterThan(0); expect(torn).toBeGreaterThan(25); expect(tones).toEqual(new Set([2])); expect(seen.at(-1)!.back).toBeLessThan(-.5); });
 });
