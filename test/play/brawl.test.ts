@@ -58,7 +58,7 @@ it('a dodge at the right moment: the punch goes past, and his answer is harder',
   const a = jab(false), b = jab(true); expect(a.hits.filter(h => h.by)).toHaveLength(1); expect(b.hits.filter(h => h.by)).toHaveLength(0); expect(b.p.health).toBe(100); expect(b.b.x).toBeGreaterThan(a.b.x);
 });
 it('Flip is only a dodge when there is somebody to fight', () => { const r = ring({ gap: 1.2, mind: new Sparring(0, 5) }); r.run(.3, () => ({})); expect(r.b.fighting).toBe(true); const far = ring({ gap: 6 }); far.run(.3, () => ({})); expect(far.b.fighting).toBe(false); let flips = false; far.run(1, t => ({ flip: once(t, .4) }), () => { flips ||= far.b.flipping; }); expect(flips).toBe(true); });
-it('the partner uses the new moves too', () => { const seen = new Set<string>(); for (const seed of [3, 44, 505, 9, 77, 8, 21, 60, 16]) { const r = ring({ gap: 1.2, mind: new Sparring(.8, seed) }); r.run(12, t => ({ strike: Math.round(t / DT) % 130 === 0, guard: t % 3 > 1.5 }), () => { seen.add(r.q.brain.fists.move ?? ''); if (r.q.brain.fists.doing === 'dodge') seen.add('dodge'); }); } for (const m of ['hook', 'knee', 'crown', 'throw', 'dodge']) expect([...seen]).toContain(m); });
+it('the partner uses the new moves too', () => { const seen = new Set<string>(); for (const seed of [3, 44, 505, 9, 77, 8, 21, 60, 16, 7, 18]) { const r = ring({ gap: 1.2, mind: new Sparring(.8, seed) }); r.run(12, t => ({ strike: Math.round(t / DT) % 130 === 0, guard: t % 3 > 1.5 }), () => { seen.add(r.q.brain.fists.move ?? ''); if (r.q.brain.fists.doing === 'dodge') seen.add('dodge'); }); } for (const m of ['hook', 'knee', 'crown', 'throw', 'dodge']) expect([...seen]).toContain(m); });
 it('kicks from the sheets: high to the head after two punches, a sweep that takes his legs, a flying one, a leaping uppercut', () => {
   const chain = ring(); chain.run(1.6, t => ({ strike: once(t, .3, .5), kick: once(t, .8) })); expect(chain.hits).toHaveLength(3); expect([3, 4]).toContain(chain.hits[2].part); expect(chain.p.state).toBe('up');
   const sweep = ring({ gap: 1 }); let low = 9; sweep.run(.6, () => ({ crouch: true })); const tall = sweep.q.centre(0).y; sweep.run(1.4, t => ({ crouch: true, kick: once(t, .7) }), () => { low = Math.min(low, sweep.q.centre(0).y); }); expect(sweep.hits).toHaveLength(1); expect(sweep.hits[0].part).toBeGreaterThan(4); expect(tall - low).toBeGreaterThan(.12); expect(sweep.q.state).toBe('up');
@@ -79,7 +79,7 @@ describe('he covers himself without being told', () => {
     const s = alive(); s.run(.4, () => ({ move: -.4 })); expect(s.b.fists.guards).toBe(false);
   });
   it('punch after punch: at last his guard breaks, the next one lands, and later he blocks again', () => {
-    const r = alive(); let broke = 0; r.run(9, () => ({}), t => { face(r); r.q.brain.input.move = r.b.x - r.q.brain.x > .95 ? .5 : 0; jabs(r, t, 'strike', ...(t < 6 ? Array.from({ length: 16 }, (_, i) => .4 + i * .35) : [])); if (!broke && r.b.fists.broken > 0) broke = t; });
+    const r = alive(); let broke = 0; r.run(15, () => ({}), t => { face(r); r.q.brain.input.move = r.b.x - r.q.brain.x > .95 ? .5 : 0; jabs(r, t, 'strike', ...(t < 11 ? Array.from({ length: 30 }, (_, i) => .4 + i * .35) : [])); if (!broke && r.b.fists.broken > 0) broke = t; });
     expect(broke).toBeGreaterThan(1); expect(r.hits.some(h => h.t > broke && !h.blocked && h.damage > 5)).toBe(true); if (r.p.state === 'up') expect(r.b.fists.shield).toBeGreaterThan(.5);
   });
   it('nobody after him: his hands stay down', () => { const r = ring(); r.run(1, () => ({})); expect(r.b.fists.doing).toBe('rest'); });
@@ -104,7 +104,7 @@ describe('nobody fights on the spot', () => {
 describe('he stays up while he fights his way along', () => {
   for (const [what, every] of [['kick', .5], ['kick', .8], ['strike', .3], ['strike', .7]] as ['kick' | 'strike', number][]) it(`${what} every ${every} s, on the flat, up the stairs and down the slope: his hips never sink`, () => {
     const p = new Puppet(course, 0, [], SLABS), b = p.brain; b.control = .5; b.place(0, 1, .95); let least = 9;
-    for (let k = 0; k < 120 * 14; k++) { Object.assign(b.input, IDLE, { [what]: k > 60 && (k - 60) % Math.round(every * 120) === 0 }); p.step(DT); const down = (b as unknown as { footwork: Feet }).footwork.planted; if (b.grounded && down.length) least = Math.min(least, b.pose.pelvis.y - Math.min(...down.map(q => course(q.x)))); }
+    for (let k = 0; k < 120 * 14; k++) { Object.assign(b.input, IDLE, { [what]: k > 60 && (k - 60) % Math.round(every * 120) === 0 }); b.fists.winded = 0; /* this is about his legs, not his breath */ p.step(DT); const down = (b as unknown as { footwork: Feet }).footwork.planted; if (b.grounded && down.length) least = Math.min(least, b.pose.pelvis.y - Math.min(...down.map(q => course(q.x)))); }
     expect(p.state).toBe('up'); expect(b.x).toBeGreaterThan(3.5); expect(least).toBeGreaterThan(.7);
   });
 });

@@ -35,11 +35,11 @@ export class Fists extends Fighter {
   /** Whatever comes from the front meets his arms. */
   get guards() { return this.close > .55 && this.doing === 'guard'; }
   /** Something else has the body: the hands come down. */
-  rest(dt: number) { this.stop(); this.swung = false; this.up = Math.max(0, this.up - dt / .15); this.close = 0; }
+  rest(dt: number) { this.stop(); this.breathe(dt); this.swung = false; this.up = Math.max(0, this.up - dt / .15); this.close = 0; }
   /** After the rest of the body has found its pose. `stands`: with the ground under him. */
   pose(dt: number, p: Pose, o: { skill: number; heavy: number; guard: boolean; arms: readonly boolean[]; lead: 0 | 1; low: boolean; into: boolean; high: boolean; stands: boolean; rival: Rival | null; floor(x: number): number }): Pose {
     const f = p.facing, was = this.doing, had = this.move; this.guard = o.guard; this.low = o.low && o.stands; this.into = o.into; this.up_ = o.high; this.air = !o.stands; this.pace = lerp(SLOW[0], SLOW[1], o.skill) * o.heavy ** .25; if (!this.busy && this.up < .1) this.lead = o.lead;
-    this.step(dt); this.ago += dt; this.swung = this.doing === 'strike' && was !== 'strike';
+    this.flying = !!o.rival?.flies; this.step(dt); this.ago += dt; this.swung = this.doing === 'strike' && was !== 'strike';
     if (this.doing === 'wind' && (was !== 'wind' || had !== this.move)) {
       const b = this.blow!; let side = (b.leg ? b.front ? this.ago < 2.5 ? 1 - this.kicked : o.lead : 1 - o.lead : b.front ? this.lead : 1 - this.lead) as 0 | 1; if (!b.leg && !o.arms[side]) side = (1 - side) as 0 | 1; if (!b.leg && !o.arms[side]) { this.stop(); return p; }
       const root = b.leg ? p.hips[side] : p.shoulders[side], end = b.leg ? p.ankles[side] : this.last?.[side] ?? p.hands[side]; this.side = side; if (b.leg) { this.kicked = side; this.ago = 0; } this.from = { x: (end.x - root.x) * f, y: end.y - root.y }; this.power = lerp(FORCE[0], FORCE[1], o.skill) * this.strong; this.spot = null;
@@ -63,6 +63,7 @@ export class Fists extends Fighter {
       if (doing === 'hold') this.holding = { x: p.pelvis.x + f * heaves.at.x, y: Math.min(p.ankles[0].y, p.ankles[1].y) - SIZE.foot.height + heaves.at.y };
     }
     this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
+    this.puffs = clamp(this.puffs + (this.winded > .25 && !this.flying && !this.busy && doing !== 'hurt' && doing !== 'dodge' ? dt / .25 : -dt / .2), 0, 1); const puffs = smooth(this.puffs) * (1 - .6 * c), heaving = Math.sin(this.winded * 9); if (puffs) q = leaned(q, (.36 + .06 * heaving) * puffs, .16 * puffs); // out of breath, bent over it
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, back = this.slip === 'back'; q = moved(leaned(q, (back ? -.42 : .62) * w, (back ? -.1 : .1) * w), -f * (back ? .12 : -.04) * w, (back ? -.05 : -.24) * w);
       if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], p.ankles[i], SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
@@ -91,7 +92,7 @@ export class Fists extends Fighter {
     // The shoulder behind the fist comes forward, the other one goes back.
     const turn = s && !s.leg && !s.both ? (-.5 * wound + there) * (s.path === 'round' ? .12 : .075) : 0, ahead = s && !s.leg ? side : this.lead, twist = [0, 1].map(i => f * (i === ahead ? 1 : -1) * (turn || .025 * k)); q.shoulders = q.shoulders.map((v, i) => ({ x: v.x + twist[i], y: v.y })); q.elbows = q.elbows.map((v, i) => ({ x: v.x + twist[i], y: v.y }));
     for (const i of [0, 1] as const) {
-      if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) }); let to = mix(p.hands[i], ready, k); if (reels) to = mix(to, { x: sh.x + f * (n ? -.4 : .46), y: sh.y + .1 + .16 * (n ? wobble : -wobble) }, reels); // both arms out, for his balance
+      if (!o.arms[i]) continue; const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) - (.32 - .04 * heaving) * puffs }); let to = mix(p.hands[i], ready, k); if (reels) to = mix(to, { x: sh.x + f * (n ? -.4 : .46), y: sh.y + .1 + .16 * (n ? wobble : -wobble) }, reels); // both arms out, for his balance
       if (s?.knee && o.rival && !o.rival.down) { const c = { x: o.rival.head.x + f * .05, y: o.rival.head.y - .06 - n * .07 }; if ((c.x - sh.x) * f > .1 && Math.hypot(c.x - sh.x, c.y - sh.y) < ARM * 1.25) to = mix(to, c, cocks * (1 - smooth(back * 2 - 1))); } // both hands behind his head, down onto the knee
       if (s && !s.leg && (side === i || s.both)) {
         const up = s.path === 'rising', from = side === i ? { x: sh.x + f * this.from.x, y: sh.y + this.from.y } : ready, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : { x: sh.x + f * .08, y: sh.y - .04 };
@@ -105,7 +106,7 @@ export class Fists extends Fighter {
     this.last = q.hands; return q;
   }
   /** How far off his balance he looks, 0 to 1. */
-  private reel = 0;
+  private reel = 0; /** And how far out of breath. */ private puffs = 0;
   /** Which hand is in front, from one to the other: they change places, not jump. */
   private ahead = 0;
   /** What the arms do in a kick: the one on that side swings down and back past the hip as the leg goes out, the other hand stays before the chin. Off the ground both go up first, and that other one reaches out in front. */
