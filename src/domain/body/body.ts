@@ -474,7 +474,7 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
+    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.tend(dt); if (this.taut || this.behind && !this.post) input.move = 0; const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
     this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.fistsOn(dt); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
@@ -1752,6 +1752,11 @@ export class Body {
   private get chasable() { const { rival: r, facing: f } = this; return r?.ahead !== undefined && (r.ahead - this.x) * f > SHORT + .4 && !this.armed && !this.gun.drawn && !this.turn_; }
   /** For so long he still means to, s: first his leg has to come home. */
   private after = 0;
+  /** Caught in a combination: no button does anything, but the quick step back takes him out of it, when he has one. */
+  private heldFast() {
+    const { input } = this, { back } = input; Object.assign(input, IDLE, { back }); this.wants = 0; this.saved = null;
+    if (back && !this.waits.back && this.upright) { this.fists.escape(); this.stun = this.driven = this.pushed = 0; }
+  }
   /** On a dash forwards, and fast enough to knock somebody off his balance. */
   get ramming() { return this.turn_ instanceof Dash && this.turn_.way > 0 && !this.turn_.chases && !this.turn_.halted && this.turn_.speed > 2.2; }
   /** He has run into him: there it ends, and he is ready to strike. */

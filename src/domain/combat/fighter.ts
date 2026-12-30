@@ -7,7 +7,7 @@ export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'strike' | 'hold' | 'r
 /** Seconds: two buttons this close are pressed together; a dodge lasts, and nothing lands for; a press during another move still counts for so long; a combination goes on if the next press comes within the second; hands stay up for the third. */
 const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, LINKS = .5, READY = 3;
 /** A guard gives way after so much damage caught on it, and for so long he cannot take it up again; it comes back after a moment without a blow, so much a second; and what it is worth when it is back. */
-const HOLDS = 42, BROKEN = 1.7, RESTS = 1.1, MENDS = .3, AGAIN = .6, /** Stunned by that, s. */ REELS = .6;
+const HOLDS = 42, BROKEN = 1.7, /** Nothing meets him for so long when he gets away, s. */ ESCAPES = .3, RESTS = 1.1, MENDS = .3, AGAIN = .6, /** Stunned by that, s. */ REELS = .6;
 /** So many moves in a row are a combination, and more than the second do not go into one. After it he has to get his breath back before he can strike again: so long, s, and so much longer for every move beyond the first number. */
 const PACKAGE = 3, FULL = 5, BREATH = 2, MORE = .5;
 /** This much of the way home, and the next move of a combination may start: fists, feet. */
@@ -22,7 +22,7 @@ const STATES: Table<Doing, Fighter> = {
   hold: { to: [{ go: 'recover', when: (c, t) => t >= c.time(2) }] },
   recover: { to: [{ go: 'wind', when: (c, t) => c.wants && t >= c.time(3) * (c.blow!.leg ? CHAINS.foot : CHAINS.hand) }, { go: 'ready', when: (c, t) => t >= c.time(3) }] },
   dodge: { to: [{ go: 'wind', when: (c, t) => c.wants && t >= DODGES * .7 }, { go: 'ready', when: (c, t) => t >= DODGES }] },
-  hurt: { enter: c => c.forget(), to: [{ go: 'ready', when: (c, t) => t >= c.dazed }] },
+  hurt: { enter: c => c.forget(), to: [{ go: 'ready', when: (c, t) => t >= c.dazed && !c.caught }] },
 };
 
 export class Fighter {
@@ -73,7 +73,7 @@ export class Fighter {
   dodge(way: 'back' | 'in') { const { doing: d } = this; if (this.rests > 0 || d === 'strike' || d === 'hold' || d === 'hurt' || d === 'dodge') return false; this.forget(); this.slip = way; this.since = 0; this.rests = DODGES + .3; this.machine.go('dodge'); return true; }
   private rests = 0;
   /** That blow goes past him now. Under it he is still open to what comes low, or takes hold of him. */
-  slips(b: Blow) { return this.doing === 'dodge' && this.t < SLIPS && (this.slip === 'back' || b.aim !== 'shin' && !b.grabs && !b.knee); }
+  slips(b: Blow) { return this.loose > 0 || this.doing === 'dodge' && this.t < SLIPS && (this.slip === 'back' || b.aim !== 'shin' && !b.grabs && !b.knee); }
   /** After a dodge that was needed, the next blow is stronger. */
   counter = 0; strong = 1;
   begin() {
@@ -92,6 +92,10 @@ export class Fighter {
   }
   /** Hit himself: what he was about to do is gone, for `secs`. */
   hurt(secs: number) { this.dazed = Math.max(secs, this.unsteady); this.since = 0; this.chain = []; this.row = 0; this.machine.go('hurt'); }
+  /** In the middle of the other one's combination: he can do nothing until that is over, except get away from it. */
+  caught = false; private loose = 0;
+  /** Out of it, and what is on its way already misses him. */
+  escape() { this.caught = false; this.unsteady = this.dazed = 0; this.loose = ESCAPES; }
   /** Run into: off his balance, and open to whatever comes, for `secs`. */
   unsteady = 0; /** How badly, 0 to 1. */ sways = 1;
   unbalance(secs: number, sways = 1) { this.unsteady = secs; this.sways = sways; this.hurt(secs); }
@@ -99,7 +103,7 @@ export class Fighter {
   stop() { if (this.doing !== 'rest') this.machine.go('rest'); this.since = Math.max(this.since, READY); this.asked = null; }
   protected breathe(dt: number) { if (!this.flying) this.winded = Math.max(0, this.winded - dt); }
   step(dt: number) {
-    this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
+    this.loose -= dt; this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
     this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
     if (this.asked && (this.left -= dt) <= 0) this.asked = null; if (this.idle > LINKS) this.conclude(); this.breathe(dt);
     this.machine.step(dt);
