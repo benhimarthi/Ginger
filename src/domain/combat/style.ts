@@ -17,6 +17,8 @@ export interface Blow {
   /** So far it takes him forward, m; a foot that kicks comes down that much further on than it stood, or a step ahead of the other one. */ steps?: number;
   /** Nearly straight up, right after a low one. */ steep?: boolean;
   /** The big one at the end of a combination: when the blow before it got through as well, it sends him flying, so fast, m/s. */ hurls?: { x: number; y: number };
+  /** One he has gathered strength for, the button held: what it does here is without any, and `full` with all of it. */ charges?: { push: number; damage: number };
+  /** Part of a series that runs by itself; `same`: with the leg of the one before. */ series?: boolean; same?: boolean;
   /** With both hands. */
   both?: boolean; /** How much more than others it drives him back. */ drives?: number;
 }
@@ -32,6 +34,8 @@ export interface Style {
   start: Ways;
   /** After each move: the combinations. Where a button leads nowhere it starts afresh. */
   links: Readonly<Record<string, Ways>>;
+  /** What a button gives that is held; and with all his strength in it, one after the other. `cramped`: instead of a last one that needs room behind him. */
+  held?: { punch: string; kick: string }; series?: { punch: readonly string[]; kick: readonly string[]; cramped: string };
 }
 export function follow(s: Style, after: string | null, press: Press, how: How = {}): string {
   const plain = press === 'punch' || press === 'kick' ? press : null, of = (w: Ways | undefined) => (plain && (how.low && w?.low?.[plain] || how.up && w?.up?.[plain] || how.into && w?.into?.[plain])) || w?.[press];
@@ -59,8 +63,17 @@ export const FISTS: Style = {
     crown: { leg: true, front: false, steps: 0.3, path: 'straight', times: [.22, .09, .1, .3], push: 135, lifts: .3, damage: 21, aim: 'head', from: .8, speed: 6, drives: 1.15, hurls: { x: 11, y: 4.6 } },
     soar: { leg: true, front: false, steps: .25, path: 'straight', steep: true, times: [.13, .09, .1, .26], push: 125, lifts: 1.2, damage: 16, aim: 'head', from: .6, speed: 6, drives: .5, hurls: { x: 2.4, y: 5.3 } },
     throw: { leg: false, front: true, path: 'straight', grabs: true, both: true, times: [.12, .1, 1, .42], push: 30, lifts: 0, damage: 12, aim: 'chest', from: .66, speed: 4 },
+    haymaker: { leg: false, front: false, steps: .4, path: 'straight', times: [.2, .11, .13, .42], push: 60, lifts: .1, damage: 10, aim: 'head', from: .86, speed: 7, drives: 1.3, charges: { push: 145, damage: 26 } },
+    smash: { leg: true, front: false, steps: .4, path: 'straight', times: [.24, .13, .15, .44], push: 112, lifts: .15, damage: 16, aim: 'chest', from: .8, speed: 7, charges: { push: 180, damage: 34 } },
+    left: { leg: false, front: true, series: true, steps: .1, path: 'straight', times: [.035, .055, .03, .1], push: 40, lifts: 0, damage: 4, aim: 'head', from: .78, speed: 6, drives: .5 },
+    right: { leg: false, front: false, series: true, steps: .1, path: 'straight', times: [.035, .055, .03, .1], push: 52, lifts: 0, damage: 5, aim: 'head', from: .78, speed: 6, drives: .5 },
+    upper: { leg: false, front: true, series: true, steps: .1, path: 'rising', times: [.08, .09, .12, .34], push: 150, lifts: 1.2, damage: 16, aim: 'head', from: .76, speed: 7, drives: .5, hurls: { x: 4.5, y: 5.6 } },
+    scythe: { leg: true, front: false, series: true, same: true, steps: .1, path: 'straight', times: [.05, .07, .035, .16], push: 70, lifts: 0, damage: 8, aim: 'shin', from: .66, speed: 6, drives: .4 },
+    gut: { leg: true, front: false, series: true, same: true, steps: .15, path: 'straight', times: [.06, .07, .05, .2], push: 90, lifts: 0, damage: 12, aim: 'belly', from: .7, speed: 6, drives: .15 },
+    somersault: { leg: true, front: true, series: true, path: 'straight', flips: true, times: [.265, .2, .05, .505], push: 170, lifts: .9, damage: 24, aim: 'head', from: .7, speed: 6, hurls: { x: 8, y: 6 } },
     shove: { leg: false, front: true, path: 'straight', times: [.09, .09, .1, .2], push: 70, lifts: 0, damage: 0, aim: 'chest', from: .78, speed: 5, both: true, drives: 1.7 },
   },
+  held: { punch: 'haymaker', kick: 'smash' }, series: { punch: ['left', 'right', 'left', 'right', 'upper'], kick: ['scythe', 'gut', 'somersault'], cramped: 'crown' },
   start: { punch: 'jab', kick: 'kick', shove: 'shove', throw: 'throw', low: { punch: 'body', kick: 'sweep' }, into: { punch: 'hook', kick: 'knee' }, up: { punch: 'rise', kick: 'flip' }, air: { kick: 'fly' } },
   links: {
     jab: { punch: 'cross', kick: 'low', low: { punch: 'body' }, into: { kick: 'knee' } },

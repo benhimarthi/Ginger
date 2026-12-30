@@ -33,8 +33,9 @@ it('the button of the hook aims while it is held and throws when it is let go, w
   a = { ...NOTHING, hook: true }; expect(c.read().aim).toEqual({ x: 1, y: 2 }); a = NOTHING; expect(c.read()).toMatchObject({ hook: true, aiming: false, aim: { x: 1, y: 2 } }); expect(c.read()).toMatchObject({ hook: false, aim: null });
 });
 it('the right stick points, y upwards', () => { const p = readPad({ id: '', axes: [0, 0, .6, -.8], buttons: [] }); expect(p.aim).toEqual({ x: .6, y: .8 }); expect(p.move).toBe(0); });
-it('with bare hands the gun button punches at once and guards while held, and the next one kicks', () => {
-  let a: Held = NOTHING; const c = new Controls([{ read: () => a }]); a = { ...NOTHING, gun: true }; expect(c.read(true)).toMatchObject({ strike: true, guard: true, shoot: false, pointing: false }); expect(c.read(true)).toMatchObject({ strike: false, guard: true }); a = NOTHING; expect(c.read(true)).toMatchObject({ guard: false, shoot: false });
-  a = { ...NOTHING, swap: true }; expect(c.read(true)).toMatchObject({ kick: true, swap: false }); expect(c.read(true).kick).toBe(false); a = NOTHING; c.read(); a = { ...NOTHING, swap: true }; expect(c.read()).toMatchObject({ kick: false, swap: true });
+it('with bare hands the gun button punches at once and gathers while held, the next one kicks the same way, and the one for the parry guards while held', () => {
+  let a: Held = NOTHING; const c = new Controls([{ read: () => a }]); a = { ...NOTHING, gun: true }; expect(c.read(true)).toMatchObject({ strike: true, punching: true, kicking: false, guard: false, shoot: false, pointing: false }); expect(c.read(true)).toMatchObject({ strike: false, punching: true }); a = NOTHING; expect(c.read(true)).toMatchObject({ punching: false, shoot: false });
+  a = { ...NOTHING, parry: true }; expect(c.read(true)).toMatchObject({ parry: true, guard: true }); expect(c.read(true)).toMatchObject({ parry: false, guard: true }); expect(c.read()).toMatchObject({ guard: false }); a = NOTHING; c.read();
+  a = { ...NOTHING, swap: true }; expect(c.read(true)).toMatchObject({ kick: true, kicking: true, swap: false }); expect(c.read(true)).toMatchObject({ kick: false, kicking: true }); a = NOTHING; c.read(); a = { ...NOTHING, swap: true }; expect(c.read()).toMatchObject({ kick: false, kicking: false, swap: true });
   a = NOTHING; c.read(true); a = { ...NOTHING, gun: true }; c.read(true); expect(c.read(false)).toMatchObject({ pointing: false }); a = NOTHING; expect(c.read(false).shoot).toBe(false); // drawn while it was held: no shot
 });

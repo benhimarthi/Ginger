@@ -8,7 +8,7 @@ export class Controls {
   /** Where it pointed last while the button of the hook or the gun is held. */
   private aim: Held['aim'] = null;
   /** The gun button was pressed with nothing in his hands: until it is let go it means his fists. */
-  private fist = false;
+  private fist = false; /** The same for his feet. */ private foot = false;
   constructor(private sources: Source[]) {}
 
   /** `bare`: he has no weapon out, so the buttons for shooting and for the next gun punch and kick. */
@@ -19,7 +19,7 @@ export class Controls {
       run: Math.max(a.run, b.run), sprint: Math.max(a.sprint, b.sprint), crouch: a.crouch || b.crouch, duck: a.duck || b.duck, jump: a.jump || b.jump, up: a.up || b.up, hop: a.hop || b.hop, flip: a.flip || b.flip, forth: a.forth || b.forth, back: a.back || b.back, hook: a.hook || b.hook, parry: a.parry || b.parry, gun: a.gun || b.gun, swap: a.swap || b.swap, stow: a.stow || b.stow, nade: a.nade || b.nade, aim: a.aim ?? b.aim,
     }), NOTHING);
     const { move, run, sprint, crouch, jump, up, hop, flip, forth, back, hook, parry, gun, swap, stow, nade } = this.held, now = hook || gun || nade, aim = now ? this.held.aim ?? this.aim : was.hook || was.gun || was.nade ? this.aim : null; this.aim = now ? aim : null; // a stick springs back before the button is let go
-    if (gun && !was.gun) this.fist = bare; else if (!gun && !was.gun) this.fist = false; const { fist } = this, kicks = bare && swap && !was.swap;
-    return { parry: parry && !was.parry, shove: false, strike: fist && gun && !was.gun, guard: fist && gun, kick: kicks, move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim, shoot: !fist && was.gun && !gun && !nade, pointing: !fist && gun && !nade, nade: was.nade && !nade, tossing: nade, swap: !kicks && swap && !was.swap, stow: stow && !was.stow };
+    if (gun && !was.gun) this.fist = bare; else if (!gun && !was.gun) this.fist = false; const { fist } = this, kicks = bare && swap && !was.swap; this.foot = swap && (kicks || this.foot);
+    return { parry: parry && !was.parry, shove: false, strike: fist && gun && !was.gun, guard: bare && parry, punching: fist && gun, kicking: this.foot, kick: kicks, move, run, sprint, crouch, crawl: false, jump: jump && !was.jump || !!hop && !was.hop, charge: jump || !!hop, up, flip: flip && !was.flip, forth: forth && !was.forth, back: back && !was.back, hook: was.hook && !hook, aiming: hook, aim, shoot: !fist && was.gun && !gun && !nade, pointing: !fist && gun && !nade, nade: was.nade && !nade, tossing: nade, swap: !kicks && swap && !was.swap, stow: stow && !was.stow };
   }
 }

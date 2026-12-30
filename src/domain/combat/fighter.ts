@@ -2,8 +2,8 @@
 import { Machine, type Table } from './machine';
 import { FISTS, follow, type Blow, type Press, type Style } from './style';
 
-/** rest: hands down. ready: hands up. guard: behind his arms. wind, strike, hold, recover: a blow drawn back, on its way, where it landed, coming home. dodge: out of the way of whatever comes. parry: his arm knocks it aside. hurt: hit, he can do nothing. */
-export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'strike' | 'hold' | 'recover' | 'dodge' | 'parry' | 'hurt';
+/** rest: hands down. ready: hands up. guard: behind his arms. wind, charge (the button is still held: he stays drawn back and gathers strength), strike, hold, recover: a blow drawn back, on its way, where it landed, coming home. dodge: out of the way of whatever comes. parry: his arm knocks it aside. hurt: hit, he can do nothing. */
+export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'charge' | 'strike' | 'hold' | 'recover' | 'dodge' | 'parry' | 'hurt';
 export type Slip = 'back' | 'spot' | 'in'; export type Form = 'duck' | 'sway' | 'lift';
 /** Seconds: two buttons this close are pressed together; a dodge lasts, and nothing lands for; a press during another move still counts for so long; a combination goes on if the next press comes within the second; hands stay up for the third. */
 const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, LINKS = .5, READY = 3;
@@ -13,6 +13,8 @@ const PARRIES = .34, MEETS = .22;
 const HOLDS = 42, BROKEN = 1.7, /** Nothing meets him for so long when he gets away, s. */ ESCAPES = .3, RESTS = 1.1, MENDS = .3, AGAIN = .6, /** Stunned by that, s. */ REELS = .6;
 /** So many moves in a row are a combination, and more than the second do not go into one. After it he has to get his breath back before he can strike again, s. */
 const PACKAGE = 3, FULL = 5, BREATH = 1;
+/** A button held for so long is no quick blow any more; from then on it takes so long until all his strength is in it, and he can keep it for so long, s. */
+const HELD = .2, GATHERS = .7, KEPT = 1.6, /** With that much in it nothing stops him any more. */ STEADY = .5;
 /** This much of the way home, and the next move of a combination may start: fists, feet. */
 const CHAINS = { hand: .3, foot: .75 };
 
@@ -20,10 +22,11 @@ const STATES: Table<Doing, Fighter> = {
   rest: { enter: c => c.forget(), to: [{ go: 'wind', when: c => c.wants }, { go: 'guard', when: c => c.covers }, { go: 'ready', when: c => c.engaged }] },
   ready: { enter: c => c.finish(), to: [{ go: 'wind', when: c => c.wants }, { go: 'guard', when: c => c.covers }, { go: 'rest', when: c => !c.engaged }] },
   guard: { to: [{ go: 'wind', when: c => c.wants }, { go: 'ready', when: c => !c.covers }] },
-  wind: { enter: c => c.begin(), to: [{ go: 'strike', when: (c, t) => t >= c.time(0) }] },
-  strike: { to: [{ go: 'hold', when: (c, t) => c.met || t >= c.time(1) }] },
+  wind: { enter: c => c.begin(), to: [{ go: 'charge', when: (c, t) => t >= c.time(0) && c.waits }, { go: 'strike', when: (c, t) => t >= c.time(0) }] },
+  charge: { to: [{ go: 'wind', when: (c, t) => c.full && (!c.waits || t > (GATHERS + KEPT) * c.pace) }, { go: 'strike', when: (c, t) => !c.waits || t > (GATHERS + KEPT) * c.pace }, { go: 'wind', when: c => !c.blow!.charges && c.holding_ >= HELD }] },
+  strike: { enter: c => c.release(), to: [{ go: 'hold', when: (c, t) => c.met || t >= c.time(1) }] },
   hold: { to: [{ go: 'recover', when: (c, t) => t >= c.time(2) }] },
-  recover: { to: [{ go: 'wind', when: (c, t) => c.wants && t >= c.time(3) * (c.blow!.leg ? CHAINS.foot : CHAINS.hand) }, { go: 'ready', when: (c, t) => t >= c.time(3) }] },
+  recover: { to: [{ go: 'wind', when: (c, t) => c.series && t >= c.time(3) * .3 }, { go: 'wind', when: (c, t) => c.wants && t >= c.time(3) * (c.blow!.leg ? CHAINS.foot : CHAINS.hand) }, { go: 'ready', when: (c, t) => t >= c.time(3) }] },
   dodge: { to: [{ go: 'wind', when: (c, t) => c.wants && !c.passing && t >= DODGES * .7 }, { go: 'ready', when: (c, t) => t >= DODGES }] },
   parry: { to: [{ go: 'wind', when: (c, t) => c.wants && c.evaded && t >= PARRIES * .5 }, { go: 'ready', when: (c, t) => t >= PARRIES }] },
   hurt: { enter: c => c.forget(), to: [{ go: 'ready', when: (c, t) => t >= c.dazed && !c.caught }] },
@@ -45,7 +48,23 @@ export class Fighter {
   get doing() { return this.machine.at; }
   get t() { return this.machine.t; }
   get busy() { return this.blow !== null; }
-  get blow() { const { doing: d } = this; return this.move && (d === 'wind' || d === 'strike' || d === 'hold' || d === 'recover') ? this.style.moves[this.move] : null; }
+  get blow() { const { doing: d } = this; return this.move && (d === 'wind' || d === 'charge' || d === 'strike' || d === 'hold' || d === 'recover') ? this.loaded ?? this.style.moves[this.move] : null; }
+  /** Which of his buttons are down right now, and which one this move came from. */
+  held = { punch: false, kick: false }; private button: 'punch' | 'kick' | null = null;
+  /** For how long it has been, since the move began, s; how much strength is in it, 0 to 1; and the blow with that in it, once it is on its way. */
+  holding_ = 0; load = 0; private loaded: Blow | null = null;
+  /** He stays drawn back as long as the button of this blow is held. Not every blow is one to gather for. */
+  get waits() { const { button: b, blow: s } = this; return !!b && this.held[b] && !!this.style.held && !!s && (!!s.charges || !s.grabs && !s.flips && !s.sweeps && s.aim !== 'shin' && !(s.leaps && !s.leg) && !this.air && !this.low); }
+  /** Gathering for a big one; and all his strength is in it. */
+  get gathers() { return this.doing === 'charge' && !!this.blow?.charges; }
+  get full() { return this.load >= 1 && !!(this.blow?.charges || this.blow?.series) && !!this.style.series; }
+  /** Half of it is in there: whatever hits him now hurts, but does not stop him. */
+  get steady() { return this.gathers && this.load >= STEADY; }
+  /** The rest of the series is still to come. */
+  get series() { return this.queue.length > 0; }
+  /** What is stronger wins: gathered for before not, a leg before an arm. */
+  get rank() { const { blow: s } = this; return !s ? 0 : ((s.charges || s.series) && this.load >= STEADY ? 2 : 0) + +s.leg; }
+  release() { const s = this.style.moves[this.move!], c = s.charges, k = this.load; this.loaded = c ? { ...s, push: s.push + (c.push - s.push) * k, damage: s.damage + (c.damage - s.damage) * k } : null; }
   get engaged() { return this.since < READY; }
   /** Seconds until he can strike again after a combination; as long as the other one is still flying from it, it is not over. */
   winded = 0; flying = false; /** Moves without a pause, linked or not. */ row = 0;
@@ -61,15 +80,15 @@ export class Fighter {
   get wants() { const { asked: p } = this; return p !== null && (p === 'shove' || this.flying || this.winded <= 0 && this.goes(p)); }
   time(n: 0 | 1 | 2 | 3) { return (this.style.moves[this.move!].times[n]) * this.pace; }
   /** How far through this state, 0 to 1. */
-  get part() { const n = ['wind', 'strike', 'hold', 'recover'].indexOf(this.doing); return n < 0 ? 0 : Math.min(1, this.t / this.time(n as 0 | 1 | 2 | 3)); }
+  get part() { const n = ['wind', 'strike', 'hold', 'recover'].indexOf(this.doing); return this.doing === 'charge' ? 1 : n < 0 ? 0 : Math.min(1, this.t / this.time(n as 0 | 1 | 2 | 3)); }
   /** On its way, and has not hit anything yet. */
   get live() { return !this.met && !this.missed && (this.doing === 'hold' || this.doing === 'strike' && (this.blow!.path === 'straight' && (!this.blow!.leg || this.blow!.flips) || this.part > (this.blow!.knee ? .85 : this.blow!.leg ? .8 : .6))); /* one from below goes up in front of him first, and a leg has to be nearly stretched */ }
   /** Seconds until it lands, or null. */
-  get due() { return this.doing === 'wind' ? this.time(0) - this.t + this.time(1) : this.doing === 'strike' && !this.met ? this.time(1) - this.t : null; }
+  get due() { return this.doing === 'wind' ? this.time(0) - this.t + this.time(1) : this.doing === 'charge' ? this.gathers ? null : this.time(1) : this.doing === 'strike' && !this.met ? this.time(1) - this.t : null; }
 
   press(p: Press) {
     const both = this.tapped < TOGETHER && (this.last_ === 'punch' && p === 'kick' || this.last_ === 'kick' && p === 'punch'); this.last_ = p; this.tapped = 0; this.asked = p; this.left = KEEPS;
-    if (both && this.style.start.throw) { this.asked = 'throw'; if (this.doing === 'wind' || this.doing === 'strike' && !this.met) { this.chain.pop(); this.row--; this.machine.go('wind'); } }
+    if (both && this.style.start.throw && !this.blow?.series) { this.next = null; this.asked = 'throw'; if (this.doing === 'wind' || this.doing === 'charge' || this.doing === 'strike' && !this.met) { this.chain.pop(); this.row--; this.machine.go('wind'); } }
   }
   private last_: Press | null = null; private tapped = 9;
   /** A dodge: back out of reach, on the spot, or in under it and past him. False: he cannot, right now. In time for a blow, the next one may follow at once. */
@@ -97,10 +116,19 @@ export class Fighter {
   /** After a dodge that was needed, the next blow is stronger. */
   counter = 0; strong = 1;
   begin() {
+    const { next } = this; this.next = null; this.loaded = null; this.missed = this.met = false; this.since = this.idle = 0;
+    if (next === 'big') { this.load = 0; this.move = this.style.held![this.button!]; this.chain[this.chain.length - 1] = this.move; return; } // still held: it becomes a big one
+    if (next === 'series') { // one after the other, by itself
+      if (!this.queue.length) { this.queue = [...this.style.series![this.button!]]; this.button = null; this.chain.pop(); this.row--; }
+      const m = this.queue.shift()!; this.move = this.style.moves[m].flips && !this.roomy ? this.style.series!.cramped : m; this.chain.push(this.move); this.row++; this.asked = null; return;
+    }
+    this.load = 0; this.queue = []; this.holding_ = 0; this.button = this.asked === 'punch' || this.asked === 'kick' ? this.asked : null;
     if (this.idle > LINKS) this.conclude(); this.move = follow(this.style, this.chain.at(-1) ?? null, this.asked!, { low: this.low, into: this.into, up: this.up_, air: this.air }); this.strong = this.counter > 0 ? 1.35 : 1; this.big = this.lurks > 0; this.lurks = 0; this.missed = false; this.counter = 0; if (!this.style.links[this.chain.at(-1) ?? '']?.[this.asked!]) this.chain = [];
     this.chain.push(this.move); this.row++; this.asked = null; this.met = false; this.since = this.idle = 0;
   }
-  forget() { this.move = this.asked = null; this.conclude(); this.met = false; }
+  /** What the next move is to be, when it is not one he asks for: the big one, or the next of the series; what is left of that; and whether there is room behind him. */
+  private next: 'big' | 'series' | null = null; private queue: string[] = []; roomy = true;
+  forget() { this.loaded = null; this.load = 0; this.queue = []; this.button = this.next = null; this.move = this.asked = null; this.conclude(); this.met = false; }
   land() { this.met = true; this.since = 0; if (this.doing === 'strike') this.machine.go('hold'); }
   /** What is left of his guard, 0 to 1, and for how long it is broken. */
   shield = 1; broken = 0; private unworn = 9;
@@ -111,14 +139,14 @@ export class Fighter {
     this.shield = 0; this.broken = BROKEN; this.hurt(REELS); return true;
   }
   /** Hit himself: what he was about to do is gone, for `secs`. */
-  hurt(secs: number) { this.dazed = Math.max(secs, this.unsteady); this.since = 0; this.chain = []; this.row = 0; this.machine.go('hurt'); }
+  hurt(secs: number) { if (this.steady) return; this.dazed = Math.max(secs, this.unsteady); this.since = 0; this.chain = []; this.row = 0; this.machine.go('hurt'); }
   /** In the middle of the other one's combination: he can do nothing until that is over, except get away from it. */
   caught = false; private loose = 0;
   /** Out of it, and what is on its way already misses him. */
   escape() { this.caught = false; this.unsteady = this.dazed = 0; this.loose = ESCAPES; }
   /** Run into: off his balance, and open to whatever comes, for `secs`. */
   unsteady = 0; /** How badly, 0 to 1. */ sways = 1;
-  unbalance(secs: number, sways = 1) { this.unsteady = secs; this.sways = sways; this.hurt(secs); }
+  unbalance(secs: number, sways = 1) { if (this.steady) return; this.unsteady = secs; this.sways = sways; this.hurt(secs); }
   /** He needs his hands for something else. */
   stop() { if (this.doing !== 'rest') this.machine.go('rest'); this.since = Math.max(this.since, READY); this.asked = null; }
   protected breathe(dt: number) { if (!this.flying) this.winded = Math.max(0, this.winded - dt); }
@@ -126,6 +154,7 @@ export class Fighter {
     this.loose -= dt; this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
     this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; this.lurks -= dt; if (this.passing && this.doing !== 'dodge') this.passing = false; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
     if (this.asked && (this.left -= dt) <= 0) this.asked = null; if (this.idle > LINKS) this.conclude(); this.breathe(dt);
-    this.machine.step(dt);
+    if (this.doing === 'wind' || this.doing === 'charge') this.holding_ += dt; if (this.gathers) { this.load = Math.min(1, this.load + dt / GATHERS / this.pace); this.since = 0; }
+    this.next = this.doing === 'charge' ? !this.blow!.charges ? 'big' : this.full ? 'series' : null : this.doing === 'recover' && this.series ? 'series' : null; this.machine.step(dt);
   }
 }

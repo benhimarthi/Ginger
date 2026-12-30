@@ -43,6 +43,8 @@ export interface Commands {
   stow: boolean;
   /** Bare hands: true for one tick, a punch or a kick; and held, his arms before his face. */
   strike: boolean; kick: boolean; shove: boolean; guard: boolean;
+  /** The button of a punch or a kick is still held: he gathers strength for a big one. */
+  punching: boolean; kicking: boolean;
   /** True for one tick: knock his blow aside with the arm. */
   parry: boolean;
   /** True for one tick: throw the hand grenade. `tossing`: its button is held, he has it ready and `aim` says where to: a way and how hard, up to 1 long, or a place, further away than that, from his shoulders. */
@@ -52,7 +54,7 @@ export interface Commands {
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, strike: false, kick: false, shove: false, guard: false, parry: false, nade: false, tossing: false, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, strike: false, kick: false, shove: false, guard: false, punching: false, kicking: false, parry: false, nade: false, tossing: false, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {

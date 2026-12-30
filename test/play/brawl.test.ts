@@ -217,6 +217,33 @@ describe('a parry', () => {
   it('the hook keeps its own button, also with somebody right in front of him', () => { const r = ring(); r.b.fists.since = 0; let out = false, seen = false; r.run(1, t => ({ aiming: t > .1 && t < .4, aim: { x: 0, y: 1 }, hook: once(t, .4) }), () => { out ||= !r.b.hook.free; seen ||= r.b.fists.doing === 'parry'; }); expect(out).toBe(true); expect(seen).toBe(false); });
   it('the partner does it too', () => { let n = 0; for (const seed of [3, 9, 21, 44, 60, 77]) { const r = ring({ mind: new Sparring(1, seed) }); let was = false; r.run(10, t => ({ strike: Math.round(t / DT) % 42 === 0 }), () => { const now = r.q.brain.fists.doing === 'parry' && r.q.brain.fists.evaded; if (now && !was) n++; was = now; }); } expect(n).toBeGreaterThan(0); });
 });
+describe('a punch or a kick with the button held', () => {
+  type What = 'strike' | 'kick'; const held = (w: What) => w === 'kick' ? 'kicking' : 'punching';
+  /** Pressed at .3 s and held for `long`. */
+  const hold = (w: What, long: number, o: { gap?: number; control?: number; guard?: boolean; each?: (r: ReturnType<typeof ring>, t: number) => void } = {}) => {
+    const r = ring(o), moves: string[] = []; let was = '', most = 0; r.run(4.2, t => ({ [w]: once(t, .3), [held(w)]: t >= .3 && t < .3 + long }), t => { const f = r.b.fists, m = f.busy && f.doing !== 'charge' ? `${f.move}${f.chain.length}` : ''; if (m && m !== was) moves.push(f.move!); if (m) was = m; most = Math.max(most, f.load); Object.assign(r.q.brain.input, IDLE, { guard: !!o.guard }); o.each?.(r, t); }); return { r, moves, most };
+  };
+  it('a tap is the quick blow it always was', () => { for (const w of ['strike', 'kick'] as const) { const { r, moves } = hold(w, .06); expect(moves).toEqual([w === 'kick' ? 'kick' : 'jab']); expect(r.hits[0].t).toBeLessThan(.52); } });
+  it.each([['strike', 'haymaker', 'jab'], ['kick', 'smash', 'kick']] as const)('let go half way it is one blow, much harder than a quick one (%s)', (w, big, quick) => {
+    for (const gap of [.7, .9, 1.2, 1.6]) { const a = hold(w, .75, { gap }), b = hold(w, .05); expect(a.most).toBeGreaterThan(.3); expect(a.most).toBeLessThan(1); expect(a.moves).toEqual([quick, big]); expect(a.r.hits).toHaveLength(1); expect(a.r.hits[0].damage).toBeGreaterThan(1.4 * b.r.hits[0].damage); }
+  });
+  it('the more strength he has gathered, the harder', () => { const a = hold('kick', .55), b = hold('kick', .95); expect(b.most).toBeLessThan(1); expect(b.r.hits[0].damage).toBeGreaterThan(a.r.hits[0].damage + 4); });
+  it.each([['strike', ['jab', 'haymaker', 'left', 'right', 'left', 'right', 'upper']], ['kick', ['kick', 'smash', 'scythe', 'gut', 'somersault']]] as const)('with all of it: the whole series by itself (%s)', (w, all) => {
+    let whole = 0, tries = 0; for (const control of [.5, 1]) for (const gap of [.7, .9, 1.2, 1.6]) { const { r, moves } = hold(w, 1.35, { gap, control }); expect(moves).toEqual(all); tries++; if (r.hits.length === all.length - 2) whole++; expect(100 - r.q.health).toBeGreaterThan(20); expect(r.p.state).toBe('up'); } expect(whole).toBeGreaterThanOrEqual(tries - 1);
+  });
+  it('the series is over fast, and its last blow sends him flying', () => { for (const w of ['strike', 'kick'] as const) { let up = 0, y = 0; const { r } = hold(w, 1.35, { each: (r, t) => { if (t < .1) y = r.q.centre(0).y; up = Math.max(up, r.q.centre(0).y - y); } }); expect(r.hits.at(-1)!.t - r.hits[0].t).toBeLessThan(.95); expect(up).toBeGreaterThan(.7); } });
+  it('one leg does the low kick and the one in the gut: whichever is ready', () => { const legs = new Set<number>(); for (const before of [0, 1]) { const r = ring(), used: number[] = []; r.run(4.5, t => ({ kick: once(t, 1.6, ...(before ? [.3] : [])), kicking: t >= 1.6 && t < 2.95 }), () => { const f = r.b.fists; if (f.doing === 'strike' && (f.move === 'scythe' || f.move === 'gut')) used.push(f.side); }); expect(new Set(used).size).toBe(1); legs.add(used[0]); } expect(legs.size).toBe(2); });
+  it('no guard holds all of it', () => { for (const w of ['strike', 'kick'] as const) { let broken = false; const { r } = hold(w, 1.35, { guard: true, each: r => { broken ||= r.q.brain.fists.broken > 0; } }); expect(100 - r.q.health).toBeGreaterThan(20); if (w === 'strike') expect(broken).toBe(true); } });
+  it('for ever he cannot keep it: it goes by itself', () => { const { moves } = hold('strike', 9); expect(moves.at(-1)).toBe('upper'); });
+  it.each([['strike', .2, true], ['kick', .2, true], ['strike', .55, false], ['kick', .55, false], ['kick', .9, false]] as const)('a blow stops him before half of it is in there, not after (%s, %s)', (w, at, stops) => {
+    let hit = -1; const { r, moves } = hold(w, 1.6, { each: (r, t) => { r.q.brain.fists.since = 0; const f = r.b.fists; if (hit < 0 && f.gathers && f.load >= at) { hit = t; r.p.struckBy(3, r.p.centre(3), { x: 1, y: 0 }, 60, 9, false); } } });
+    expect(hit).toBeGreaterThan(0); expect(r.p.health).toBe(91); expect(moves.includes(w === 'kick' ? 'somersault' : 'upper')).toBe(!stops);
+  });
+  it('nor does running into him, or a hook, once half of it is in there', () => { const f = ring().b.fists; f.held.kick = true; f.press('kick'); for (let k = 0; k < 240 && f.load < .6; k++) f.step(DT); expect(f.steady).toBe(true); f.unbalance(2); expect(f.gathers).toBe(true); });
+  it('a charged punch goes through a kick that is not', () => { const { r } = hold('strike', .95, { each: (r, t) => { r.q.brain.fists.since = 0; if (once(t, 1.18)) r.q.brain.input.kick = true; } }); expect(r.hits.some(h => !h.by && h.damage > 15)).toBe(true); });
+  it('no room behind him: a high kick instead of the backflip', () => { const f = ring().b.fists; f.held.kick = true; f.press('kick'); f.roomy = false; for (let k = 0; k < 500; k++) { if (k > 260) f.held.kick = false; f.step(DT); } expect(f.chain.concat(f.move ?? '')).toContain('crown'); });
+  it('the partner does it too, and tries to stop yours', () => { const seen = new Set<string>(); for (const seed of [3, 9, 44, 77, 505]) { const r = ring({ gap: 2, mind: new Sparring(.5, seed) }); r.run(14, t => ({ move: r.b.x - r.q.brain.x > 2 ? -.6 : .1 }), () => { if (r.q.brain.fists.gathers) seen.add('gathers'); }); const s = ring({ gap: 1, mind: new Sparring(.5, seed) }); s.run(1.6, t => ({ kick: once(t, .3), kicking: t > .3 }), () => { if (s.b.fists.gathers && s.fight.all[1].brain.fists.busy) seen.add('stops'); }); } expect([...seen].sort()).toEqual(['gathers', 'stops']); });
+});
 describe('two blows at the same moment', () => {
   /** He strikes at .3 s, the other one `later` s after him. */
   const both = (mine: Partial<Commands>, his: Partial<Commands>, later = 0, gap = .9) => {

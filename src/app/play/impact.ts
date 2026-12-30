@@ -110,6 +110,7 @@ export class Impact {
       const met = this.landed.get(q); if (met !== undefined) this.landed.set(q, met + dt);
       if (!strikes || met !== undefined && met > LASTS) continue; const { side } = fists; this.follow(q, dt); this.dashes.push(...this.smears.get(q)!.dashes((what, i) => i === side && what === (s!.leg ? 'legs' : 'arms')));
     }
+    for (const q of fight.all) if (q.state === 'up' && q.brain.fists.gathers) this.gathers(q, dt, floor, stirs);
     for (const [q, t] of this.reeling) { // all of him, until he has come to rest; but lines hang from him only when he is thrown: for a blow the burst says enough
       this.follow(q, dt); const m = this.smears.get(q)!; const flies = this.thrown.has(q); if (flies) this.dashes.push(...m.dashes(undefined, REELING, false)); if (t > SOON && m.fastest < CALM && (q.state !== 'down' || t > 3) || t > 5) { this.reeling.delete(q); this.thrown.delete(q); } else this.reeling.set(q, t + dt);
       const { hit, x, y } = q.landed; if (q.state === 'down' && hit > SLAMS) { this.feel(hit * SHAKES, 0); stirs(x, y, clamp(hit / 7, 0, 1)); const c = q.centre(3); this.slams.push({ at: { x: c.x, y: floor(c.x, c.y + .3) }, age: 0, hard: clamp(hit / 7, 0, 1), seed: ++this.count }); }
@@ -119,6 +120,14 @@ export class Impact {
     for (const q of this.dragged.keys()) if (!this.reeling.has(q)) this.dragged.delete(q);
     for (const q of this.smears.keys()) if (!this.fresh.has(q)) this.smears.delete(q); this.fresh.clear();
   }
+  /** Gathering strength: short lines run together where it goes, more and faster the more there is; with all of it in there, grit comes off the ground around him. */
+  private gathers(q: Puppet, dt: number, floor: (x: number, y: number) => number, stirs: (x: number, y: number, hard: number) => void) {
+    const { fists } = q.brain, { load, t } = fists, p = q.pose(), c = (fists.blow!.leg ? p.ankles : p.hands)[fists.side], n = Math.round(lerp(7, 24, load)), wide = lerp(.3, .55, load);
+    for (let i = 0; i < n; i++) { const u = t * lerp(1.8, 3, uneven(5, i)) + uneven(6, i), k = u % 1, a = 2 * Math.PI * uneven(Math.floor(u) + 9, i), r = lerp(wide, .09, k * k), l = lerp(.05, .15, load) * Math.sin(Math.PI * k), x = Math.cos(a), y = Math.sin(a); this.dashes.push({ a: { x: c.x + x * r, y: c.y + y * r }, b: { x: c.x + x * (r + l), y: c.y + y * (r + l) }, w: .009 }); }
+    if (load < 1) return; const was = this.grit; this.grit += dt / .07; if (Math.floor(was) === Math.floor(this.grit)) return;
+    const i = Math.floor(this.grit), x = p.pelvis.x + lerp(-.7, .7, uneven(11, i)), y = floor(x, p.pelvis.y); if (Number.isFinite(y)) this.chips.push({ at: { x, y: y + .03 }, v: { x: 0, y: lerp(1.6, 3, uneven(12, i)) }, r: lerp(.014, .032, uneven(13, i)), turn: i, age: 0 }); if (i % 5 === 0) stirs(x, y, .15);
+  }
+  private grit = 0;
   private fresh = new Set<Puppet>();
   private follow(q: Puppet, dt: number) { if (this.fresh.has(q)) return; this.fresh.add(q); let m = this.smears.get(q); if (!m) this.smears.set(q, m = new Smear()); m.step(dt, q.pose()); }
   /** How far he is washed out to white by a blow that has just got through, 0 to 1. */
