@@ -26,6 +26,7 @@ export class Foley {
   private loads = 0; private gun: unknown = null; private bolt = 0; private rounds = 0; private low = new Set<Puppet>();
   /** He turns a switch or a screw on his gun. */
   turns() { this.hit('mag', .4, 1.7); }
+  private alarms = new Map<Puppet, number>(); private bursts = new Set<Puppet>();
   private racks = 0; private ticks = 0; private threw = false;
   /** Engines, tyres, and what a bicycle does when he does not pedal. */
   drives(dt: number, me: Puppet, all: readonly Vehicle[]) {
@@ -45,6 +46,7 @@ export class Foley {
   guns(fight: Fight, litter?: Litter) {
     const [me, ...others] = fight.all, x = me.centre(0).x, { gun } = me.brain, pan = (at: number) => clamp((at - x) / 10, -.7, .7), far = (at: number) => 1 / (1 + Math.abs(at - x) / 14);
     for (const q of fight.all) if (q.brain.gun.fired && q.state === 'up') { const { kind } = q.brain.gun, silenced = kind.quiet, force = kind.power * (kind.pellets?.count ?? 1); this.hit('shot', (silenced ? .16 : .75) * Math.min(1.3, Math.sqrt(force)) * far(q.centre(0).x), (silenced ? 1.9 : 1) / Math.sqrt(force), pan(q.centre(0).x)); }
+    for (const q of fight.all) { const a = q.state === 'up' && fight.awake(q) ? q.brain.fists.alarm : 0, was = this.alarms.get(q) ?? 0; if (q !== me && a > was && a !== 1) this.hit('alert', (a === 3 ? 1 : .3) * far(q.centre(0).x), a === 3 ? 1 : .7, pan(q.centre(0).x)); this.alarms.set(q, a); const { unleashed } = q.brain.fists; if (unleashed && !this.bursts.has(q)) { this.bursts.add(q); this.hit('surge', .9 * far(q.centre(0).x), 1, pan(q.centre(0).x)); } else if (!unleashed) this.bursts.delete(q); }
     for (const q of fight.all) if (q.brain.fists.swung) this.hit('dash', (q.brain.fists.kicks ? .55 : .18) * far(q.centre(0).x), q.brain.fists.kicks ? 1.05 : 2, pan(q.centre(0).x));
     for (const b of fight.blows) if (!b.age && b.steel) this.hit(b.steel === 'rings' ? 'clang' : 'slash', clamp(b.push / 110, .35, .9) * far(b.at.x), b.steel === 'rings' ? 1 : lerp(1.3, .95, clamp(b.push / 120, 0, 1)), pan(b.at.x));
     for (const b of fight.blows) if (!b.age && b.push > 95) this.hit('land', clamp(b.push / 150, .5, 1) * (b.blocked ? .8 : 1) * far(b.at.x), lerp(.95, .7, clamp((b.push - 95) / 55, 0, 1)), pan(b.at.x)); // a hard kick thuds

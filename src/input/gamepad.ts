@@ -11,7 +11,7 @@ export function readPad(p: Pad): Held {
   return {
     move: cross || stick.move,
     run: Math.max(cross ? 0 : stick.run, squeezed(6)),
-    sprint: squeezed(7), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), gun: on(11), swap: on(10), stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
+    sprint: squeezed(7), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), burst: false, gun: on(11), swap: on(10), stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
   };
 }
 

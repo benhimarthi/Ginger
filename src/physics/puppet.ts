@@ -209,7 +209,7 @@ export class Puppet {
     Object.assign(this.brain.input, { jump: false, flip: false, forth: false, back: false });
     this.brain.place(at.x, f, .6); this.brain.step(1 / 120); this.aim(this.brain.pose); this.turnTo(f); this.setRanges();
     this.parts.forEach((q, i) => { const g = this.goals[i]; q.setTransform(g.pos, g.ang); q.setLinearVelocity({ x: 0, y: 0 }); q.setAngularVelocity(0); });
-    this.strength = PARTS.map(() => 1); this.state = 'up'; this.lost = this.timer = 0; this.health = 100; this.breath = 1; this.drowned = false;
+    this.brain.fists.spirit.empty(); this.strength = PARTS.map(() => 1); this.state = 'up'; this.lost = this.timer = 0; this.health = 100; this.breath = 1; this.drowned = false;
   }
   private range(i: number): [number, number] {
     const [a, b] = PARTS[i].range;

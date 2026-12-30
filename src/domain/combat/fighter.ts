@@ -1,6 +1,7 @@
 /** What somebody who fights is doing right now, as a state machine. It knows moves, buttons and time; not a single bone. */
 import { lerp } from '../math';
 import { Machine, type Table } from './machine';
+import { Spirit } from './spirit';
 import { FISTS, follow, type Blow, type Press, type Style } from './style';
 
 /** rest: hands down. ready: hands up. guard: behind his arms. wind, charge (the button is still held: he stays drawn back and gathers strength), strike, hold, recover: a blow drawn back, on its way, where it landed, coming home. dodge: out of the way of whatever comes. parry: his arm knocks it aside. hurt: hit, he can do nothing. */
@@ -13,9 +14,13 @@ const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, LINKS = .5, READY = 
 const PARRIES = .34, MEETS = .22;
 const /** Seconds before he can strike again after a hit. */ DIZZY = .5, /** A blow that met nothing takes so much longer to come home. */ WHIFFS = 1.5, HOLDS = 42, BROKEN = 1.7, /** Nothing meets him for so long when he gets away, s. */ ESCAPES = .3, RESTS = 1.1, MENDS = .3, AGAIN = .6, /** Stunned by that, s. */ REELS = .6;
 /** So many moves in a row are a combination, and more than the second do not go into one. After it he has to get his breath back before he can strike again, s. */
-const PACKAGE = 3, FULL = 5, BREATH = 1;
+const PACKAGE = 3, FULL = 5, BREATH = .5;
 /** A button held for so long is no quick blow any more; from then on it takes so long until all his strength is in it, and he can keep it for so long, s. */
 const HELD = .2, GATHERS = .7, KEPT = 1.6, /** With that much in it nothing stops him any more. */ STEADY = .5;
+/** The super move: he gathers for so long, then he rushes at him for so long at the most, s. */
+const SURGES = .5, RUSHES = .45;
+/** Seconds before he lets go of a big one that everybody can see it coming. */
+const TELLS = .3, /** Whose series is dodged is off his balance for so long, s. */ SPOILT = .9;
 /** This much of the way home, and the next move of a combination may start: fists, feet. */
 const CHAINS = { hand: .3, foot: .75 };
 
@@ -24,7 +29,7 @@ const STATES: Table<Doing, Fighter> = {
   ready: { enter: c => c.finish(), to: [{ go: 'wind', when: c => c.wants }, { go: 'guard', when: c => c.covers }, { go: 'rest', when: c => !c.engaged }] },
   guard: { to: [{ go: 'wind', when: c => c.wants }, { go: 'ready', when: c => !c.covers }] },
   wind: { enter: c => c.begin(), to: [{ go: 'charge', when: (c, t) => t >= c.time(0) && c.waits }, { go: 'strike', when: (c, t) => t >= c.time(0) }] },
-  charge: { to: [{ go: 'wind', when: (c, t) => c.full && (!c.waits || t > (GATHERS + KEPT) * c.pace) }, { go: 'strike', when: (c, t) => !c.waits || t > (GATHERS + KEPT) * c.pace }, { go: 'wind', when: c => !c.blow!.charges && c.holding_ >= HELD }] },
+  charge: { to: [{ go: 'wind', when: (c, t) => c.unleashed && t >= SURGES && (c.there || t >= SURGES + RUSHES) }, { go: 'wind', when: (c, t) => c.full && !c.unleashed && (!c.waits || t > (GATHERS + KEPT) * c.pace) }, { go: 'strike', when: (c, t) => !c.unleashed && (!c.waits || t > (GATHERS + KEPT) * c.pace) }, { go: 'wind', when: c => !c.blow!.charges && c.holding_ >= HELD }] },
   strike: { enter: c => c.release(), to: [{ go: 'hold', when: (c, t) => c.met || t >= c.time(1) }] },
   hold: { to: [{ go: 'recover', when: (c, t) => t >= c.time(2) }] },
   recover: { enter: c => c.falter(), to: [{ go: 'wind', when: (c, t) => c.series && t >= c.time(3) * .3 }, { go: 'wind', when: (c, t) => c.wants && t >= c.time(3) / (c.whiffed ? WHIFFS : 1) /* who goes on with his combination does not wait */ * (c.blow!.leg ? CHAINS.foot : CHAINS.hand) }, { go: 'ready', when: (c, t) => t >= c.time(3) }] },
@@ -61,8 +66,27 @@ export class Fighter {
   /** Gathering for a big one; and all his strength is in it. */
   get gathers() { return this.doing === 'charge' && !!this.blow?.charges; }
   get full() { return this.load >= 1 && !!(this.blow?.charges || this.blow?.series) && !!this.style.series; }
+  /** What he has built up, and that he has let all of it go: from the first moment to the last blow nothing stops him but the heel of a backflip, or somebody who is quicker. */
+  readonly spirit = new Spirit(); unleashed = false; /** Near enough to begin. */ there = false;
+  /** False: there is not enough of it, or he cannot right now. */
+  unleash() {
+    const { doing: d, style: s } = this; if (!this.spirit.full || !s.held || !s.series || d === 'hurt' || d === 'dodge' || d === 'parry' || this.caught || this.passing || this.blow?.series || this.blow?.flips || this.blow?.grabs || this.blow?.leaps) return false;
+    this.forget(); this.spirit.spend(); this.winded = this.dizzy = 0; this.missed = this.met = this.there = false; this.since = 0; this.strong = 1; this.unleashed = true; this.load = 1; this.button = null; this.move = s.held.punch; this.chain = [this.move]; this.row = 1; this.queue = [...s.series.super]; this.machine.go('charge'); return true;
+  }
+  /** On his way to him, in the middle of the super move. */
+  get rushes() { return this.unleashed && this.doing === 'charge' && this.t >= SURGES; }
+  /** That is the end of it. */
+  subside() { if (!this.unleashed) return; this.unleashed = false; this.queue = []; this.load = 0; }
+  /** Seconds until he means to let go of it, if he knows. */
+  announces: number | null = null;
+  /** A big one is on its way. 1: he gathers for it and can still be stopped; 2: not any more; 3: here it comes. */
+  get alarm(): 0 | 1 | 2 | 3 { const { blow: s, announces: a } = this; return this.unleashed && this.doing === 'charge' ? this.t < SURGES - TELLS ? 2 : 3 : this.gathers ? a !== null && a <= TELLS ? 3 : this.steady ? 2 : 1 : s?.flips && !s.series && this.doing === 'wind' ? 3 : 0; }
+  /** What lands first when he lets go of it now. */
+  get opens(): Blow | null { if (this.unleashed) return this.style.moves[this.queue[0]] ?? null; const s = this.style.series?.[this.button!]; return s?.length && this.gathers && this.load + (this.announces ?? 0) / GATHERS / this.pace >= .98 ? this.style.moves[this.style.series![this.button!][0]] : this.blow; }
+  /** One of a series was dodged: the rest of it is gone as well, and he stumbles after it. */
+  spoil() { this.unleashed = false; this.queue = []; this.load = 0; this.unbalance(SPOILT, .5); }
   /** Half of it is in there: whatever hits him now hurts, but does not stop him. */
-  get steady() { return this.gathers && this.load >= STEADY; }
+  get steady() { return this.unleashed || this.gathers && this.load >= STEADY; }
   /** The rest of the series is still to come. */
   get series() { return this.queue.length > 0; }
   /** What is stronger wins: gathered for before not, a leg before an arm. */
@@ -78,7 +102,7 @@ export class Fighter {
   /** Through his guard: that gives him new breath, and the blows so far do not count. */
   fresh() { this.row = this.winded = 0; }
   /** Nothing leads on from its last move: over at once. */
-  finish() { const { chain, row } = this; if (row >= FULL || row >= PACKAGE && !this.style.links[chain.at(-1)!]) this.conclude(); }
+  finish() { this.unleashed = false; const { chain, row } = this; if (row >= FULL || row >= PACKAGE && !this.style.links[chain.at(-1)!]) this.conclude(); }
   /** To push somebody off he always has breath enough. */
   get wants() { const { asked: p } = this; return p !== null && (p === 'shove' || this.dizzy <= 0) && (p === 'shove' || this.flying || this.winded <= 0 && this.goes(p)); }
   time(n: 0 | 1 | 2 | 3) { return (this.style.moves[this.move!].times[n]) * this.pace * (n === 3 && this.whiffed ? WHIFFS : 1); }
@@ -135,7 +159,7 @@ export class Fighter {
   }
   /** What the next move is to be, when it is not one he asks for: the big one, or the next of the series; what is left of that; and whether there is room behind him. */
   private next: 'big' | 'series' | null = null; private queue: string[] = []; roomy = true;
-  forget() { this.loaded = null; this.load = 0; this.queue = []; this.button = this.next = null; this.move = this.asked = null; this.conclude(); this.met = false; }
+  forget() { this.unleashed = false; this.loaded = null; this.load = 0; this.queue = []; this.button = this.next = null; this.move = this.asked = null; this.conclude(); this.met = false; }
   land() { this.met = true; this.since = 0; if (this.doing === 'strike') this.machine.go('hold'); }
   /** What is left of his guard, 0 to 1, and for how long it is broken. */
   shield = 1; broken = 0; private unworn = 9;
@@ -167,7 +191,7 @@ export class Fighter {
     this.loose -= dt; this.dizzy = Math.max(0, this.dizzy - dt); this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
     this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; this.lurks -= dt; if (this.passing && this.doing !== 'dodge') this.passing = false; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
     if (this.asked && (this.left -= dt) <= 0) this.asked = null; if (this.idle > LINKS) this.conclude(); this.breathe(dt);
-    if (this.doing === 'wind' || this.doing === 'charge') this.holding_ += dt; if (this.gathers) { this.load = Math.min(1, this.load + dt / GATHERS / this.pace); this.since = 0; }
-    this.next = this.doing === 'charge' ? !this.blow!.charges ? 'big' : this.full ? 'series' : null : this.doing === 'recover' && this.series ? 'series' : null; this.machine.step(dt);
+    if (this.doing === 'wind' || this.doing === 'charge') this.holding_ += dt; if (this.gathers && !this.unleashed) { this.load = Math.min(1, this.load + dt / GATHERS / this.pace); this.since = 0; }
+    this.next = this.doing === 'charge' ? this.unleashed ? 'series' : !this.blow!.charges ? 'big' : this.full ? 'series' : null : this.doing === 'recover' && this.series ? 'series' : null; this.machine.step(dt);
   }
 }

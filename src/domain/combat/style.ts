@@ -37,7 +37,7 @@ export interface Style {
   /** After each move: the combinations. Where a button leads nowhere it starts afresh. */
   links: Readonly<Record<string, Ways>>;
   /** What a button gives that is held; and with all his strength in it, one after the other. `cramped`: instead of a last one that needs room behind him. */
-  held?: { punch: string; kick: string }; series?: { punch: readonly string[]; kick: readonly string[]; cramped: string };
+  held?: { punch: string; kick: string }; series?: { punch: readonly string[]; kick: readonly string[]; cramped: string; /** The super move. */ super: readonly string[] };
 }
 export function follow(s: Style, after: string | null, press: Press, how: How = {}): string {
   const plain = press === 'punch' || press === 'kick' ? press : null, of = (w: Ways | undefined) => (plain && (how.low && w?.low?.[plain] || how.up && w?.up?.[plain] || how.into && w?.into?.[plain])) || w?.[press];
@@ -75,7 +75,7 @@ export const FISTS: Style = {
     somersault: { leg: true, front: true, series: true, path: 'straight', flips: true, times: [.265, .2, .05, .505], push: 170, lifts: .9, damage: 24, aim: 'head', from: .7, speed: 6, hurls: { x: 8, y: 6 } },
     shove: { leg: false, front: true, path: 'straight', times: [.09, .09, .1, .2], push: 70, lifts: 0, damage: 0, aim: 'chest', from: .78, speed: 5, both: true, drives: 1.7 },
   },
-  held: { punch: 'haymaker', kick: 'smash' }, series: { punch: ['left', 'right', 'left', 'right', 'upper'], kick: ['scythe', 'gut', 'somersault'], cramped: 'crown' },
+  held: { punch: 'haymaker', kick: 'smash' }, series: { punch: ['left', 'right', 'left', 'right', 'upper'], kick: ['scythe', 'gut', 'somersault'], cramped: 'crown', super: ['left', 'right', 'left', 'right', 'left', 'gut', 'somersault'] },
   start: { punch: 'jab', kick: 'kick', shove: 'shove', throw: 'throw', low: { punch: 'body', kick: 'sweep' }, into: { punch: 'hook', kick: 'knee' }, up: { punch: 'rise', kick: 'flip' }, air: { kick: 'fly' } },
   links: {
     jab: { punch: 'cross', kick: 'low', low: { punch: 'body' }, into: { kick: 'knee' } },
