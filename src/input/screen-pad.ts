@@ -33,7 +33,7 @@ export class ScreenPad implements Source {
     // Dragged away from its button, the finger shows where the hook or the shot should go.
     for (const h of [buttons.hook, buttons.gun, buttons.nade, buttons.hurl]) { let from: { x: number; y: number } | null = null;
     h.addEventListener('pointerdown', e => { from = { x: e.clientX, y: e.clientY }; this.aim = null; });
-    h.addEventListener('pointermove', e => { if (!from) return; const x = e.clientX - from.x, y = from.y - e.clientY; if (Math.hypot(x, y) > 14) { const k = h === buttons.nade ? 1 / Math.max(FULL, Math.hypot(x, y)) : 1; this.aim = { x: x * k, y: y * k }; } });
+    h.addEventListener('pointermove', e => { if (!from) return; const x = e.clientX - from.x, y = from.y - e.clientY; const far = Math.hypot(x, y); if (h === buttons.hurl && far < 40) return; /* a thumb that only slips a little leaves it to him */ else if (far > 14) { const k = h === buttons.nade ? 1 / Math.max(FULL, Math.hypot(x, y)) : 1; this.aim = { x: x * k, y: y * k }; } });
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) h.addEventListener(end, () => { from = null; }); }
     addEventListener('blur', () => { this.down.clear(); this.x = this.y = 0; this.finger = -1; });
   }

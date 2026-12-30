@@ -12,7 +12,7 @@ import { leaned } from './trunk';
 import { Wield } from './wield';
 
 /** The one he is up against, by the places to aim for. */
-export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; /** What he has in his hands, and how much further he gets with it, m. */ tool?: BladeName; reach?: number; /** Where the blow he has under way is meant to land, and if it is a foot. */ coming?: { aim: string; leg: boolean }; down: boolean; guarded: boolean; /** He gathers strength for a big one. */ gathers?: boolean; /** Sent flying: still in the air. */ flies?: boolean; /** And where he will be a moment from now: there one can dash after him. */ ahead?: number }
+export interface Rival { x: number; head: Vec; chest: Vec; belly: Vec; shin: Vec; /** He is after him. */ hostile: boolean; /** What he has in his hands, and how much further he gets with it, m. */ tool?: BladeName; reach?: number; /** Where the blow he has under way is meant to land, and if it is a foot. */ coming?: { aim: string; leg: boolean }; down: boolean; guarded: boolean; /** He gathers strength for a big one. */ gathers?: boolean; /** He has something drawn back to throw. */ throwing?: boolean; /** Sent flying: still in the air. */ flies?: boolean; /** And where he will be a moment from now: there one can dash after him. */ ahead?: number }
 /** A beginner needs this many times as long for a blow, a master the second; and what is behind it, the same way. */
 const SLOW = [1.35, .8], FORCE = [.75, 1.15];
 /** Where the hands are held, from the shoulders: ready, and close before the face; the one in front first. */

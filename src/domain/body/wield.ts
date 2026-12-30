@@ -23,7 +23,7 @@ export class Wield {
   get held() { return this.out > .6 ? this.blade : null; }
   /** `free`: he can hold it now. */
   step(dt: number, free: boolean) {
-    const { wants, blade } = this; this.single = false; if (blade !== wants && this.out <= 0) { this.blade = wants; if (wants) this.now = this.base = all(wants.ready); }
+    const { wants, blade } = this; this.single = false; this.way = -1; if (blade !== wants && this.out <= 0) { this.blade = wants; if (wants) this.now = this.base = all(wants.ready); }
     this.out = clamp(this.out + (free && this.blade && this.blade === wants ? dt / DRAWS : -dt / STOWS), 0, 1);
   }
   /** Where hand and blade are in this stage of a stroke; `u`: how far through it. */
@@ -39,13 +39,13 @@ export class Wield {
     else this.now = between(this.base, rest, smooth(u));
   }
   /** Exactly so, in one hand only: to throw it. */
-  lay(g: Grip) { this.now = this.base = all(g); this.single = true; this.stage = null; } private single = false;
+  lay(g: Grip, way: 1 | -1 = -1) { this.now = this.base = all(g); this.single = true; this.way = way; this.stage = null; } private single = false; private way: 1 | -1 = -1;
   /** Where it is now. */ get grip(): Grip { return this.now; }
   /** Out of his hand. */ lose() { this.wants = this.blade = null; this.out = 0; this.single = false; }
   /** Lays it into the hands of that pose. `k`: how much of him is ready to fight; the rest just carries it. `one`: a free arm for each hand. */
   hold(p: Pose, k: number, arms: readonly boolean[], floor: (x: number) => number = () => -Infinity): Pose {
     const { blade } = this; if (!blade || this.out <= 0) return p; const one = this.one = arms[0] ? 0 : 1; if (!arms[one]) return p; const f = p.facing, q = { ...p, elbows: [...p.elbows], hands: [...p.hands] };
-    const c = mix(p.shoulders[0], p.shoulders[1], .5), [x, y, deg, slid] = this.now, mine = { x: c.x + f * x, y: c.y + y }, put = (i: number, to: Vec) => { [q.elbows[i], q.hands[i]] = bend(q.shoulders[i], to, SIZE.upper, SIZE.fore, -1, f); };
+    const c = mix(p.shoulders[0], p.shoulders[1], .5), [x, y, deg, slid] = this.now, mine = { x: c.x + f * x, y: c.y + y }, put = (i: number, to: Vec) => { [q.elbows[i], q.hands[i]] = bend(q.shoulders[i], to, SIZE.upper, SIZE.fore, i === one ? this.way : -1, f); };
     if (k > 0) put(one, mix(p.hands[one], mine, k));
     if (this.out < 1) { const reach = Math.sin(Math.PI * this.out) ** .7; put(one, mix(q.hands[one], this.stowed(p).at, reach)); }
     const h = q.hands[one], e = q.elbows[one], arm = Math.atan2(h.y - e.y, (h.x - e.x) * f), swing = Math.atan2(Math.sin(arm + Math.PI / 2), Math.cos(arm + Math.PI / 2));

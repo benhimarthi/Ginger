@@ -683,7 +683,7 @@ export class Puppet {
       this.strength = this.strength.map(() => .2 + .8 * s);
     } else if (this.hold < 0) this.strength = this.strength.map(s => Math.min(1, s + this.recover * dt * (.35 + s)));
     this.sore(dt);
-    this.joints.forEach((j, i) => this.off(i) || j?.enableLimit(this.turning <= 0 && !this.brain.swimming) /* in the crawl the arms go right round */);
+    this.joints.forEach((j, i) => this.off(i) || j?.enableLimit(this.turning <= 0 && !this.brain.swimming && !this.brain.hurl.busy) /* in the crawl, and drawn back to throw, the arms go right round */);
   }
 
   /** Angle of a joint, whatever number of full turns its two parts have made. */

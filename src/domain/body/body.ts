@@ -56,7 +56,7 @@ import { Ride } from '../vehicle/ride';
 import type { Vehicle } from '../vehicle/vehicle';
 import { Heavy, STANDS as BEHIND } from './heavy';
 import { aimedAt, lob, Toss } from './toss';
-import { Hurl } from './hurl';
+import { Hurl, PULL, type Stance } from './hurl';
 import { Gun, AK47, BARREL, CARBINE, PISTOL, RPG, SHOTGUN } from './gun';
 import { Hang } from './hang';
 import { Swim } from './swim';
@@ -223,6 +223,9 @@ const SPEND = .22;
 
 /** The pose the trunk is heading for. */
 interface Plan { bounce: number; trunk: Trunk; offset: Vec; baseY: number; footing: number; lean: number; crouch: number }
+
+/** So far off he still throws at somebody, m; and dragged so near to somebody's direction, he means him, rad. */
+const SEES = 22, SNAPS = 12 * RAD; /** How much of the way somebody goes meanwhile he allows for: not all, for they stop. */ const LEADS = .65;
 
 export class Body {
   input: Commands = { ...IDLE };
@@ -488,7 +491,7 @@ export class Body {
     const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.thrown = null; this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; if (this.hurl.busy) { input.run = input.sprint = 0; input.move *= .6; } const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
-    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.hurlOn(dt); this.bladeOn(dt); if (this.lays) this.fists.wield.lay(this.lays); this.fistsOn(dt); this.pose = this.fists.wield.hold(this.pose, this.lays ? 1 : this.mayFight ? smooth(this.fists.up) : 0, [!this.missing[2], !this.missing[3]], x => this.ground(x)); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
+    this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.hurlOn(dt); this.bladeOn(dt); if (this.lays) this.fists.wield.lay(this.lays, this.hurl.elbow); this.fistsOn(dt); this.pose = this.fists.wield.hold(this.pose, this.lays ? 1 : this.mayFight ? smooth(this.fists.up) : 0, [!this.missing[2], !this.missing[3]], x => this.ground(x)); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
   }
   // ---------- blades ----------
   /** The one he fights with, or null: bare hands. */
@@ -504,18 +507,32 @@ export class Body {
   }
   /** Throws what he has in his hand. With nothing in it he takes the one within reach, or draws the next. */
   private hurlOn(dt: number) {
-    const { input, hurl, fists } = this, { wield } = fists, fresh = input.hurling && !this.hurls; this.hurls = input.hurling; hurl.thrown = null; this.takes = false;
+    const { input, hurl, fists } = this, { wield } = fists, fresh = input.hurling && !this.hurls; this.hurls = input.hurling; hurl.thrown = null; this.takes = false; this.aims = this.lays = null;
     if (fresh && !this.blade && !hurl.busy && this.handsFree && this.grounded) { if (this.within) this.takes = true; else this.take(BLADES.find(q => !this.away.has(q)) ?? null); }
     const free = this.mayHurl && fists.doing !== 'hurt' && fists.doing !== 'dodge' && fists.doing !== 'parry' && !fists.caught; if (!free) { if (hurl.gathers) hurl.cancel(); if (!(hurl.stage as string | null)) return; }
     if (!hurl.busy) { if (!input.hurling || this.takes || !wield.held || wield.out < 1 || fists.busy) return; hurl.start(wield.held, wield.grip); }
-    const s = mix(this.pose.shoulders[0], this.pose.shoulders[1], .5), { aim } = input, r = this.rival, near = aim ? null : r && !r.down && Math.abs(r.x - this.x) < 9 ? r.chest : this.foes.filter(q => Math.abs(q.x - s.x) < 14).sort((a, c) => Math.abs(a.x - s.x) + ((a.x - s.x) * this.facing < 0 ? 6 : 0) - Math.abs(c.x - s.x) - ((c.x - s.x) * this.facing < 0 ? 6 : 0))[0] ?? null;
-    if (aim) this.sent = { x: aim.x, y: aim.y }; else if (input.hurling) this.sent = null;
-    const way = this.sent ? this.sent.x : near ? near.x - s.x : this.facing, turned = way * this.facing >= 0; if (!turned && hurl.gathers && this.grounded && Math.abs(this.vx) < 1.1) this.turnBack();
-    this.pose = leaned(this.pose, hurl.lean); const c = mix(this.pose.shoulders[0], this.pose.shoulders[1], .5), g = hurl.grip(), { stage } = hurl;
-    hurl.step(dt, { holds: input.hurling, turned, skill: this.control, facing: this.facing, hand: { x: c.x + this.facing * g[0], y: c.y + g[1] }, to: near, way: this.sent, any: () => this.any() });
-    const { thrown } = hurl as Hurl; if (thrown) { this.away.add(thrown.blade); wield.lose(); fists.since = 0; } else if (stage !== 'after' && hurl.busy) this.lays = hurl.grip();
-    if (!hurl.busy || hurl.stage === 'after') this.lays = null;
+    const s = mix(this.pose.shoulders[0], this.pose.shoulders[1], .5), aim = input.aim ?? (input.hurling ? null : this.sent), l = aim ? Math.hypot(aim.x, aim.y) : 0; this.sent = aim ? { ...aim } : null;
+    const mark = !aim ? this.pick(s) : this.foes.filter(q => Math.abs(q.x - s.x) < SEES && Math.abs(wrap(Math.atan2(q.y - s.y, q.x - s.x) - Math.atan2(aim.y, aim.x))) < SNAPS).sort((a, c) => Math.abs(a.x - s.x) - Math.abs(c.x - s.x))[0] ?? null, seen = this.seen;
+    if (mark && seen && Math.abs(mark.x - seen.at.x) < .4) { const v = { x: (mark.x - seen.at.x) / dt, y: (mark.y - seen.at.y) / dt }, k = 1 - Math.exp(-dt / .12); this.seen = { at: { ...mark }, v: { x: lerp(seen.v.x, v.x, k), y: lerp(seen.v.y, v.y, k) } }; } else this.seen = mark && { at: { ...mark }, v: { x: 0, y: 0 } };
+    const far = mark ? Math.abs(mark.x - s.x) : 0, time = mark ? far / Math.max(4, hurl.speed(this.control) * .95) : 0, to = mark && this.seen ? { x: mark.x + clamp(this.seen.v.x, -7, 7) * time * LEADS, y: mark.y - .1 /* the middle of him */ } : aim && l > 1.2 && l < 30 ? { x: s.x + aim.x, y: s.y + aim.y } : null, flies = to ? null : aim;
+    const way = to ? to.x - s.x : flies ? flies.x : this.facing, turned = way * this.facing >= 0; if (!turned && hurl.gathers && this.grounded && Math.abs(this.vx) < 1.1) this.turnBack();
+    this.stands = clamp(this.stands + (this.grounded && this.upright && Math.abs(this.vx) < .7 && !input.crouch ? dt / .14 : -dt / .14), 0, 1); const one = this.missing[2] ? 1 : 0; this.pose = this.poised(this.pose, hurl.stance, one);
+    const c = mix(this.pose.shoulders[0], this.pose.shoulders[1], .5), g = hurl.grip(), hand = { x: c.x + this.facing * g[0], y: c.y + g[1] };
+    this.aims = hurl.gathers ? { from: hurl.middle(hand, this.facing), vel: hurl.aims(hurl.middle(hand, this.facing), { to, way: flies, facing: this.facing, skill: this.control }), mark } : null;
+    hurl.step(dt, { holds: input.hurling, turned, skill: this.control, facing: this.facing, hand, to, way: flies, any: () => this.any() });
+    const { thrown } = hurl as Hurl; if (thrown) { this.away.add(thrown.blade); wield.lose(); fists.since = 0; } if (hurl.busy && !hurl.gone) this.lays = hurl.grip(); else this.lays = null;
+    if (hurl.gone && hurl.busy) { const { k } = hurl.stance, g = hurl.grip(), q = this.pose, at = { x: c.x + this.facing * g[0], y: c.y + g[1] }, e = [...q.elbows], h = [...q.hands]; [e[one], h[one]] = bend(q.shoulders[one], mix(q.hands[one], at, k), SIZE.upper, SIZE.fore, -1, this.facing); this.pose = { ...q, elbows: e, hands: h }; }
   }
+  /** Whom he throws it at when nobody says where: the one he fights, or the nearest, rather in front of him than behind. */
+  private pick(s: Vec): Vec | null { const { rival: r, facing: f } = this, cost = (q: Vec) => Math.abs(q.x - s.x) + ((q.x - s.x) * f < 0 ? 6 : 0); return r && !r.down && r.hostile && Math.abs(r.x - this.x) < SEES ? r.chest : this.foes.filter(q => Math.abs(q.x - s.x) < SEES).sort((a, c) => cost(a) - cost(c))[0] ?? null; }
+  /** Feet apart, weight behind and then over the front foot, the other arm out. On the move his legs go on walking. */
+  private poised(p: Pose, o: Stance, one: 0 | 1): Pose {
+    const f = p.facing, { k } = o, legs = k * smooth(this.stands), two = 1 - one; let q = moved(leaned(p, o.lean * k, -o.lean * .6 * k), f * o.hips.x * legs, o.hips.y * legs);
+    for (const i of [0, 1]) { const ahead = i === two ? 0 : 1, x = p.pelvis.x + f * o.feet[ahead], y = this.ground(x), up = ahead ? o.heel * legs : 0, was = p.ankles[i], level = Math.abs(y - this.ground(this.x)) < .3, to = level ? mix(was, { x: x + f * .03 * up, y: y + SIZE.foot.height + .07 * up }, legs) : was; q.soles[i] = p.soles[i] * (1 - legs) - .6 * up; [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: to.x, y: to.y + o.lifts[ahead] * legs }, SIZE.thigh, SIZE.shin, 1, f); }
+    q = { ...q, shoulders: q.shoulders.map((v, i) => ({ x: v.x + f * o.turn * (i === one ? 1 : -1) * k, y: v.y })) }; const sh = q.shoulders[two]; if (!this.missing[2 + two]) [q.elbows[two], q.hands[two]] = bend(sh, mix(q.hands[two], { x: sh.x + f * o.other.x, y: sh.y + o.other.y }, k), SIZE.upper, SIZE.fore, -1, f); return q;
+  }
+  private stands = 0; private seen: { at: Vec; v: Vec } | null = null;
+  /** While he gathers: from where and how fast it would fly if he let go now, and whom he means. */ aims: { from: Vec; vel: Vec; mark: Vec | null } | null = null;
   private sent: Vec | null = null; private lays: Grip | null = null as Grip | null;
   private get mayHurl() { return this.handsFree && !this.gun.drawn && !this.armed && !this.next && !this.toss.busy && !this.post && !this.sliding && (this.arms > 1 || !this.missing[2]); }
   // ---------- bare hands ----------
@@ -549,7 +566,7 @@ export class Body {
   /** Before he moves: the step into a blow, and backwards with his eyes on the other one. True: he backs away. */
   private squared = false;
   private onto: number | null = null;
-  private parryOn() { const { input, fists, rival: r } = this; if (input.burst) { input.burst = false; if (this.mayFight && this.upright && this.arms > 1 && !this.tug && r && !r.down && Math.abs(r.x - this.x) < RUSH.from && fists.unleash()) { input.strike = input.kick = input.parry = false; this.saved = null; this.driven = 0; if (r && !fists.blow?.leg && (r.x - this.x) * this.facing < 0) this.turnBack(); } } if (input.parry && (this.fighting || this.duels && this.mayFight && this.upright) && fists.parry(!r?.coming || r.coming.aim === 'head')) this.driven = 0; input.parry = false; }
+  private parryOn() { const { input, fists, rival: r } = this; if (input.burst) { input.burst = false; if (this.mayFight && this.upright && this.arms > 1 && !this.tug && r && !r.down && Math.abs(r.x - this.x) < RUSH.from && fists.unleash()) { input.strike = input.kick = input.parry = false; this.saved = null; this.driven = 0; if (r && !fists.blow?.leg && (r.x - this.x) * this.facing < 0) this.turnBack(); } } if (input.parry && (this.fighting || (this.duels || this.incoming !== null) && this.mayFight && this.upright) && fists.parry(!r?.coming || r.coming.aim === 'head')) this.driven = 0; input.parry = false; }
   /** Every other time he bends under a punch instead of leaning back from it. */
   private ducks = false;
   /** Past the other one, to behind him, and how far that is. False: there is no room. */
@@ -652,7 +669,8 @@ export class Body {
   // ---------- the hand grenade ----------
   readonly toss = new Toss();
   /** Where he would throw it, for the picture. */
-  get arc() { const { toss } = this; return toss.busy && toss.held && this.input.tossing ? toss.path(toss.from(this.pose, Math.sign(toss.vel.x) < 0 ? -1 : 1), q => q.y < this.ground(q.x) || this.decks.inside(q)) : null; }
+  get arc() { const { toss, aims } = this; if (aims) { const q = { ...aims.from }, v = { ...aims.vel }, points: Vec[] = [], dt = 1 / 120, to = aims.mark, way = Math.sign(v.x) || 1; for (let i = 0; i < 260; i++) { v.y -= PULL * dt; q.x += v.x * dt; q.y += v.y * dt; if (to && Math.abs(q.y - to.y) < .7 && (to.x - q.x) * way < .05) return { points, end: { ...q } }; if (q.y < this.ground(q.x) || this.decks.inside(q)) return { points, end: { ...q } }; if (i % 5 === 4) points.push({ ...q }); } return { points, end: null }; }
+    return toss.busy && toss.held && this.input.tossing ? toss.path(toss.from(this.pose, Math.sign(toss.vel.x) < 0 ? -1 : 1), q => q.y < this.ground(q.x) || this.decks.inside(q)) : null; }
   private tossOn(dt: number) {
     const { input, toss } = this; toss.refill(dt); if (!this.handsFree) { if (toss.busy && !toss.live) toss.cancel(this.pose); else if (toss.busy && this.handsFull) this.lost = toss.cancel(this.pose); input.nade = false; if (!toss.busy) { toss.thrown = null; return; } }
     if ((input.tossing || input.nade) && !toss.busy && this.handsFree) { toss.start(this.missing[2] ? 1 : 0); if (toss.busy) this.shootAsk = 0; }
