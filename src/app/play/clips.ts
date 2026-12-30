@@ -5,7 +5,9 @@ import { drawClip } from '../../render/clip-view';
 import { Demo, RATE } from './demo';
 
 /** Milliseconds of every frame for working out the next one. */
-const SHARE = 9;
+const SHARE = 14;
+/** So many below the last one in sight are got ready as well. */
+const AHEAD = 4;
 interface Clip { canvas: HTMLCanvasElement; combo: Combo; blade: Blade | null; demo: Demo | null; began: number; shown: boolean; steps: HTMLElement[]; at: number }
 
 export class Clips {
@@ -15,7 +17,7 @@ export class Clips {
   /** Once a frame while the menu is open; `now` in milliseconds. */
   play(now: number) {
     const open = !!this.all[0]?.canvas.closest('details')?.open; for (const c of this.all) { const r = c.canvas.getBoundingClientRect(), shown = open /* folded away they still have a size */ && r.height > 0 && r.bottom > 0 && r.top < innerHeight; if (shown && !c.shown) c.began = 0; c.shown = shown; } // from the beginning whenever it comes into view
-    const seen = this.all.filter(c => c.shown), next = seen.find(c => !c.demo?.done); if (next) (next.demo ??= new Demo(next.combo, next.blade)).work(SHARE);
+    const seen = this.all.filter(c => c.shown), last = this.all.indexOf(seen[seen.length - 1]), next = seen.find(c => !c.demo?.done) ?? (seen.length ? this.all.slice(last + 1, last + 1 + AHEAD).find(c => !c.demo?.done) : undefined); if (next) (next.demo ??= new Demo(next.combo, next.blade)).work(SHARE);
     for (const c of seen) {
       const { demo } = c; if (!demo?.stills.length) continue; if (!c.began && demo.done) c.began = now;
       const n = c.began ? Math.floor((now - c.began) / 1000 * RATE) % demo.stills.length : 0, sharp = Math.min(2, devicePixelRatio || 1), w = Math.round(c.canvas.clientWidth * sharp), h = Math.round(c.canvas.clientHeight * sharp); if (!w) continue;
