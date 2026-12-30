@@ -489,7 +489,7 @@ export class Body {
   private onto: number | null = null;
   private squareUp(dt: number) {
     this.squared = false;
-    const { input, fists, rival: r } = this, f = (this.spun ? -this.facing : this.facing) as Facing;
+    const { input, fists, rival: r } = this, f = this.facing;
     if (input.flip && this.fighting) { input.flip = false; const way = this.wants * f > .3 ? 'in' : 'back'; if (fists.dodge(way)) this.drive(f * (way === 'in' ? 1.2 : -3)); }
     if (Math.abs(this.driven) > .1 && this.upright) { input.move = input.run = input.sprint = 0; this.vx = this.driven; this.driven *= Math.exp(-6 * dt); return this.driven * f < 0; } this.driven = 0; if (!this.mayFight || !this.grounded) return false;
     const d = r ? (r.x - this.x) * f : 99, spec = fists.blow, near = d > 0 && d < 2.4 && Math.abs(r!.belly.y - this.height.x) < 1;
@@ -501,7 +501,7 @@ export class Body {
     }
     if (spec) {
       input.run = input.sprint = 0; const lands = fists.due; if (spec.leg || lands !== null && near) input.move = 0;
-      if (lands !== null && near && d < (spec.spins ? 2.4 : 1.6)) { const v = clamp(((r!.x - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (this.onto !== null) { const v = near && d < ROOM_LEFT ? 0 : clamp((this.onto - this.x) * f / Math.max(.05, fists.time(3) - fists.t), 0, 3); this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
+      if (lands !== null && near && d < 1.6) { const v = clamp(((r!.x - this.pose.pelvis.x) * f - spec.from - (spec.leg ? 0 : this.ducked * .06)) / Math.max(.04, lands), 0, spec.leg || spec.leaps ? 4.2 : 3.2); if (v) this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (this.onto !== null) { const v = near && d < ROOM_LEFT ? 0 : clamp((this.onto - this.x) * f / Math.max(.05, fists.time(3) - fists.t), 0, 3); this.vx += clamp(f * v - this.vx, -30 * dt, 30 * dt); } else if (spec.leg) this.vx *= Math.exp(-9 * dt);
       if (!spec.leg && spec.steps && lands !== null && !(near && d < ROOM_LEFT)) { const v = spec.steps / (fists.time(0) + fists.time(1)); if (this.vx * f < v) this.vx += f * Math.min(30 * dt, v - this.vx * f); } // and a punch takes him along
     } else if (input.guard) { input.run = input.sprint = 0; input.move *= .7; }
     // As long as the other one lives and is near, he never shows him his back, however fast he goes.
@@ -516,9 +516,6 @@ export class Body {
     const { rival: r, facing: f } = this, d = r ? (r.x - this.x) * f : 9; this.crowded = r && !r.down && r.hostile && d > 0 && d < 1 && this.wants * f > .4 && this.mayFight && !this.fists.busy ? this.crowded + dt : 0;
     if (this.crowded < .22) return false; this.crowded = 0; return true;
   }
-  /** In the middle of a spin he has turned round. */
-  private spun = false;
-  private spinRound(to: boolean) { if (to !== this.spun) { this.spun = to; this.turnBack(); } }
   /** Somebody to fight is within reach: some buttons mean something else then. */
   get fighting() { const { rival: r, fists } = this; return this.mayFight && this.upright && !!r && !r.down && (r.hostile || fists.engaged) && Math.abs(r.x - this.x) < 2.4; }
   /** Somebody is after him and near: with nothing else to do, or stepping back, he covers himself without being told. */
@@ -529,11 +526,10 @@ export class Body {
   sag() { if (this.grounded) this.absorb = 1; }
   private fistsOn(dt: number) {
     if (this.turn_ instanceof Flip && this.fists.blow?.flips) { this.input.strike = this.input.kick = this.input.shove = false; this.fists.pace = 1; this.fists.step(dt); return; } // the flip has the body, the kick is in it
-    if (!this.mayFight || !this.upright) this.spinRound(false);
     const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick, asks = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (!this.mayFight) { fists.rest(dt); return; }
     const d = r ? (r.x - this.x) * this.facing : 9; const covers = input.guard || this.alert && !shoves && this.wants * this.facing < .05; if ((asks || covers) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
     if (asks) fists.press(asks); if (both) fists.press('kick'); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
-    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: covers, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, high: input.up && this.grounded && (asks !== 'kick' || this.open(-this.facing, 1.9)), low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) }); this.spinRound(fists.turned);
+    this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: covers, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.15 && this.wants * this.facing > .3, high: input.up && this.grounded && (asks !== 'kick' || this.open(-this.facing, 1.9)), low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) });
     if (fists.blow?.leaps && !this.leapt && fists.doing === (fists.blow.leg ? 'strike' : 'hold') && this.grounded && this.upright) { this.grounded = false; const leg = fists.blow.leg; if (!leg) this.vx = this.lastVx = this.facing * .9; this.height.v = leg ? 2.1 : 3.3; this.flight = { since: 0, left: leg ? .4 : .6, lead: -1 }; this.footwork.leaveGround(); this.leapt = this.hopping = true; } else if (this.grounded) this.hopping = false; if (!fists.busy) this.leapt = false; // off the ground with it
     if (fists.doing === 'wind' && input.up && (fists.blow?.flips || fists.blow?.leaps && !fists.blow.leg)) { this.spent = true; this.jumpT = -1; this.jumpAsk = 0; }
     if (fists.blow?.flips && this.turn_) fists.stop(); else if (fists.blow?.flips) { if (fists.doing !== 'wind') { fists.stop(); return; } const reach = this.skilled ? 1 : this.dare(), way = { back: .9, run: clamp(this.vx * this.facing, 0, 1.5), kick: true, closer: d > 0 && d < 1.8 ? clamp(d - .66, 0, .75) : 0 }, lead = this.footwork.foremost; this.turn_ = reach === 1 ? new Flip(this.pose, way, lead, GRAVITY, -1, this.ground) : new Tumble(this.pose, way, lead, GRAVITY, -1, this.solid, this.control, reach); this.absorb = 0; }

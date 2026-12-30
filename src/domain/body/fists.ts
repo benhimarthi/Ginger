@@ -15,8 +15,6 @@ const SLOW = [1.35, .8], FORCE = [.75, 1.15];
 /** Where the hands are held, from the shoulders: ready, and close before the face; the one in front first. */
 const GUARD: Vec[] = [{ x: .32, y: .06 }, { x: .2, y: .03 }], CLOSE: Vec[] = [{ x: .25, y: .19 }, { x: .2, y: .1 }];
 
-/** A spinning kick: when in the drawing back he has his back to him, and when in the coming home he is round again. */
-const TURNS = .32, BACK = .42;
 export class Fists extends Fighter {
   /** Hands up, and close before his face, 0 to 1. */
   up = 0; close = 0;
@@ -27,8 +25,6 @@ export class Fists extends Fighter {
   /** Where it landed: there it stops, instead of going through him. */
   private spot: Vec | null = null;
   touch(at: Vec) { this.spot = at; this.land(); }
-  /** In the middle of a spin: his back is to the other one. */
-  get turned() { return !!this.blow?.spins && (this.doing === 'wind' ? this.part > TURNS : this.doing === 'recover' ? this.part < BACK : this.doing === 'strike' || this.doing === 'hold'); }
   /** One leg is off the ground. */
   get kicks() { return !!this.blow?.leg; }
   /** Whatever comes from the front meets his arms. */
@@ -49,11 +45,9 @@ export class Fists extends Fighter {
     const { blow: s, side, doing, part } = this, k = smooth(this.up), c = smooth(this.close), after = doing === 'hold' || doing === 'recover';
     const e = s?.leg ? HEAVY : FIST, cocks = !s ? 0 : doing === 'wind' ? settle(part, e.gather) : 1, goes = !s ? 0 : doing === 'recover' ? 1 : after || doing === 'strike' ? reach(e, after, part) : 0, back = doing === 'recover' ? snap(part, e.home) : 0; // drawn back, on its way, and coming home
     const there = goes * (1 - back), wound = cocks * (1 - goes);
-    // Spinning: the foot comes in under him, he turns, the knee is tucked up; then straight out behind him; under him again, and round.
-    const tucked = doing === 'wind' ? settle((part - TURNS) / (1 - TURNS), 2) : cocks, swept = doing === 'recover' ? smooth(part / BACK) : 0;
     // Trunk: behind the fist, away from the foot; chin down behind the hands.
     const swings = s?.grabs && doing === 'hold' ? part : doing === 'recover' && s?.grabs ? 1 : 0;
-    const bends = !s ? 0 : s.grabs ? .15 * there + .6 * Math.sin(Math.PI * Math.min(1, swings * 1.1)) * (1 - back) : s.knee ? -.12 * there : s.sweeps ? -.1 * there : s.spins ? this.turned ? .85 * Math.max(tucked * .45, goes) * (1 - swept) : 0 : s.leg ? -(s.aim === 'head' ? .5 : s.aim === 'shin' ? .3 : s.leaps ? .4 : .3) * Math.max(cocks * .5, goes) * (1 - back) : s.path === 'rising' ? (s.leaps ? .5 : .34) * wound + (s.leaps ? .34 : -.06) * there : !s.front || s.both || s.path === 'round' ? .2 * there : .1 * there;
+    const bends = !s ? 0 : s.grabs ? .15 * there + .6 * Math.sin(Math.PI * Math.min(1, swings * 1.1)) * (1 - back) : s.knee ? -.12 * there : s.sweeps ? -.1 * there : s.leg ? -(s.aim === 'head' ? .5 : s.aim === 'shin' ? .3 : s.leaps ? .4 : .3) * Math.max(cocks * .5, goes) * (1 - back) : s.path === 'rising' ? (s.leaps ? .5 : .34) * wound + (s.leaps ? .34 : -.06) * there : !s.front || s.both || s.path === 'round' ? .2 * there : .1 * there;
     let q = leaned(p, k * (.07 + .1 * c) + bends, k * (.06 + .16 * c));
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, back = this.slip === 'back'; q = moved(leaned(q, (back ? -.42 : .62) * w, (back ? -.1 : .1) * w), -f * (back ? .12 : -.04) * w, (back ? -.05 : -.24) * w);
@@ -72,12 +66,12 @@ export class Fists extends Fighter {
       for (const i of [0, 1]) { const shin = Math.atan2((q.ankles[i].x - q.knees[i].x) * f, q.knees[i].y - q.ankles[i].y); q.soles[i] = lerp(p.soles[i], shin * .85 + .1, i === side ? there : w); }
     } else if (s?.leg) {
       const stand = 1 - side; if (o.stands) { const a = p.ankles[stand], up = Math.max(0, a.y - o.floor(a.x) - .12) * .75; p = { ...p, ankles: p.ankles.map((v, i) => i === stand ? { x: v.x, y: v.y - up } : v) }; } // however far he lunges, that foot hardly leaves the ground
-      const w = cocks * (1 - back), dx = o.stands ? (p.ankles[stand].x - q.pelvis.x) * (s.knee ? .3 : s.front ? .35 : s.sweeps ? .15 : .75) * w + (s.knee ? f * .14 * there : 0) : 0; q = moved(q, dx - (s.sweeps ? f * .06 * w : 0) + (s.spins ? this.turned ? f * .14 * goes * (1 - swept) : 0 : s.knee || s.front || s.sweeps || !o.stands ? 0 : -f * .1 * there), s.sweeps && o.stands ? -.2 * w : 0); // his weight goes over the other foot
+      const w = cocks * (1 - back), dx = o.stands ? (p.ankles[stand].x - q.pelvis.x) * (s.knee ? .3 : s.front ? .35 : s.sweeps ? .15 : .75) * w + (s.knee ? f * .14 * there : 0) : 0; q = moved(q, dx - (s.sweeps ? f * .06 * w : 0) + (s.knee || s.front || s.sweeps || !o.stands ? 0 : -f * .1 * there), s.sweeps && o.stands ? -.2 * w : 0); // his weight goes over the other foot
       if (o.stands) { q.ankles[stand] = { ...p.ankles[stand] }; q.soles[stand] = p.soles[stand]; const h = q.hips[stand], a = q.ankles[stand], over = Math.hypot(h.x - a.x, h.y - a.y) - LEG * .995; if (over > 0) q = { ...moved(q, 0, -over), ankles: q.ankles }; [q.knees[stand], q.ankles[stand]] = bend(q.hips[stand], p.ankles[stand], SIZE.thigh, SIZE.shin, 1, f); }
-      const h = q.hips[side], home = p.ankles[side], to = (this.turned ? -f : f) as Facing /* where the other one is */, under = { x: h.x + to * .04, y: h.y - LEG * .86 }, chamber = s.knee ? { x: h.x - f * .3, y: h.y - .64 } /* far behind him, and up through the middle */ : s.front ? { x: h.x + f * .36, y: h.y - .14 } /* the knee nearly at his chest */ : s.spins ? { x: h.x + to * .06, y: h.y - .4 } : { x: h.x + f * (s.aim === 'shin' ? .2 : .26), y: h.y - (s.aim === 'shin' ? .55 : s.aim === 'belly' ? .18 : .34) };
-      if (goes < .5) this.to = this.toward(h, to, s, o.rival, s.knee ? SIZE.thigh : LEG * .985, s.knee ? 40 : s.aim === 'shin' ? -52 : 4, s.knee ? [28, 62] : s.aim === 'head' ? [0, 74] : [o.stands ? -64 : -50, s.spins ? 34 : 28]);
-      const through = !s.sweeps && o.stands; if (through) this.spot = null; else this.stop_(h, to, .09); // a kick goes on through him, until the leg is straight
-      const end = { x: h.x + this.to.x - (s.knee ? f * .13 : 0), y: h.y + this.to.y - (s.knee ? .4 : 0) }, at = s.spins ? doing === 'recover' ? swept < 1 ? mix(end, under, swept) : mix(under, home, smooth((part - BACK) / (1 - BACK))) : mix(tucked ? mix(under, chamber, tucked) : mix(home, under, smooth(part / TURNS)), end, goes) : back ? back < .5 ? mix(end, chamber, smooth(back * 2)) : mix(chamber, home, smooth(back * 2 - 1)) : mix(mix(home, chamber, cocks), end, goes);
+      const h = q.hips[side], home = p.ankles[side], chamber = s.knee ? { x: h.x - f * .3, y: h.y - .64 } /* far behind him, and up through the middle */ : s.front ? { x: h.x + f * .36, y: h.y - .14 } /* the knee nearly at his chest */ : { x: h.x + f * (s.aim === 'shin' ? .2 : .26), y: h.y - (s.aim === 'shin' ? .55 : s.aim === 'belly' ? .18 : .34) };
+      if (goes < .5) this.to = this.toward(h, f, s, o.rival, s.knee ? SIZE.thigh : LEG * .985, s.knee ? 40 : s.aim === 'shin' ? -52 : 4, s.knee ? [28, 62] : s.aim === 'head' ? [0, 74] : [o.stands ? -64 : -50, 28]);
+      const through = !s.sweeps && o.stands; if (through) this.spot = null; else this.stop_(h, f, .09); // a kick goes on through him, until the leg is straight
+      const end = { x: h.x + this.to.x - (s.knee ? f * .13 : 0), y: h.y + this.to.y - (s.knee ? .4 : 0) }, at = back ? back < .5 ? mix(end, chamber, smooth(back * 2)) : mix(chamber, home, smooth(back * 2 - 1)) : mix(mix(home, chamber, cocks), end, goes);
       [q.knees[side], q.ankles[side]] = bend(h, at, SIZE.thigh, SIZE.shin, 1, f); const shin = Math.atan2((q.ankles[side].x - q.knees[side].x) * f, q.knees[side].y - q.ankles[side].y); q.soles[side] = lerp(p.soles[side], shin * .85 + .1, w);
     }
     // The shoulder behind the fist comes forward, the other one goes back.
@@ -101,6 +95,6 @@ export class Fists extends Fighter {
   /** From shoulder or hip to where it should land: a little into him, as far as the limb goes. */
   private toward(root: Vec, f: Facing, s: Blow, rival: Rival | null, most: number, level: number, range: number[]): Vec {
     const to = rival && (rival.x - root.x) * f > 0 && Math.abs(rival.x - root.x) < 1.7 ? rival.down ? rival.chest : rival[s.aim] : null, a = to ? clamp(Math.atan2(to.y - root.y, Math.max(.05, (to.x - root.x) * f)) / RAD, range[0], range[1]) : level;
-    const r = rotate(to ? clamp(Math.hypot(to.x - root.x, to.y - root.y) + .08, most * (s.spins ? 1 : s.leg && !s.knee && !s.sweeps ? .93 : .6), most) : most, 0, a * RAD); return { x: r.x * f, y: r.y };
+    const r = rotate(to ? clamp(Math.hypot(to.x - root.x, to.y - root.y) + .08, most * (s.leg && !s.knee && !s.sweeps ? .93 : .6), most) : most, 0, a * RAD); return { x: r.x * f, y: r.y };
   }
 }

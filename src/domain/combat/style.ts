@@ -11,7 +11,7 @@ export interface Blow {
   /** From how far away it lands, m between the two, and how fast fist or foot should be by then, m/s. */
   from: number; speed: number;
   /** With the knee; or turning all the way round first. */
-  knee?: boolean; spins?: boolean; /** Takes hold of him and throws him over: no guard helps. */ grabs?: boolean;
+  knee?: boolean; /** Takes hold of him and throws him over: no guard helps. */ grabs?: boolean;
   /** He goes up with it; or sits down on the other leg for it, and it takes the feet away. */
   leaps?: boolean; sweeps?: boolean; /** The leg whips up in the middle of a backflip. */ flips?: boolean;
   /** So far it takes him forward, m; a foot that kicks comes down that much further on than it stood, or a step ahead of the other one. */ steps?: number;
@@ -54,7 +54,7 @@ export const FISTS: Style = {
     fly: { leg: true, front: false, path: 'straight', times: [.07, .09, .42, .16], push: 120, lifts: .1, damage: 17, aim: 'chest', from: .8, speed: 4 },
     rise: { leg: false, front: true, path: 'rising', leaps: true, times: [.12, .13, .2, .26], push: 100, lifts: 1.2, damage: 17, aim: 'head', from: .56, speed: 5 },
     knee: { leg: true, front: false, path: 'straight', knee: true, times: [.13, .1, .09, .2], push: 74, lifts: .3, damage: 12, aim: 'belly', from: .56, speed: 2.6, drives: .3 },
-    spin: { leg: true, front: false, steps: 0.3, path: 'straight', spins: true, times: [.32, .1, .1, .34], push: 135, lifts: .15, damage: 21, aim: 'chest', from: 1, speed: 6, drives: 1.15 },
+    crown: { leg: true, front: false, steps: 0.3, path: 'straight', times: [.22, .09, .1, .3], push: 135, lifts: .3, damage: 21, aim: 'head', from: .8, speed: 6, drives: 1.15 },
     throw: { leg: false, front: true, path: 'straight', grabs: true, both: true, times: [.12, .1, .5, .25], push: 30, lifts: 0, damage: 12, aim: 'chest', from: .66, speed: 4 },
     shove: { leg: false, front: true, path: 'straight', times: [.09, .09, .1, .2], push: 70, lifts: 0, damage: 0, aim: 'chest', from: .78, speed: 5, both: true, drives: 1.7 },
   },
@@ -64,7 +64,7 @@ export const FISTS: Style = {
     cross: { punch: 'hook', kick: 'high', low: { punch: 'body', kick: 'sweep' }, into: { kick: 'knee' } },
     hook: { punch: 'uppercut', kick: 'high', low: { punch: 'body', kick: 'sweep' }, into: { kick: 'knee' } },
     kick: { punch: 'cross', kick: 'leap', low: { kick: 'sweep' } },
-    leap: { punch: 'cross', kick: 'spin', low: { kick: 'sweep' } },
+    leap: { punch: 'cross', kick: 'crown', low: { kick: 'sweep' } },
     knee: { punch: 'uppercut', kick: 'knee' },
     body: { punch: 'uppercut', kick: 'kick', low: { punch: 'rise', kick: 'sweep' }, into: { kick: 'knee' } },
     low: { punch: 'cross', kick: 'kick', low: { punch: 'body' } },
