@@ -3,24 +3,24 @@ import { crouches, NOTHING, reachesUp, pace, type Held, type Source } from './so
 /** The parts of a browser Gamepad that are used here. */
 export interface Pad { id: string; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }
 
-/** Standard layout: 0 = A / cross, 1 = B / circle, 2 = X / square, 3 = Y / triangle, 4 and 5 = shoulder buttons, 6 and 7 = triggers, 8 = the small one left of the middle, 11 = right stick pressed, 12-15 = D-pad. */
+/** Standard layout: 0 = A / cross, 1 = B / circle, 2 = X / square, 3 = Y / triangle, 4 and 5 = shoulder buttons, 6 and 7 = triggers, 8 = the small one left of the middle, 10 and 11 = left and right stick pressed, 12-15 = D-pad. */
 export function readPad(p: Pad): Held {
   const on = (i: number) => !!p.buttons[i]?.pressed, x = p.axes[0] ?? 0, y = p.axes[1] ?? 0;
   const cross = +on(15) - +on(14), stick = pace(x);
-  const squeezed = (i: number) => +(on(i) || (p.buttons[i]?.value ?? 0) > .3);
+  const squeezed = (i: number) => on(i) || (p.buttons[i]?.value ?? 0) > .3;
   return {
     move: cross || stick.move,
-    run: Math.max(cross ? 0 : stick.run, squeezed(6)),
-    sprint: squeezed(7), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), hurl: false, burst: false, gun: on(11), swap: on(10), stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
+    run: cross ? 0 : stick.run,
+    sprint: +on(10), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), hurl: false, burst: false, gun: false, aims: squeezed(6), pull: squeezed(7), swap: on(11), stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
   };
 }
 
 const SONY = /054c|dualsense|dualshock|playstation/i, NINTENDO = /057e|nintendo|joy-con|pro controller/i;
 /** What the buttons are called on this controller. Browsers number them by position, not by letter. */
 export function buttonNames(id: string) {
-  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', hook: 'Square', gun: 'R3', swap: 'L3', stow: 'Create', nade: 'D-pad up', parry: 'D-pad down', crouch: 'Circle', run: 'L2', sprint: 'R2', back: 'L1', forth: 'R1' };
-  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', hook: 'Y', gun: 'R stick', swap: 'L stick', stow: 'Minus', nade: 'D-pad up', parry: 'D-pad down', crouch: 'A', run: 'ZL', sprint: 'ZR', back: 'L', forth: 'R' };
-  return { jump: 'A', flip: 'Y', hook: 'X', gun: 'RS', swap: 'LS', stow: 'View', nade: 'D-pad up', parry: 'D-pad down', crouch: 'B', run: 'LT', sprint: 'RT', back: 'LB', forth: 'RB' };
+  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', hook: 'Square', gun: 'R2', aims: 'L2', swap: 'R3', stow: 'Create', nade: 'D-pad up', parry: 'D-pad down', crouch: 'Circle', sprint: 'L3', back: 'L1', forth: 'R1' };
+  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', hook: 'Y', gun: 'ZR', aims: 'ZL', swap: 'R stick', stow: 'Minus', nade: 'D-pad up', parry: 'D-pad down', crouch: 'A', sprint: 'L stick', back: 'L', forth: 'R' };
+  return { jump: 'A', flip: 'Y', hook: 'X', gun: 'RT', aims: 'LT', swap: 'RS', stow: 'View', nade: 'D-pad up', parry: 'D-pad down', crouch: 'B', sprint: 'LS', back: 'LB', forth: 'RB' };
 }
 
 /** The small button left of the middle, held for so long, ms. */
@@ -32,6 +32,7 @@ export class GamepadSource implements Source {
   /** The controller as it was at the last read. */
   pad: Pad | null = null;
   /** He has a blade: what throws a grenade otherwise throws that. */ blade = false;
+  /** One press of the left stick and he sprints, until it comes to rest or he takes aim. */ private hurries = false; private pressed = false;
   private current = -1; private since: number | null = null;
 
   read(): Held {
@@ -39,7 +40,7 @@ export class GamepadSource implements Source {
     const p = busy ?? pads.find(q => q.index === this.current) ?? pads[0];
     if (this.status !== 'blocked') this.status = p ? 'connected' : 'waiting';
     this.pad = p ?? null; this.id = p?.id ?? ''; this.current = p?.index ?? -1;
-    if (!p) return NOTHING; const h = readPad(p), t = performance.now(), was = this.since; if (h.stow) this.since ??= t; else this.since = null; // held down it is the next blade, tapped the gun
+    if (!p) return NOTHING; const h = readPad(p); if (h.sprint && !this.pressed) this.hurries = !this.hurries; this.pressed = !!h.sprint; if (!h.move || h.aims) this.hurries = false; h.sprint = +this.hurries; const t = performance.now(), was = this.since; if (h.stow) this.since ??= t; else this.since = null; // held down it is the next blade, tapped the gun
     return { ...h, nade: h.nade && !this.blade, hurl: h.nade && this.blade, stow: !h.stow && was !== null && t - was < HOLDS, blade: h.stow && t - this.since! >= HOLDS };
   }
   private pads(): Gamepad[] {

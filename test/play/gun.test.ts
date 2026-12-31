@@ -201,3 +201,9 @@ it('what he does not hold lies on his back, against his trunk, however he moves'
     for (const g of r.b.guns.slice(1)) { const s = g.stowed(p), c = Math.cos(s.tilt), n = Math.sin(s.tilt); for (const along of [-.2, 0, .25]) { const q = { x: s.at.x + (c * along - n * g.kind.muzzle.up) * f - a.x, y: s.at.y + n * along + c * g.kind.muzzle.up - a.y }, behind = -(q.x * y - q.y * x) * f; off = Math.max(off, behind); sunk = Math.min(sunk, behind); } }
   }); expect(off, 'no gap: the back is .1 from the middle').toBeLessThan(.2); expect(sunk, 'but behind him').toBeGreaterThan(.05);
 });
+it('aiming with one button and shooting with the other: the automatic keeps quiet until the trigger is pulled, and stops with it', () => {
+  const r = range(1); r.b.gun = r.b.guns[3]; const aim = { x: -1, y: 1 };
+  r.run(1.5, () => ({ pointing: true, pulling: false, aim })); expect(r.shots).toHaveLength(0); expect(r.b.gun.tilt).toBeCloseTo(Math.PI / 4, 1);
+  r.run(1, t => ({ pointing: true, pulling: true, shoot: once(t, 1.5), aim })); const n = r.shots.length; expect(n).toBeGreaterThan(5);
+  r.run(1, () => ({ pointing: true, pulling: false, aim })); expect(r.shots.length - n).toBeLessThan(2); expect(r.b.gun.raised).toBe(true);
+});

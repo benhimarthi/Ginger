@@ -31,7 +31,7 @@ r.flat(48);
 r.chapter('The catapult', 'Point the hook up the ramp, hold it to pull the line tight, and let go. Or swing across on the ring.');
 r.coil(2).flat(7).bend(8, t => 3.6 * t * t).ringed([4.25], 5.9, [-1, 9.5]).abyss(8.5, -3.6);
 { const { x, y } = r; r.soft.push({ from: x + 16, to: x + 24, low: y - .6, high: y, firm: SAND }); } r.flat(30);
-const garage = r.x + 8; r.chapter('The road', 'Stand beside a vehicle and press Ride. Run and Sprint make it faster. Do not brake before the big jump!');
+const garage = r.x + 8; r.chapter('The road', 'Stand beside a vehicle and press Ride. Push the stick all the way, or sprint, to go faster. Do not brake before the big jump!');
 const road: Span = { from: r.x, to: 0 }; r.flat(60).bend(100, wave(1.9, 4)).flat(30).bend(30, wave(.3, 8)).flat(60);
 const leap = r.x; r.bend(12, t => 1.9 * t ** 1.8).ringed([3.5], 5.9, [-1, 8]).abyss(7, -.9).bend(22, t => -soft(t)).flat(50).bend(26, t => 8 * soft(t)).flat(10).bend(30, t => -8 * soft(t)).flat(45).bend(24, t => 2.5 * soft(t)).flat(12); road.to = r.x - 14;
 r.chapter('The citadel', 'Everything he has learned, one after the other, all the way up.');

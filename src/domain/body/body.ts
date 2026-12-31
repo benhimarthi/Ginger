@@ -693,7 +693,7 @@ export class Body {
     if (!gun.drawn && !(able && (points || fire || gun.raised))) { gun.fired = null; gun.clicked = false; gun.step(dt, p, { able: false, point: null, holds: false, fire: false, arms: [false, false], skill: 1, moves: 0, heavy: 1, any: () => .5 }); return; }
     // Hips and legs go on with what they do; only what is above them leans into the shot, and back with the kick.
     const k = smooth(gun.out) * (1 - smooth(gun.carried)), q = this.pose = leaned(this.pose, k * (LEANS - gun.points * .14 - 2.7 * gun.pushed), k * .22);
-    gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: points || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any(), away, pulls: points && !wrong && !away, ground: this.ground, speed: Math.abs(this.vx) });
+    gun.step(dt, q, { able, point: this.shootAsk && !wrong ? this.mark : null, holds: points || wrong, fire, arms: [!this.missing[2], !this.missing[3]], skill: this.control, moves: clamp(Math.abs(this.vx) / 5, 0, 1) + (this.grounded ? 0 : .5) - this.duck.x * .3, heavy: this.heavy, any: () => this.any(), away, pulls: points && (input.pulling ?? true) && !wrong && !away, ground: this.ground, speed: Math.abs(this.vx) });
   }
   // ---------- the hand grenade ----------
   readonly toss = new Toss();
@@ -746,14 +746,14 @@ export class Body {
     if (input.swap) { input.swap = false; if (m.hauled) this.down = true; else if (m.out >= 1) { m.hauled = true; this.down = false; } }
     const shoots = input.pointing || input.shoot;
     if (m.hauled) {
-      if (shoots && m.lift >= 1) this.down = true; input.shoot = false;
+      if ((input.shoot || input.pointing && input.pulling === null) && m.lift >= 1) this.down = true; input.shoot = false;
       if (this.down && m.lift >= 1) { const x = this.x + this.facing * BEHIND; if (Math.abs(this.ground(x) - this.ground(this.x)) > .35 || this.decks.within(x, .4)) this.down = false; } // nowhere to put it
       const p = this.pose = leaned(this.pose, Math.sin(Math.PI * m.lift) * .4 - .1 * m.lift); if (m.haul(dt, p, this.down, skill, this.ground)) { m.hauled = this.down = false; } m.hold(p); return;
     }
     if (shoots) this.shootAsk = .3; else this.shootAsk = Math.max(0, this.shootAsk - dt); input.shoot = false;
     const { aim } = input, c = m.pivot, near = this.foes.filter(q => Math.abs(q.x - c.x) < 45).sort((a, b) => Math.abs(a.x - c.x) + ((a.x - c.x) * m.way < 0 ? 60 : 0) - Math.abs(b.x - c.x) - ((b.x - c.x) * m.way < 0 ? 60 : 0))[0];
     const to = !this.shootAsk ? null : aim ? Math.hypot(aim.x, aim.y) < 1.2 ? { x: c.x + aim.x * 9, y: c.y + aim.y * 9 } : { x: s.x + aim.x, y: s.y + aim.y + BARREL } : near ?? { x: c.x + m.way * 9, y: c.y };
-    const p = this.pose = leaned(this.pose, smooth(m.out) * (.12 + m.points * .1 - 1.6 * m.pushedBack)); m.man(dt, p, { ready: Math.abs(m.stand - this.x) < .22 && this.facing === m.way, to, pulls: shoots, skill, any: () => this.any() }); m.hold(p);
+    const p = this.pose = leaned(this.pose, smooth(m.out) * (.12 + m.points * .1 - 1.6 * m.pushedBack)); m.man(dt, p, { ready: Math.abs(m.stand - this.x) < .22 && this.facing === m.way, to, pulls: shoots && (input.pulling ?? true), skill, any: () => this.any() }); m.hold(p);
   }
   /** Asked for while he still turns round. */
   private later = false;
