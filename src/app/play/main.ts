@@ -2,6 +2,7 @@
 import { SILENCER, type Attachment } from '../../domain/body/attachments';
 import type { Gun } from '../../domain/body/gun';
 import { Sparring } from '../../domain/combat/sparring';
+import { BEGINS, duel, ENDS } from '../shared/duel';
 import { BLADES } from '../../domain/combat/blades';
 import { BITES, DEEP } from '../../domain/body/hurl';
 import { Workshop } from './workshop';
@@ -187,6 +188,14 @@ function news() {
 
 // ---------- loop ----------
 /** Where the picture looks as well as at him: where his grenade would land, what he has thrown or fired, and for a moment the place where it went off. */
+/** Whom he fights: somebody who is after him, or whom he has just hit. The picture then keeps to the two of them. */
+let versus: Puppet | null = null, over = 0;
+function fights(dt: number): number | null {
+  const at = puppet.centre(0), d = (q: Puppet) => q.centre(0).x - at.x, near = (q: Puppet, far: number) => Math.abs(d(q)) < far && Math.abs(q.centre(0).y - at.y) < 4, busy = brain.ride || brain.gliding || brain.swimming || brain.hanging || brain.clinging || brain.gun.drawn || brain.armed || brain.toss.busy || brain.hook.state === 'held' || fight.shots.list.some(q => q.rocket && !q.by) || puppet.grenadeList().some(g => g.own);
+  if (busy || puppet.dead) { versus = null; return null; }
+  if (versus && (versus.dead ? (over += dt) > 1.6 : (over = 0, false) || !near(versus, ENDS))) versus = null;
+  versus ??= foes.filter((q, i) => !q.dead && near(q, BEGINS) && (i === foes.length - 1 || brain.fists.engaged)).sort((a, b) => Math.abs(d(a)) - Math.abs(d(b)))[0] ?? null; return versus && d(versus);
+}
 let watched: { x: number; t: number; /** How high above the ground, m. */ high?: number } | null = null;
 function watch(dt: number, end: { x: number } | null) {
   const nade = puppet.grenadeList().filter(g => g.own).at(-1), rocket = fight.shots.list.find(q => q.rocket && !q.by), flight = fight.flights.list.find(q => !q.by && q.state === 'flies'), up = foes.find(q => q.flung && q.flung.t < 1.6)?.centre(0), to = end ?? rocket?.at ?? nade?.at ?? flight?.at ?? up;
@@ -224,7 +233,9 @@ shapes.engine.runRenderLoop(() => {
   const { gun: held } = brain, { scope, laser } = held.kind, far = aims && (controls.held.gun || laser) ? fight.reach(held.muzzle(brain.post?.way ?? brain.facing), aims, scope ?? (laser ? 25 : 12)) : null;
   sight += ((far !== null && scope && held.out >= 1 ? far : 0) - sight) * (1 - Math.exp(-real * 3.5));
   const ring = brain.hook.aim && !brain.hook.aim.corner && !brain.hook.aim.surface && !brain.hook.aim.floor ? brain.hook.aim : null;
-  if (watched && !target) { const me = up ? brain.x : puppet.centre(0).x, d = clamp(watched.x - me, -30, 30); view.follow(me, false, real, (up ? brain.lift + brain.raised : adrift) + Math.max(0, (watched.high ?? 0) - 1.3) * .9, d * .5, view.fits(Math.max(Math.abs(d) * .85 + 7, ((watched.high ?? 0) + 1) * 3))); }
+  const against = fights(real), both = against === null ? null : duel(against, view.usual);
+  if (both && !(controls.held.hook && ring && ring.y - puppet.centre(3).y > 1.5) /* he means to swing out of it */) view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? (brain.lift + brain.raised) * .8 : adrift, both.ahead, 0, both.size);
+  else if (watched && !target) { const me = up ? brain.x : puppet.centre(0).x, d = clamp(watched.x - me, -30, 30); view.follow(me, false, real, (up ? brain.lift + brain.raised : adrift) + Math.max(0, (watched.high ?? 0) - 1.3) * .9, d * .5, view.fits(Math.max(Math.abs(d) * .85 + 7, ((watched.high ?? 0) + 1) * 3))); }
   else view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? target ? clamp((target.x - brain.x) * .5, -4, 4) : aims ? aims.x * Math.max(2.9, sight * .5) : brain.riding ? clamp(brain.vx * .3, -7, 7) : brain.gliding ? clamp(brain.vx * .36, -9, 9) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.riding ? .4 + Math.min(1.2, Math.abs(brain.vx) * .055) : brain.gliding ? 1.9 : brain.hook.state === 'held' && brain.tension === null ? 1.15 : ring || brain.hook.marks.length || target ? 1.45 : aims ? Math.max(.9, sight > 3 ? view.fits(Math.abs(aims.x) * sight + 5) : 0) : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
   power.draw(up ? brain.hurl.gathers ? brain.hurl.load : brain.tension ?? brain.strength ?? brain.charge : 0, puppet.pose().head, undefined, up ? brain.loosening : 0);
   const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : shown.head; // above all of him, head down too

@@ -30,17 +30,19 @@ export class ViewWindow {
   /** `lift` is how far the character is off the ground, `wide` how much more of the world to show. */
   /** A moment's jolt, off the place it looks at. */
   jolt = { x: 0, y: 0 };
-  follow(at: number, dragging: boolean, dt: number, lift = 0, ahead = 0, wide = 0) {
+  follow(at: number, dragging: boolean, dt: number, lift = 0, ahead = 0, wide = 0, /** Exactly so large instead. */ size: number | null = null) {
     const x = at + ahead, level = Math.abs(this.ground(x) - this.ground(at)) > 1 ? this.ground(at) : this.ground(x); // not up a wall in front
     const k = 1 - Math.exp(-dt * 4), dx = x - this.x, slack = dragging ? this.width * .32 : 0;
     if (Math.abs(dx) > slack) this.x += (dx - Math.sign(dx) * slack) * k;
     // Step back near a mountain so its shape can be seen.
     const near = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(d => this.ground(x + d)), relief = Math.max(...near) - Math.min(...near);
-    this.zoom += (1 + .6 * Math.min(1, Math.max(0, relief - .7) / 2.5) + wide - this.zoom) * k * .35;
+    this.zoom += ((size ?? 1 + .6 * Math.min(1, Math.max(0, relief - .7) / 2.5) + wide) - this.zoom) * k * (size === null ? .35 : .7);
     const g = level + Math.max(0, lift - .35), off = g - Math.min(.15, g * .2) + this.height / 2 - this.under - (this.zoom - 1) * .9 - this.y;
     this.y += off * (1 - Math.exp(-dt * (2.4 + 6 * Math.abs(off))));
     this.shapes.look(this.x + this.jolt.x, this.y + this.jolt.y, this.width, this.height);
   }
+  /** How wide it usually is, m. */
+  get usual() { return this.w; }
   /** How much wider than usual it has to be for so many metres. */
   fits(metres: number) { return clamp(metres / this.w - 1, 0, 3); }
   toWorld(clientX: number, clientY: number): Vec {
