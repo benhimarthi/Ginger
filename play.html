@@ -13,26 +13,30 @@ body{margin:0;background:#fff;color:var(--ink);font:16px/1.45 "Hanken Grotesk",s
 #stage{position:relative;height:100%}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #line{display:flex;align-items:center;gap:8px;margin-top:4px}#line i{width:70px;height:5px;background:var(--line,#b9bfc9);border-radius:3px;overflow:hidden}#line b{display:block;height:100%;background:#15171c}#line b.low{background:#e0401f}
-#tip{position:absolute;left:max(20px,env(safe-area-inset-left,0px));top:16px;right:130px;pointer-events:none;color:var(--dim);max-width:46ch}
+#tip{position:absolute;left:max(20px,env(safe-area-inset-left,0px));top:16px;right:216px;pointer-events:none;color:var(--dim);max-width:46ch}
 #mods{display:flex;gap:8px;margin:4px 0}#mods button{pointer-events:auto;height:40px;padding:0 14px;border:1px solid var(--ink);border-radius:20px;background:#fff;font-size:14px;font-weight:600;touch-action:manipulation}#shopping .which{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}#shop button{min-height:44px;padding:0 14px;border:1px solid var(--ink);border-radius:10px;background:#fff}#shop header{display:flex;align-items:center;justify-content:space-between;gap:16px}#shop [aria-pressed=true],#shop #fitted{background:var(--ink);color:#fff}#shopping svg{display:block;width:100%;height:130px}@media(max-height:480px){#shopping svg{height:84px}}#shopping dl{display:grid;grid-template-columns:auto 1fr auto;gap:6px 12px;align-items:center;margin:10px 0;font-size:15px}#shopping dt,#shopping dd{margin:0}#shopping dd:nth-of-type(even){text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}#shopping i{display:block;height:7px;border-radius:4px;background:var(--line);overflow:hidden}#shopping b.bar{display:block;height:100%;background:var(--blue)}#shopping .slot{margin:0 0 12px}#shopping h2{margin:0 0 6px;font-size:16px}#shopping .slot div{display:flex;flex-wrap:wrap;gap:8px}#shopping .slot p{margin:4px 0 0;color:var(--dim);font-size:14px}
 #mods button[hidden]{display:none}
 button{font:inherit;color:var(--ink);cursor:pointer}
 #open{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:12px;height:48px;padding:0 18px;border:1px solid var(--ink);border-radius:24px;background:#fff;font-weight:600}
 #combo{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:72px;text-align:right;pointer-events:none;opacity:0;transition:opacity .35s;transform-origin:100% 50%;font-variant-numeric:tabular-nums}#combo.on{opacity:1;transition:none}#combo b{display:block;font-size:36px;line-height:1.05;font-weight:750;letter-spacing:-.01em}
-#deck{position:absolute;left:0;right:0;bottom:0;padding:0 max(24px,env(safe-area-inset-right,0px)) max(18px,env(safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left,0px));display:flex;align-items:flex-end;justify-content:space-between;gap:16px;pointer-events:none}
+#deck{position:absolute;left:0;right:0;bottom:0;padding:0 max(24px,env(safe-area-inset-right,0px)) max(18px,env(safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left,0px));display:flex;align-items:stretch;justify-content:space-between;gap:16px;pointer-events:none}
 #deck>*{pointer-events:auto}
 #stick{flex:none;width:136px;height:136px;border-radius:50%;border:1px solid var(--ink);background:#fffc;display:grid;place-items:center;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 #knob{width:64px;height:64px;border-radius:50%;background:var(--ink);pointer-events:none}
-#pads{position:relative;flex:none;display:grid;grid-template-columns:repeat(6,auto);gap:8px 10px}
-#stow{grid-column:1;grid-row:1}#swap{grid-column:1;grid-row:2}#back{grid-column:2}
-#pads button{width:72px;height:72px;border-radius:50%;border:1px solid var(--ink);background:#fffc;font-size:14px;font-weight:600;line-height:1.2;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
-#pads #parry{position:absolute;right:82px;bottom:calc(100% + 8px)}#pads #parry.off,#pads #burst.off{visibility:hidden}#pads #burst{position:absolute;right:164px;bottom:calc(100% + 8px);background:var(--gold,#f2b705);animation:brim .7s ease-in-out infinite alternate}@keyframes brim{from{box-shadow:0 0 0 0 #f2b70599}to{box-shadow:0 0 0 9px #f2b70500}}@media(prefers-reduced-motion:reduce){#pads #burst{animation:none}}
-#pads small{display:block;font-size:13px;font-weight:400;font-variant-numeric:tabular-nums}
-#pads svg{display:block;width:24px;height:24px;margin:0 auto 2px;fill:currentColor}
-#pads.left svg{transform:scaleX(-1)}
-#pads button.on{background:var(--ink);color:#fff}
-#pads button.call{background:var(--ink);color:#fff}
-#pads button.wait{background:#eef0f4;color:var(--dim);border-color:var(--line)}
+.hand{pointer-events:none!important;display:flex;flex-direction:column;justify-content:space-between;gap:12px;--b:64px;--g:50px}.hand>*{display:flex;gap:10px;align-items:center}.hand button,#stick{pointer-events:auto}#pads .tops,#pads .under{justify-content:flex-end}.hand .under{align-items:flex-end;gap:16px}
+.hand button,#stow{border:1px solid var(--ink);background:#fffc;font-size:13px;font-weight:600;line-height:1.15;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
+.tops button{width:92px;height:48px;border-radius:24px 24px 14px 14px;display:flex;align-items:center;justify-content:center;gap:6px}
+.face,.cross{flex:none;display:grid}.face{grid-template:repeat(3,var(--g))/repeat(3,var(--g));place-items:center;margin:calc((var(--b) - var(--g))/2)}.face button{width:var(--b);height:var(--b);border-radius:50%}
+.cross{grid-template:repeat(3,54px)/repeat(3,54px)}.cross button{width:54px;height:54px;font-size:12px}
+#flip,#hurl{grid-area:1/2}#hook,#blade{grid-area:2/1}#crouch,#grenade{grid-area:2/3}#jump,#parry{grid-area:3/2}#hurl{border-radius:14px 14px 4px 4px}#parry{border-radius:4px 4px 14px 14px}#blade{border-radius:14px 4px 4px 14px}#grenade{border-radius:4px 14px 14px 4px}
+.hits{display:flex;flex-direction:column;gap:10px}.hits button{width:var(--b);height:var(--b);border-radius:50%}
+#parry.off{opacity:.35}#burst.off{visibility:hidden}.hand #burst{background:var(--gold,#f2b705);animation:brim .7s ease-in-out infinite alternate}@keyframes brim{from{box-shadow:0 0 0 0 #f2b70599}to{box-shadow:0 0 0 9px #f2b70500}}@media(prefers-reduced-motion:reduce){.hand #burst{animation:none}}
+.hand small,#stow small{display:block;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}.hand small:empty{display:none}
+.hand svg{display:block;width:20px;height:20px;fill:currentColor}
+#deck.left svg{transform:scaleX(-1)}
+.hand button.on,.hand button.call,#stow.on,#stow.call{background:var(--ink);color:#fff}
+.hand button.wait{background:#eef0f4;color:var(--dim);border-color:var(--line)}
+#stow{position:absolute;right:calc(max(16px,env(safe-area-inset-right,0px)) + 92px);top:12px;min-width:84px;height:48px;border-radius:24px}
 dialog{width:min(960px,calc(100% - 24px));max-height:calc(100% - 24px);margin:auto;padding:22px 26px 26px;border:1px solid var(--ink);border-radius:18px;background:#fff;color:var(--ink);overflow:auto;overscroll-behavior:contain}
 dialog::backdrop{background:#15171c80}
 #menu header{display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -54,13 +58,14 @@ details div{max-width:70ch}#combos h3{margin:18px 0 6px;font-size:16px}#combos u
 .parts{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}#menu .parts button{text-align:left}
 #sign{position:absolute;left:50%;top:clamp(76px,17%,150px);transform:translateX(-50%);width:min(460px,calc(100% - 32px));text-align:center;pointer-events:none;opacity:0;transition:opacity .5s;display:grid;gap:2px}#sign.on{opacity:1}
 #sign small{color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums}#sign b{font-size:26px;line-height:1.1;font-weight:650;letter-spacing:-.01em}#sign span{margin-top:4px;background:#ffffffd9;border-radius:8px}
-@media(max-height:560px){#sign{left:max(20px,env(safe-area-inset-left,0px));top:98px;transform:none;width:min(330px,36%);text-align:left}#sign b{font-size:21px}#sign span{font-size:15px;line-height:1.35}}
-@media(max-width:520px) and (min-height:561px){#sign{top:auto;bottom:354px;gap:0;width:calc(100% - 24px)}#sign b{font-size:20px}#sign span{font-size:14px;line-height:1.3;margin:0}#sign small{display:none}}
+@media(orientation:landscape){#sign{top:auto;bottom:16px;width:min(420px,calc(100% - 660px))}#sign b{font-size:21px}#sign span{font-size:15px;line-height:1.3;margin:0}}@media(max-height:560px){#sign small{display:none}#sign span{font-size:13px}}
+@media(max-width:520px) and (min-height:561px){#sign{top:auto;bottom:calc(var(--deck,360px) + 4px);gap:0;width:calc(100% - 24px)}#sign b{font-size:20px}#sign span{font-size:14px;line-height:1.3;margin:0}#sign small{display:none}}
 #won{position:absolute;z-index:5;left:50%;top:18%;transform:translateX(-50%);width:min(380px,calc(100% - 32px));padding:20px 24px 22px;text-align:center;background:#fff;border:1px solid var(--ink);border-radius:18px}#won[hidden]{display:none}#won b{font-size:24px;line-height:1.15}#won p{margin:6px 0 16px;color:var(--dim)}#won button{height:48px;padding:0 22px;border:1px solid var(--ink);border-radius:24px;background:var(--ink);color:#fff;font-weight:600}
+@media(min-width:1000px) and (min-height:600px){.hand{--b:74px;--g:58px}.cross{grid-template:repeat(3,62px)/repeat(3,62px)}.cross button{width:62px;height:62px;font-size:13px}#stick{width:156px;height:156px}#knob{width:74px;height:74px}.tops button{width:108px;height:54px}}
+@media(max-width:620px){#deck{padding:0 12px 14px;gap:8px}.hand{--b:58px;--g:45px;gap:10px}.hand .under{flex-direction:column;gap:12px;align-items:center}#pads .under{align-items:flex-end}.hits{flex-direction:row}.tops button{width:80px}.cross{grid-template:repeat(3,50px)/repeat(3,50px)}.cross button{width:50px;height:50px;font-size:11px}#stick{width:124px;height:124px}#knob{width:58px;height:58px}#tip{right:112px}#stow{right:max(16px,env(safe-area-inset-right,0px));top:68px;min-width:76px}#combo{top:126px}}
+@media(max-height:560px){.hand{gap:8px}.tops button{height:42px}.hits{gap:6px}}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 @media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}dialog{padding:16px 16px 20px}h1{font-size:26px}#tip{left:16px;font-size:14px}}
-@media(max-width:760px){#pads{grid-template-columns:repeat(4,auto)}#stow,#swap,#back{grid-column:auto;grid-row:auto}}
-@media(max-width:520px){#deck{padding:0 12px 14px;gap:8px}#stick{width:112px;height:112px}#knob{width:54px;height:54px}#pads{gap:6px;grid-template-columns:repeat(3,auto)}#pads button{width:62px;height:62px;font-size:13px}}
 </style>
 </head>
 <body>
@@ -70,12 +75,11 @@ details div{max-width:70ch}#combos h3{margin:18px 0 6px;font-size:16px}#combos u
 <div id="combo" aria-hidden="true"><b id="hits"></b><span id="sum"></span></div>
 <div id="sign" role="status"><small id="count"></small><b id="part"></b><span id="todo"></span></div>
 <div id="won" hidden><b>You made it to the flag!</b><p>He took <span id="took"></span> <span id="fell"></span>.</p><button id="again">Play again</button></div>
+<button id="stow"><span id="stows">Draw</span><small id="k-stow">L</small></button>
 <button id="open">Menu</button>
 <div id="deck">
-<div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div>
-<div id="pads">
-<button id="stow"><span id="stows">Draw</span><small id="k-stow">L</small></button><button id="swap"><span id="swaps">Switch</span><small id="k-swap">K</small></button><button id="back" aria-label="Dash back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3v18L3 12z"/></svg><small id="k-back">Q</small></button><button id="forth" aria-label="Dash forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v18l17-9z"/></svg><small id="k-forth">R</small></button><button id="run">Run<small id="k-run">Shift</small></button><button id="sprint">Sprint<small id="k-sprint">E</small></button><button id="crouch"><span id="crouches">Crouch</span><small id="k-crouch">S</small></button><button id="jump"><span id="jumps_">Jump</span><small id="k-jump">Space</small></button><button id="flip"><span id="flips">Flip</span><small id="k-flip">F</small></button><button id="parry" class="off">Parry<small id="k-parry">C</small></button><button id="burst" class="off">Super<small id="k-burst">X</small></button><button id="hook">Hook<small id="k-hook">H</small></button><button id="gun"><span id="guns">Punch</span><small id="k-gun">J</small></button><button id="blade"><span id="blades">Blade</span><small id="k-blade">V</small></button><button id="hurl"><span id="hurls">Throw</span><small id="k-hurl">T</small></button><button id="grenade">Grenade<small id="k-nade">G</small></button>
-</div>
+<div class="hand"><div class="tops"><button id="run">Run<small id="k-run">Shift</small></button><button id="back" aria-label="Dash back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3v18L3 12z"/></svg><small id="k-back">Q</small></button></div><div class="under"><div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div><div class="cross"><button id="hurl"><span id="hurls">Throw</span><small id="k-hurl">T</small></button><button id="blade"><span id="blades">Blade</span><small id="k-blade">V</small></button><button id="grenade">Grenade<small id="k-nade">G</small></button><button id="parry" class="off">Parry<small id="k-parry">C</small></button></div></div></div>
+<div class="hand" id="pads"><div class="tops"><button id="forth" aria-label="Dash forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v18l17-9z"/></svg><small id="k-forth">R</small></button><button id="sprint">Sprint<small id="k-sprint">E</small></button></div><div class="under"><div class="hits"><button id="burst" class="off">Super<small id="k-burst">X</small></button><button id="swap"><span id="swaps">Switch</span><small id="k-swap">K</small></button><button id="gun"><span id="guns">Punch</span><small id="k-gun">J</small></button></div><div class="face"><button id="flip"><span id="flips">Flip</span><small id="k-flip">F</small></button><button id="hook">Hook<small id="k-hook">H</small></button><button id="crouch"><span id="crouches">Crouch</span><small id="k-crouch">S</small></button><button id="jump"><span id="jumps_">Jump</span><small id="k-jump">Space</small></button></div></div></div>
 </div>
 </main>
 <dialog id="shop" aria-labelledby="shopname"><header><h1 id="shopname">Attachments</h1><button id="fitted" autofocus>Done</button></header><div id="shopping"></div></dialog>

@@ -2,7 +2,7 @@
 import { clamp } from '../../domain/math';
 
 /** The closest and the furthest, as a share of the usual picture; and room beside the two of them, m. */
-export const CLOSEST = .85, FURTHEST = 1.5, ROOM = 1.1;
+export const CLOSEST = .75, FURTHEST = 1.2, ROOM = 1.1;
 /** So near he is to somebody for it to be a fight, m, and so far it goes on being one. */
 export const BEGINS = 7, ENDS = 9;
 /** `d`: how far ahead the other one is, + to the right, m; `usual`: how wide the picture is otherwise, m. Returns how large the picture is, and how far from him its middle. He himself always stays in it. */

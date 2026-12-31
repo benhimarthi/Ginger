@@ -2,6 +2,8 @@ import { clamp, type Vec } from '../../domain/math';
 import type { Ground } from '../../domain/terrain';
 import type { Shapes } from '../../render/shapes';
 
+/** At least so much of the world is to be seen, m; and on a big screen no metre is larger than so many pixels. */
+const LEAST = { high: 4.6, wide: 3.4, sharp: 118 };
 /** The part of the world on screen: follows the character and converts pointer positions. */
 export class ViewWindow {
   private x: number; private y = 0; private w = 4; private h = 3; private zoom = 1;
@@ -15,7 +17,7 @@ export class ViewWindow {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !h) return;
     this.shapes.engine.resize();
-    const free = Math.max(h * .4, h - this.covered()); this.h = Math.max(3.2, 2.6 * free / w) * h / free; this.w = this.h * w / h;
+    const free = Math.max(h * .4, h - this.covered()); this.h = Math.max(LEAST.high, LEAST.wide * free / w, free / LEAST.sharp) * h / free; this.w = this.h * w / h;
   }
   /** Go there at once. */
   show(x: number) { this.x = x; this.y = this.ground(x) + this.height / 2 - this.under; }
