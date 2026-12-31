@@ -239,17 +239,25 @@ export function wayOut(ground: Ground, p: Vec): Vec {
 
 /** The course runs from -EDGE to RIGHT. */
 export const EDGE = 330, RIGHT = 900;
+export interface Span { from: number; to: number }
+/** Every stretch of land there is, the course first. They lie side by side and never touch. */
+const SPANS: Span[] = [{ from: -EDGE, to: RIGHT }], claimed = new WeakMap<Ground, Span>();
+/** Another land, with a ground of its own. */
+export function claim(ground: Ground, span: Span) { SPANS.push(span); claimed.set(ground, span); }
+export const spanOf = (ground: Ground) => claimed.get(ground) ?? SPANS[0];
+/** The land this place belongs to. */
+export function spanAt(x: number): Span { if (x > RIGHT + 50) for (let i = 1; i < SPANS.length; i++) if (x > SPANS[i].from - 50 && x < SPANS[i].to + 50) return SPANS[i]; return SPANS[0]; }
 /** Is x within `by` metres of either end, or beyond it? */
-export const atEnd = (x: number, by: number) => x < by - EDGE || x > RIGHT - by;
+export const atEnd = (x: number, by: number) => { const s = spanAt(x); return x < s.from + by || x > s.to - by; };
 /** The nearest place that is not. */
-export const inside = (x: number, by: number) => Math.min(RIGHT - by, Math.max(by - EDGE, x));
+export const inside = (x: number, by: number) => { const s = spanAt(x); return Math.min(s.to - by, Math.max(s.from + by, x)); };
 const drawn = new WeakMap<Ground, Vec[]>();
 /** The ground's corners. They never change, so they are worked out only once. */
 export function shapeOfGround(ground: Ground): readonly Vec[] { let pts = drawn.get(ground); if (!pts) drawn.set(ground, pts = corners(outline(ground))); return pts; }
 /** The same ground as a line of points, with exact stair risers. Used for drawing and for collisions. */
 export function outline(ground: Ground): Vec[] {
-  const pts: Vec[] = [];
-  for (let i = 0; i <= (EDGE + RIGHT) * 20; i++) { const x = -EDGE + i * .05; pts.push({ x, y: ground(x) }); }
+  const pts: Vec[] = [], { from, to } = spanOf(ground);
+  for (let i = 0; i <= Math.round((to - from) * 20); i++) { const x = from + i * .05; pts.push({ x, y: ground(x) }); }
   for (let i = pts.length - 1; i > 0; i--) {
     if (Math.abs(pts[i].y - pts[i - 1].y) < .06) continue;
     let lo = pts[i - 1].x, hi = pts[i].x;

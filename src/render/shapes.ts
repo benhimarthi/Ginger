@@ -44,8 +44,8 @@ export class Shapes {
     c.orthoLeft = -w / 2; c.orthoRight = w / 2; c.orthoBottom = -h / 2; c.orthoTop = h / 2;
   }
   private add(form: Form | null, hex: string, z: number) { const f = new Flat(form, hex, z); if (this.into) return this.into.add(f); this.glass.add(f); return this.flats.add(f); }
-  /** Whatever this draws never moves again. */
-  still(draw: () => void) { const b = this.into = new Batch(this.scene); draw(); this.into = null; b.flush(); this.fixed.push(b); }
+  /** Whatever this draws never moves again. Gives back a switch to show it or not. */
+  still(draw: () => void) { const b = this.into = new Batch(this.scene); draw(); this.into = null; b.flush(); this.fixed.push(b); return (on: boolean) => b.show(on); }
   /** Light on everything that moves. */
   light(lamps: readonly Lamp[]) { this.flats.lamps = lamps; }
   /** Another flat colour for a shape. */

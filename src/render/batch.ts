@@ -51,6 +51,7 @@ export class Batch {
     const mat = new StandardMaterial(this.mesh.name, scene); mat.disableLighting = true; mat.backFaceCulling = false; mat.emissiveColor = Color3.White(); this.mesh.material = mat;
     if (glass) { this.mesh.hasVertexAlpha = true; this.mesh.alphaIndex = 0; } else mat.freeze();
   }
+  show(on: boolean) { this.mesh.setEnabled(on); }
   add(f: Flat) { this.list.push(f); return f; }
   /** Write what is to be seen now. */
   flush(shown: (f: Flat) => boolean = f => f.on) {

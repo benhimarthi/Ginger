@@ -23,6 +23,7 @@ export class ViewWindow {
   private get under() { return .45 + this.metres(Math.min(this.covered(), this.canvas.clientHeight * .6)); }
   /** The middle of what is on screen, and how far it goes to either side. */
   get middle() { return this.x; }
+  get level() { return this.y; }
   get half() { return this.width / 2; }
   private get width() { return this.w * this.zoom; }
   private get height() { return this.h * this.zoom; }

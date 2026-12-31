@@ -2,7 +2,7 @@
 import { Box, Chain, Circle, Edge, Polygon, WheelJoint, World, type Body as Rigid } from 'planck';
 import { blastForce } from '../domain/blast';
 import { clamp, wrap, type Vec } from '../domain/math';
-import { atEnd, EDGE, RIGHT, shapeOfGround, slopeOf, type Ground, type LowGap, type Slab } from '../domain/terrain';
+import { atEnd, spanOf, shapeOfGround, slopeOf, type Ground, type LowGap, type Slab } from '../domain/terrain';
 import { Vehicle, type Spec } from '../domain/vehicle/vehicle';
 
 const GRAVITY = 10.5;
@@ -21,7 +21,7 @@ export class Garage {
   private world = new World({ gravity: { x: 0, y: -GRAVITY } }); private built = new Map<Vehicle, Built>();
   constructor(private ground: Ground, readonly all: readonly Vehicle[], slabs: readonly Slab[] = [], gaps: readonly LowGap[] = []) {
     const earth = this.world.createBody(), rough = { friction: 1 };
-    earth.createFixture(new Chain(shapeOfGround(ground) as Vec[]), rough); for (const x of [-EDGE, RIGHT]) earth.createFixture(new Edge({ x, y: -2 }, { x, y: 60 }), { friction: .1 });
+    earth.createFixture(new Chain(shapeOfGround(ground) as Vec[]), rough); { const { from, to } = spanOf(ground); for (const x of [from, to]) { const y = Math.max(0, ground(x)); earth.createFixture(new Edge({ x, y: y - 2 }, { x, y: y + 60 }), { friction: .1 }); } }
     for (const s of slabs) earth.createFixture(new Box((s.to - s.from) / 2, s.thick / 2, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }, 0), rough);
     for (const g of gaps) earth.createFixture(new Box((g.to - g.from) / 2, (g.top - g.under) / 2, { x: (g.from + g.to) / 2, y: (g.top + g.under) / 2 }, 0), rough);
     all.forEach(q => this.build(q));

@@ -11,8 +11,14 @@ import { Litter } from '../../domain/litter';
 import { litterView } from '../../render/litter-view';
 import { flashView } from '../../render/flash-view';
 import { clamp, mix } from '../../domain/math';
-import { BEAMS, PARKED, TRACK, CHASMS, CLIFF, RAMP, RANGE, SPAR, Decks, COIL_AT, course, SOFT, GAPS, HOOK_PITS, PANELS, POOLS, RINGS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
+import { PARKED, TRACK, CHASMS, CLIFF, RAMP, RANGE, SPAR, Decks, SOFT, GAPS, HOOK_PITS, POOLS, SILLS, ROOFS, ROPES, SLABS, surface, TUNNEL } from '../../domain/terrain';
 import { LADDERS } from '../../domain/ladder';
+import { COURSE } from '../../domain/level/course';
+import { FIRST } from '../../domain/level/first';
+import { clock, Journey } from '../../domain/level/journey';
+import type { Land } from '../../domain/level/land';
+import { flagView } from '../../render/flag-view';
+import { horizonView } from '../../render/horizon-view';
 import { Controls } from '../../input/controls';
 import { Flick } from '../../input/flick';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
@@ -59,25 +65,44 @@ import { listCombos, STRIKE } from './combo-list';
 
 const STEP = 1 / 120;
 const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
-const COILS = COIL_AT.map(x => ({ x, y: surface(course, SLABS, x, 99) }));
 const luck = () => 1 + Math.floor(Math.random() * 2e9);
-/** The machine gun that stands about: it stays wherever he leaves it. */
-const mounts = [new Heavy(RANGE.heavy, -1, surface(course, SLABS, RANGE.heavy, 99))];
-let puppet = new Puppet(course, 0, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT), { brain } = puppet; puppet.wounds.seed = luck(); brain.luck = luck(); brain.mounts = mounts;
-/** What he can ride: on the track at the far right, or wherever he left it. */
-const vehicles = ([['Bicycle', PARKED.bicycle], ['Motorcycle', PARKED.motorcycle], ['Car', PARKED.car]] as [VehicleName, number][]).map(([n, x]) => new Vehicle(SPECS[n], x, 1, course(x))), garage = new Garage(course, vehicles, SLABS, GAPS); brain.rides = vehicles;
-/** Somebody to practise on: they stand on the range, get up again, and are whole again after a while. */
-const spots = [...RANGE.foes, SPAR.foe], foes = spots.map((x, i) => { const q = new Puppet(course, x, [], SLABS); q.wounds.seed = luck(); q.brain.luck = luck(); q.brain.control = [.75, .5, .2, .5][i]; q.brain.place(x, 1, .9); return q; });
-const inside = new Decks(course, SLABS, GAPS), fight = new Fight(p => inside.inside(p), [puppet, ...foes], spots.map(x => ({ x, way: 1 as const })), [null, null, null, new Sparring(.5, luck())]), partner = barView(shapes, COLOR.accent, .35), shields = [barView(shapes, COLOR.steel, .53), barView(shapes, COLOR.steel, .44)], spirits = [barView(shapes, COLOR.info, .62), barView(shapes, COLOR.info, .53)], alarm = alarmView(shapes);
-shapes.still(() => { drawTerrain(shapes, course, SLABS, GAPS, PANELS, SILLS); drawLadders(shapes, LADDERS); }); drawSoft(shapes, SOFT);
-const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), tosses = tossView(shapes), shadows = shadowView(shapes), ropes = ropeView(shapes, puppet.ropes, course), grapple = grappleView(shapes, RINGS, BEAMS, course), lines = foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false }));
-const waters = waterView(shapes, brain.waters, course);
-const coils = coilView(shapes, COILS.length), wings = wingView(shapes), sky = skyView(shapes);
-const debris = new Debris((x, y) => surface(course, SLABS, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
-const dummies = foes.map((_, i) => characterView(shapes, null, i < RANGE.foes.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4)), heavies = mounts.map(() => heavyView(shapes)), sound = mounts.map(() => barView(shapes, COLOR.accent, .34)), firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes), rockets = rocketView(shapes), strap = strapView(shapes), flashes = new Flashes(), fires = flashView(shapes), litter = new Litter((x, y) => surface(course, SLABS, x, y)), lying = litterView(shapes);
-const flying = flightView(shapes), blades = [bladeView(shapes), ...foes.map((_, i) => bladeView(shapes, 3.3 + i * .4))];
-const machines = vehicles.map(q => vehicleView(shapes, q.spec.name, q.spec.r));
-const character = characterView(shapes), view = new ViewWindow(canvas, shapes, course, brain.x, () => $('deck').offsetHeight);
+/** The level he plays, unless he practises. */
+const journey = new Journey(FIRST);
+/** Somebody new, at x. */
+const born = (l: Land, x: number) => new Puppet(l.ground, x, l.ropes, l.slabs, l.ladders, l.gaps, l.panels, l.sills, l.pools, l.rings, l.coils, l.soft);
+/** Everything that belongs to one land, and how it is drawn. Made when he first goes there. */
+function settle(land: Land, puppet: Puppet) {
+  const { ground, slabs, gaps } = land, q = land.parked, { at, fighter, way } = land.foes, spots = [...at, fighter];
+  /** The machine gun stays wherever he leaves it. */
+  const mounts = [new Heavy(land.gun.x, land.gun.way, surface(ground, slabs, land.gun.x, 99))];
+  /** What he can ride, where it stands or where he left it. */
+  const vehicles = ([['Bicycle', q.bicycle], ['Motorcycle', q.motorcycle], ['Car', q.car]] as [VehicleName, number][]).map(([n, x]) => new Vehicle(SPECS[n], x, 1, ground(x))), garage = new Garage(ground, vehicles, slabs, gaps);
+  /** Somebody to practise on: they stand on the range, get up again, and are whole again after a while. The last one fights. */
+  const foes = spots.map((x, i) => { const p = new Puppet(ground, x, [], slabs); p.wounds.seed = luck(); p.brain.luck = luck(); p.brain.control = [.75, .5, .2, .5][i]; p.brain.place(x, way, .9); return p; });
+  const inside = new Decks(ground, slabs, gaps), fight = new Fight(p => inside.inside(p), [puppet, ...foes], spots.map(x => ({ x, way })), [null, null, null, new Sparring(.5, luck())]);
+  const still = shapes.still(() => { drawTerrain(shapes, ground, slabs, gaps, land.panels, land.sills, land.road); drawLadders(shapes, land.ladders); drawSoft(shapes, land.soft); });
+  return {
+    land, mounts, vehicles, garage, foes, fight, still, ropes: ropeView(shapes, puppet.ropes, ground), grapple: grappleView(shapes, land.rings, land.beams, ground), waters: waterView(shapes, puppet.brain.waters, ground), coils: coilView(shapes, land.coils.length),
+    lines: foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false })), dummies: foes.map((_, i) => characterView(shapes, null, i < at.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4)), heavies: mounts.map(() => heavyView(shapes)), sound: mounts.map(() => barView(shapes, COLOR.accent, .34)),
+    blades: [bladeView(shapes), ...foes.map((_, i) => bladeView(shapes, 3.3 + i * .4))], machines: vehicles.map(v => vehicleView(shapes, v.spec.name, v.spec.r)), settled: foes.map(() => false) /* drawn once lying or standing still */,
+  };
+}
+let land: Land = FIRST, puppet = born(land, FIRST.start.x), { brain } = puppet;
+const settled_ = new Map<Land, ReturnType<typeof settle>>([[land, settle(land, puppet)]]);
+let { mounts, vehicles, garage, foes, fight, ropes, grapple, waters, coils, lines, dummies, heavies, sound, blades, machines, settled } = settled_.get(land)!;
+puppet.wounds.seed = luck(); brain.luck = luck(); brain.mounts = mounts; brain.rides = vehicles;
+/** Over to another land. */
+function enter(to: Land) {
+  if (to === land) return; settled_.get(land)!.still(false); land = to; if (!settled_.has(to)) settled_.set(to, settle(to, born(to, to.foes.fighter)));
+  const s = settled_.get(to)!; s.still(true); ({ mounts, vehicles, garage, foes, fight, ropes, grapple, waters, coils, lines, dummies, heavies, sound, blades, machines, settled } = s);
+}
+const partner = barView(shapes, COLOR.accent, .35), shields = [barView(shapes, COLOR.steel, .53), barView(shapes, COLOR.steel, .44)], spirits = [barView(shapes, COLOR.info, .62), barView(shapes, COLOR.info, .53)], alarm = alarmView(shapes);
+const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), tosses = tossView(shapes), shadows = shadowView(shapes);
+const wings = wingView(shapes), sky = skyView(shapes), flags = flagView(shapes, FIRST.chapters.map(c => ({ x: c.x - .9, y: c.y })), FIRST.goal), horizon = horizonView(shapes, FIRST.span);
+const debris = new Debris((x, y) => surface(land.ground, land.slabs, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
+const firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes), rockets = rocketView(shapes), strap = strapView(shapes), flashes = new Flashes(), fires = flashView(shapes), litter = new Litter((x, y) => surface(land.ground, land.slabs, x, y)), lying = litterView(shapes);
+const flying = flightView(shapes);
+const character = characterView(shapes), view = new ViewWindow(canvas, shapes, x => land.ground(x), brain.x, () => $('deck').offsetHeight);
 
 const player = new Player(), foley = new Foley(player);
 for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => menu.open || player.wake(), { passive: true });
@@ -120,16 +145,36 @@ const PLACES = {
   ladder: { x: LADDERS[0].wall + 3, way: LADDERS[0].way }, tower: { x: LADDERS[1].wall - 3, way: LADDERS[1].way }, along: { x: CHASMS[0].from - 5, way: 1 }, sill: { x: SILLS[0].from - 2, way: 1 }, water: { x: POOLS[0].from - 4, way: 1 }, rings: { x: HOOK_PITS[0].from - 5, way: 1 }, wings: { x: CLIFF.to - 3, way: 1 }, ramp: { x: RAMP.from - 4, way: 1 }, soft: { x: SOFT[0].to + 3.5, way: -1 },
 } as const;
 type Place = keyof typeof PLACES;
+/** He is there at once, whole again, with what he had in his hands. */
+function appear(to: Land, x: number, way: 1 | -1) {
+  brain.letGoOfGun(); brain.letGoOfRope(); for (const q of vehicles) q.driver = null; enter(to);
+  const { blade } = brain, uses = brain.guns.indexOf(brain.gun), had = brain.guns;
+  puppet = born(land, x); brain = puppet.brain; brain.guns.forEach((g, i) => g.like(had[i])); brain.gun = brain.guns[uses]; brain.take(blade); brain.mounts = mounts; brain.rides = vehicles; fight.all[0] = puppet; fight.flights.clear(0); puppet.wounds.seed = luck(); brain.luck = luck(); tune();
+  brain.place(brain.x, way, .9); versus = watched = null; view.show(brain.x);
+}
+const mark = (id: string) => { for (const b of document.querySelectorAll('#places button, #level button')) if (b.id === id) b.setAttribute('aria-current', 'location'); else b.removeAttribute('aria-current'); };
 for (const id of Object.keys(PLACES) as Place[]) $(id).addEventListener('click', () => {
-  const to = PLACES[id];
-  brain.letGoOfGun(); brain.letGoOfRope(); if (id === 'road') garage.tidy(); else if (id === 'jumps') vehicles.forEach((q, i) => garage.put(q, TRACK.jump.from - 57 + i * 5, 1));
-  if (id === 'range') { const [m] = mounts; if (m.broken || m.health < 100) m.mend(); else if (Math.abs(m.at.x - RANGE.heavy) > 30) m.put(RANGE.heavy, surface(course, SLABS, RANGE.heavy, 99)); } // carried off, it is back on the range
-  const { blade } = brain, uses = brain.guns.indexOf(brain.gun);
-  puppet = new Puppet(course, to.x, ROPES, SLABS, LADDERS, GAPS, PANELS, SILLS, POOLS, RINGS, COILS, SOFT); const had = brain.guns; brain = puppet.brain; brain.guns.forEach((g, i) => g.like(had[i])); brain.gun = brain.guns[uses]; brain.take(blade); brain.mounts = mounts; brain.rides = vehicles; fight.all[0] = puppet; fight.flights.clear(0); puppet.wounds.seed = luck(); brain.luck = luck(); tune();
-  brain.place(brain.x, to.way, .9); view.show(brain.x);
-  for (const k of Object.keys(PLACES) as Place[]) if (k === id) $(k).setAttribute('aria-current', 'location'); else $(k).removeAttribute('aria-current');
-  menu.hide();
+  const to = PLACES[id]; appear(COURSE, to.x, to.way); if (id === 'road') garage.tidy(); else if (id === 'jumps') vehicles.forEach((q, i) => garage.put(q, TRACK.jump.from - 57 + i * 5, 1));
+  if (id === 'range') { const [m] = mounts; if (m.broken || m.health < 100) m.mend(); else if (Math.abs(m.at.x - RANGE.heavy) > 30) m.put(RANGE.heavy, surface(land.ground, land.slabs, RANGE.heavy, 99)); } // carried off, it is back on the range
+  mark(id); tell(); menu.hide();
 });
+
+// ---------- the level ----------
+/** The name of this part and what to do in it stand there for so long, s. */
+const READ = 9; let told = 0;
+/** Says where he is. */
+function tell() { const on = land === FIRST, { chapter: c, part } = journey; $('won').hidden = !on || !journey.done; told = on && !journey.done ? READ : 0; if (on) { $('part').textContent = c.name; $('todo').textContent = c.tip; $('count').textContent = `${part + 1} / ${FIRST.chapters.length}`; mark('part' + part); } }
+/** To the beginning of a part. The vehicles and the machine gun are back where they belong. */
+function resume() { const { x } = journey.chapter; appear(FIRST, x, 1); garage.tidy(); const [m] = mounts; if (m.broken || m.health < 100) m.mend(); if (Math.abs(m.at.x - land.gun.x) > 5) m.put(land.gun.x, surface(land.ground, land.slabs, land.gun.x, 99)); tell(); }
+FIRST.chapters.forEach((c, i) => { const b = document.createElement('button'); b.id = 'part' + i; b.textContent = `${i + 1}. ${c.name}`; b.addEventListener('click', () => { journey.begin(i); resume(); menu.hide(); }); $('level').append(b); });
+$('again').addEventListener('click', () => { journey.begin(); resume(); });
+/** Once a frame: has he got further, or is he lost? */
+function travel(dt: number) {
+  told = Math.max(0, told - dt); $('sign').classList.toggle('on', told > 0); if (land !== FIRST) return;
+  const news = journey.step(dt, puppet.state === 'up' ? brain.pose.pelvis : puppet.centre(0), puppet.state === 'up' && (brain.grounded || brain.riding), puppet.dead);
+  if (news === 'back') { resume(); told = Math.min(told, 4); } else if (news) tell();
+  if (news === 'won') { $('took').textContent = clock(journey.time); $('fell').textContent = journey.falls === 0 ? 'and never fell' : `and fell ${journey.falls} time${journey.falls === 1 ? '' : 's'}`; }
+}
 
 // ---------- what he can change on his gun ----------
 const mayChange = () => brain.gun !== brain.post && !menu.open && !shop.open, change = () => { const { gun } = brain; if (!mayChange() || !gun.kind.auto) return; gun.change(); foley.turns(); report(); };
@@ -142,7 +187,7 @@ $('mend').addEventListener('click', () => { puppet.mend(); menu.hide(); });
 
 // ---------- grenades ----------
 /** One drops in front of the character. */
-const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: course(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
+const drop = () => puppet.throwGrenade({ x: brain.x + brain.facing * 2.9, y: land.ground(brain.x) + 2.4 }, { x: -brain.facing, y: 0 }, num('blast') / 100);
 $('drop').addEventListener('click', () => { drop(); menu.hide(); });
 
 const put = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
@@ -200,7 +245,7 @@ let watched: { x: number; t: number; /** How high above the ground, m. */ high?:
 function watch(dt: number, end: { x: number } | null) {
   const nade = puppet.grenadeList().filter(g => g.own).at(-1), rocket = fight.shots.list.find(q => q.rocket && !q.by), flight = fight.flights.list.find(q => !q.by && q.state === 'flies'), up = foes.find(q => q.flung && q.flung.t < 1.6)?.centre(0), to = end ?? rocket?.at ?? nade?.at ?? flight?.at ?? up;
   if (to && !end && watched && (watched.x - to.x) * (to.x - brain.x) > 0) watched.t = 0; // it is still on its way there
-  else if (to) watched = { x: to.x, t: 0, high: to === up ? up.y - course(up.x) : 0 }; else if (watched && (watched.t += dt) > (fight.last && fight.last.part < 0 && fight.last.age < 2 ? 1.5 : .9)) watched = null;
+  else if (to) watched = { x: to.x, t: 0, high: to === up ? up.y - land.ground(up.x) : 0 }; else if (watched && (watched.t += dt) > (fight.last && fight.last.part < 0 && fight.last.age < 2 ? 1.5 : .9)) watched = null;
 }
 /** Nothing in his hands: the buttons punch and kick. */
 function bare() { return !brain.armed && !brain.gun.drawn && !brain.post && !brain.toss.busy && !brain.swimming; }
@@ -211,8 +256,8 @@ function throwing(name: string) {
   if (hurl.gathers) put('ammo', `${hurl.blade!.name} · ${hurl.load >= 1 ? 'deadly, let go!' : hurl.load >= DEEP ? 'deep, it can kill' : hurl.load >= BITES ? 'enough to wound' : 'not enough yet, hold on'}`);
 }
 const impact = new Impact(), impacts = impactView(shapes, ALONG), calm = matchMedia('(prefers-reduced-motion: reduce)');
-let smokes = 0, sight = 0, bank = 0, wrecked = 0, frames = 0; const settled = foes.map(() => false); // drawn once lying or standing still
-const flick = new Flick();
+let smokes = 0, sight = 0, bank = 0, wrecked = 0, frames = 0;
+const flick = new Flick(); view.show(brain.x); tell();
 shapes.engine.runRenderLoop(() => {
   const began = performance.now(), real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = (gamepad.blade = !!brain.blade && bare(), controls.read(bare())); shop.open ? shop.read(gamepad.pad, real) : menu.read(gamepad.pad, real);
   if (menu.open || shop.open) { if (menu.open) clips.play(performance.now()); report(); shapes.scene.render(); return; }
@@ -220,13 +265,14 @@ shapes.engine.runRenderLoop(() => {
   { const way = screen.twice() || flick.read(screen.touched ? 0 : want.move, performance.now() / 1000); if (way && !brain.ride) want[way === brain.facing ? 'forth' : 'back'] = true; } // two quick pushes: the same as R or Q
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up', real);
   Object.assign(brain.input, want); wrecked = mounts.some(m => m.broken) ? wrecked + real : 0;
-  for (bank += impact.pass(real); bank >= STEP; bank -= STEP) { fight.look(); garage.step(STEP, puppet.blasts); puppet.step(STEP); fight.step(STEP); for (const { q, dv } of fight.slowed) garage.slow(q, dv); impact.step(STEP, fight, (x, y) => surface(course, SLABS, x, y), (x, y, hard) => debris.dust.land(x, y, 2.4 + 2.6 * hard)); for (const q of fight.all) { const { gun, vx } = q.brain; if (gun.fired && q.state === 'up') flashes.add(gun.kind.quiet ? 'Silenced' : gun.kind.name, gun.fired.from, gun.fired.dir, { x: vx, y: 0 }, () => gun.muzzle(q.brain.facing)); } for (const m of fight.shots.marks) if (!m.age && m.out) flashes.strike(m.at, m.out, m.dir!, m.power!); if (puppet.state === 'up') litter.watch(brain.gun, brain.post?.way ?? brain.facing, brain.vx, brain.gun === brain.post ? brain.post.pivot : undefined); litter.marks(fight.shots); litter.step(STEP);
+  for (bank += impact.pass(real); bank >= STEP; bank -= STEP) { fight.look(); garage.step(STEP, puppet.blasts); puppet.step(STEP); fight.step(STEP); for (const { q, dv } of fight.slowed) garage.slow(q, dv); impact.step(STEP, fight, (x, y) => surface(land.ground, land.slabs, x, y), (x, y, hard) => debris.dust.land(x, y, 2.4 + 2.6 * hard)); for (const q of fight.all) { const { gun, vx } = q.brain; if (gun.fired && q.state === 'up') flashes.add(gun.kind.quiet ? 'Silenced' : gun.kind.name, gun.fired.from, gun.fired.dir, { x: vx, y: 0 }, () => gun.muzzle(q.brain.facing)); } for (const m of fight.shots.marks) if (!m.age && m.out) flashes.strike(m.at, m.out, m.dir!, m.power!); if (puppet.state === 'up') litter.watch(brain.gun, brain.post?.way ?? brain.facing, brain.vx, brain.gun === brain.post ? brain.post.pivot : undefined); litter.marks(fight.shots); litter.step(STEP);
     { const { gun } = brain; if ((smokes -= STEP) < 0 && gun.kind.heats && gun.drawn && gun.heat > .45 && gun.since > .12 && puppet.state === 'up') { smokes = .16 - .08 * gun.heat; flashes.wisp(gun.muzzle(brain.facing), 1 + gun.heat); } }
     flashes.step(STEP); debris.step(STEP, puppet); debris.hits(fight.shots); foley.step(STEP, puppet); foley.guns(fight, litter); foley.drives(STEP, puppet, vehicles); debris.wheels(STEP, vehicles); }
+  travel(real);
   if (!calm.matches) view.jolt = impact.jolt;
   // Look a little ahead when moving fast.
   const up = puppet.state === 'up';
-  const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - course(limp.x)) : 0; // limp in the water he floats up
+  const shown = puppet.pose(), limp = puppet.centre(0), adrift = brain.waters.some(w => w.over(limp.x)) ? Math.max(0, limp.y - .95 - land.ground(limp.x)) : 0; // limp in the water he floats up
   const arc = up ? brain.arc : null, target = brain.hook.sight ?? (brain.tension === null ? null : brain.hook.head); watch(real, arc?.end ?? null);
   const aims = up && brain.gun.drawn && (controls.held.gun || brain.gun.raised && brain.gun.carried < .5) ? brain.gun.dir(brain.post?.way ?? brain.facing) : null;
   // How far his gun would shoot, for the beam, the scope and the dots; with a scope the picture goes along to what he sees in it.
@@ -243,17 +289,17 @@ shapes.engine.runRenderLoop(() => {
   health.draw(puppet.health / 100, over, puppet.health < 100 && !puppet.dead);
   blasts.draw(puppet.grenadeList(), puppet.blasts); tosses.draw(shown, brain.toss, up, !puppet.gone(1), arc);
   const hook = brain.hook, hands = shown.hands, one = brain.missing[2] ? 1 : 0; grapple.draw(hook.line(hook.state === 'held' && brain.arms > 1 && up && !brain.gliding ? hands : [hands[one]]), up ? hook.aim : null, hook.last ? [hook.last.spec, hands[1 - one]] : null, up ? hook.marks : [], up && hook.sight ? [shown.shoulders[one], hook.sight] : null, brain.line.left, brain.line.ends, brain.aimedFirm ?? 1); coils.draw(brain.line.coils);
-  for (const l of lines) { const { hook } = l.q.brain, p = l.q.pose(), points = l.q.state === 'up' ? hook.line([p.hands[0]]) : [], on = points.length > 0; if (on || l.on) (l.view ??= grappleView(shapes, [], [], course)).draw(points, null, null, [], null); l.on = on; }
+  for (const l of lines) { const { hook } = l.q.brain, p = l.q.pose(), points = l.q.state === 'up' ? hook.line([p.hands[0]]) : [], on = points.length > 0; if (on || l.on) (l.view ??= grappleView(shapes, [], [], land.ground)).draw(points, null, null, [], null); l.on = on; }
   ropes.draw(puppet.ropes); waters.draw(brain.waters); dusts.draw(debris.dust.puffs); shards.draw(debris.shards.list);
-  wings.draw(shown, up ? brain.wings : 0, Math.hypot(brain.vx, 0), real); sky.draw(shown.pelvis, brain.gliding || brain.x < -152, course);
+  wings.draw(shown, up ? brain.wings : 0, Math.hypot(brain.vx, 0), real); sky.draw(shown.pelvis, brain.gliding || brain.x < -152 || land === FIRST && brain.lift > 9, land.ground);
   shadows.draw(puppet.pose(), up && brain.streaking, brain.flipping, real, brain.towed || brain.gliding);
   machines.forEach((m, i) => m.draw(vehicles[i], Math.abs(vehicles[i].at.x - view.middle) < view.half + 3));
   character.draw(shown, puppet.wounds.of); character.pale(impact.pale(puppet)); character.squeeze(impact.squeeze(puppet));
   foes.forEach((q, i) => { const near = fight.awake(q); dummies[i].show(near); if (near && !(fight.resting(q) && settled[i])) dummies[i].draw(q.pose(), q.wounds.of); if (near) { dummies[i].pale(impact.pale(q)); dummies[i].squeeze(impact.squeeze(q)); } settled[i] = near && fight.resting(q); });
   { const q = foes[foes.length - 1]; partner.draw(q.health / 100, q.pose().head, fight.awake(q) && q.health < 100 && !q.dead); [puppet, q].forEach((w, i) => { const { shield } = w.brain.fists; shields[i].draw(shield, w.pose().head, shield < .995 && w.state === 'up' && fight.awake(w)); const { level } = w.brain.fists.spirit; spirits[i].draw(level, w.pose().head, level > .01 && w.state === 'up' && w.brain.duels && fight.awake(w)); }); alarm.draw(q.state === 'up' && fight.awake(q) ? q.brain.alarm : 0, q.pose().head, real, calm.matches); }
-  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up ? far : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => sound[i].draw(m.health / 100, m.pivot, !m.broken && (m.health < 100 || Math.abs(m.pivot.x - brain.x) < 2.5))); mounts.forEach((m, i) => heavies[i].draw(m, x => surface(course, SLABS, x, m.at.y + .4), m === brain.gun && up && !m.hauled ? far : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots); fires.draw(flashes); lying.draw(litter); strap.draw(shown, !puppet.gone(1) && !puppet.gone(2) && !puppet.gone(3) && brain.guns.some(g => g.kind.worn === 'back' && !g.drawn)); rockets.draw(fight.shots.list, brain.gun, brain.facing, up, real);
+  { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up ? far : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => sound[i].draw(m.health / 100, m.pivot, !m.broken && (m.health < 100 || Math.abs(m.pivot.x - brain.x) < 2.5))); mounts.forEach((m, i) => heavies[i].draw(m, x => surface(land.ground, land.slabs, x, m.at.y + .4), m === brain.gun && up && !m.hauled ? far : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots); fires.draw(flashes); lying.draw(litter); strap.draw(shown, !puppet.gone(1) && !puppet.gone(2) && !puppet.gone(3) && brain.guns.some(g => g.kind.worn === 'back' && !g.drawn)); rockets.draw(fight.shots.list, brain.gun, brain.facing, up, real);
   fight.all.forEach((q, i) => blades[i].draw(q.pose(), q.brain.fists.wield, q.state !== 'up', fight.awake(q)));
-  flying.draw(fight.flights.list);
+  flying.draw(fight.flights.list); if (land === FIRST) flags.draw(journey.part, journey.done); horizon.draw(land === FIRST, { x: view.middle, y: view.level }, FIRST.start.y);
   impacts.draw(impact.marks, impact.strokes, impact.chips, impact.dashes, impact.slams, calm.matches);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }); $('pads').classList.toggle('left', brain.facing < 0);
   if (++frames % 5 === 0) report(); // the words can wait a moment

@@ -23,7 +23,7 @@ import { SCURRY, SNEAK } from '../style/crouch';
 import { SPRINT } from '../style/sprint';
 import { blended, sample, stridePhase, type Style } from '../style/style';
 import { WALK } from '../style/walk';
-import { firmness, type Soft, Decks, atEnd, EDGE, RIGHT, edgeAhead, edgeAt, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Panel, type Sill, type Slab, type Ring } from '../terrain';
+import { firmness, type Soft, Decks, atEnd, spanAt, edgeAhead, edgeAt, obstacleAhead, slopeOf, wallAhead, type Ground, type LowGap, type Obstacle, type Panel, type Sill, type Slab, type Ring } from '../terrain';
 import { arc, gapAhead, mark, strideTo, type Gap } from './leap';
 import { airArm, airLean, fallTime, type Flight } from './air';
 import { Plunge } from './plunge';
@@ -1231,7 +1231,7 @@ export class Body {
     }
     const f = lying.facing;
     this.place(x, f, .5, lying); this.pose = lying;
-    this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.decks.solid, from, way as Facing, far).d, Math.max(0, way > 0 ? RIGHT - from : from + EDGE)), this.control);
+    this.turn_ = new GetUp(lying, this.ground, (from, way, far) => Math.min(far, wallAhead(this.decks.solid, from, way as Facing, far).d, Math.max(0, way > 0 ? spanAt(from).to - from : from - spanAt(from).from)), this.control);
   }
   /** Face the other way. Lean angles are facing-relative, so negating them keeps the body where it is. */
   private flip() {

@@ -51,6 +51,11 @@ h2{font-size:18px;margin:20px 0 8px;font-weight:650}
 output{text-align:right;white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
 details{margin-top:18px}summary{cursor:pointer;color:var(--blue);min-height:44px;display:flex;align-items:center;width:max-content;text-decoration:underline}
 details div{max-width:70ch}#combos h3{margin:18px 0 6px;font-size:16px}#combos ul{list-style:none;margin:0;padding:0}#combos li{padding:10px 0;border-top:1px solid #0002;display:grid;grid-template-columns:minmax(8.5em,1fr) 2fr;gap:2px 14px}#combos .keyed{font-weight:600;color:var(--blue)}#combos canvas{position:static;height:auto;grid-column:1/-1;width:100%;max-width:520px;aspect-ratio:2/1;display:block;margin:6px 0 4px;background:#fff;border-radius:10px;border:1px solid #0002}#combos small{grid-column:1/-1;font-size:14px;color:#15171ca6}#combos small .on{color:var(--blue);font-weight:600}
+.parts{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}#menu .parts button{text-align:left}
+#sign{position:absolute;left:50%;top:clamp(76px,17%,150px);transform:translateX(-50%);width:min(460px,calc(100% - 32px));text-align:center;pointer-events:none;opacity:0;transition:opacity .5s;display:grid;gap:2px}#sign.on{opacity:1}
+#sign small{color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums}#sign b{font-size:26px;line-height:1.1;font-weight:650;letter-spacing:-.01em}#sign span{margin-top:4px;background:#ffffffd9;border-radius:8px}
+@media(max-height:560px){#sign{left:max(20px,env(safe-area-inset-left,0px));top:98px;transform:none;width:min(330px,36%);text-align:left}#sign b{font-size:21px}#sign span{font-size:15px;line-height:1.35}}
+#won{position:absolute;z-index:5;left:50%;top:18%;transform:translateX(-50%);width:min(380px,calc(100% - 32px));padding:20px 24px 22px;text-align:center;background:#fff;border:1px solid var(--ink);border-radius:18px}#won[hidden]{display:none}#won b{font-size:24px;line-height:1.15}#won p{margin:6px 0 16px;color:var(--dim)}#won button{height:48px;padding:0 22px;border:1px solid var(--ink);border-radius:24px;background:var(--ink);color:#fff;font-weight:600}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 @media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}dialog{padding:16px 16px 20px}h1{font-size:26px}#tip{left:16px;font-size:14px}}
 @media(max-width:760px){#pads{grid-template-columns:repeat(4,auto)}#stow,#swap,#back{grid-column:auto;grid-row:auto}}
@@ -62,6 +67,8 @@ details div{max-width:70ch}#combos h3{margin:18px 0 6px;font-size:16px}#combos u
 <canvas id="view" aria-label="Side-view character on a course with stairs and hills"></canvas>
 <div id="tip"><b id="speed">0.0</b> m/s<span id="high"></span><br><span id="hurt" role="status"></span><div id="ammo"></div><div id="mods"><button id="mode" aria-label="Way of firing, M"></button><button id="parts">Attachments</button></div><div id="line"><span id="rope"></span><i><b id="worn"></b></i></div></div>
 <div id="combo" aria-hidden="true"><b id="hits"></b><span id="sum"></span></div>
+<div id="sign" role="status"><small id="count"></small><b id="part"></b><span id="todo"></span></div>
+<div id="won" hidden><b>You made it to the flag!</b><p>He took <span id="took"></span> <span id="fell"></span>.</p><button id="again">Play again</button></div>
 <button id="open">Menu</button>
 <div id="deck">
 <div id="stick" role="img" aria-label="Stick. On a keyboard, use A and D."><div id="knob"></div></div>
@@ -72,9 +79,10 @@ details div{max-width:70ch}#combos h3{margin:18px 0 6px;font-size:16px}#combos u
 </main>
 <dialog id="shop" aria-labelledby="shopname"><header><h1 id="shopname">Attachments</h1><button id="fitted" autofocus>Done</button></header><div id="shopping"></div></dialog>
 <dialog id="menu" aria-labelledby="title">
-<header><div><h1 id="title">Movement bench</h1><p id="device" role="status"></p></div><button id="resume" autofocus>Resume</button></header>
+<header><div><h1 id="title">Menu</h1><p id="device" role="status"></p></div><button id="resume" autofocus>Resume</button></header>
+<section><h2>Level 1</h2><div class="keys parts" id="level"></div></section>
 <div class="two">
-<section><h2>Go to</h2><div class="keys"><button id="spar">Hand to hand</button><button id="range">Shooting range</button><button id="road">Bicycle, motorcycle, car</button><button id="jumps">Jumps to ride over</button><button id="begin">The start</button><button id="place">Rooftops</button><button id="slab">Platforms</button><button id="gaps">Low gaps</button><button id="crawl">Crawling</button><button id="ropes">Ropes</button><button id="ladder">Ladder</button><button id="tower">Tower</button><button id="along">Wall run</button><button id="sill">Ledges</button><button id="water">Water</button><button id="rings">Grappling hook</button><button id="wings">Wingsuit</button><button id="ramp">Ramp</button><button id="soft">Soft ground</button><button id="mend">Mend the character</button><button id="drop">Drop a grenade on him</button></div></section>
+<section><h2>Practice</h2><div class="keys" id="places"><button id="spar">Hand to hand</button><button id="range">Shooting range</button><button id="road">Bicycle, motorcycle, car</button><button id="jumps">Jumps to ride over</button><button id="begin">The start</button><button id="place">Rooftops</button><button id="slab">Platforms</button><button id="gaps">Low gaps</button><button id="crawl">Crawling</button><button id="ropes">Ropes</button><button id="ladder">Ladder</button><button id="tower">Tower</button><button id="along">Wall run</button><button id="sill">Ledges</button><button id="water">Water</button><button id="rings">Grappling hook</button><button id="wings">Wingsuit</button><button id="ramp">Ramp</button><button id="soft">Soft ground</button><button id="mend">Mend the character</button><button id="drop">Drop a grenade on him</button></div></section>
 <section><h2>Feel</h2><div id="feel">
 <label>Agility <output id="o-agility"></output><input id="agility" type="range" min="0.6" max="3" step="0.1" value="1.6"></label>
 <label>Run speed <output id="o-runspeed"></output><input id="runspeed" type="range" min="2.5" max="5" step="0.1" value="3.6"></label>

@@ -1,6 +1,6 @@
 /** Every colour in one place. */
 export const COLOR = {
-  ink: '#15171c', earth: '#e3e6ea', mark: '#b9bfc9', panel: '#f0f2f5', joint: '#d9dde4', white: '#ffffff',
+  ink: '#15171c', earth: '#e3e6ea', mark: '#b9bfc9', panel: '#f0f2f5', farOff: '#f1f3f7', farther: '#f8f9fb', joint: '#d9dde4', white: '#ffffff',
   near: '#5276ff', far: '#182f9c', trunk: '#1f3fd6', skin: '#15171c',
   accent: '#e0401f', gun: '#5b6270', info: '#f2b705', flame: '#ef7d1a', cream: '#fff8de', glow: '#ffa51f', wing: '#f2b705', wingFar: '#c98a00', rope: '#9a6b2f', steel: '#3d434c', olive: '#5f6a3a', brass: '#c9962e', copper: '#a8512a', wood: '#6b372a', woodLight: '#a4602c', dust: '#dccfb6', dustDark: '#b5a283', soil: '#c9a582', soilDark: '#8f6b4a', sand: '#f3e3b0', sandDark: '#cfb468', water: '#2f8fd0', waterEdge: '#1f78bd',
   /** A limb from unhurt to nearly torn off: near and far side. */

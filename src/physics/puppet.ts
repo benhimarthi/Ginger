@@ -16,7 +16,7 @@ import { blastForce, outcome, type Outcome } from '../domain/blast';
 import { clamp, lerp, RAD, rotate, wrap, type Facing, type Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
-import { atEnd, EDGE, inside, RIGHT, shapeOfGround, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
+import { atEnd, inside, spanOf, shapeOfGround, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import type { Pool } from '../domain/water';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
@@ -133,7 +133,7 @@ export class Puppet {
     this.brain = new Body(ground, x, this.ropes, slabs, ladders, gaps, panels, sills, pools, rings); this.brain.soft = soft; this.brain.line.coils = coils.map(at => ({ at, gone: 0 }));
     const earth = this.world.createBody();
     earth.createFixture(new Chain(shapeOfGround(ground) as Vec[]), { friction: .8 });
-    for (const x of [-EDGE, RIGHT]) earth.createFixture(new Edge({ x, y: -2 }, { x, y: 40 }));
+    { const { from, to } = spanOf(ground); for (const x of [from, to]) { const y = Math.max(0, ground(x)); earth.createFixture(new Edge({ x, y: y - 2 }, { x, y: y + 40 })); } }
     for (const s of slabs) earth.createFixture(new Box((s.to - s.from) / 2, s.thick / 2, { x: (s.from + s.to) / 2, y: s.y - s.thick / 2 }, 0), { friction: .8 });
     for (const g of gaps) earth.createFixture(new Box((g.to - g.from) / 2, (g.top - g.under) / 2, { x: (g.from + g.to) / 2, y: (g.top + g.under) / 2 }, 0), { friction: .8 });
     this.aim(this.brain.pose);
