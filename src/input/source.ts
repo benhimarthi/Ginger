@@ -24,6 +24,10 @@ export interface Held {
   gun: boolean; swap: boolean; stow: boolean; /** The next blade. */ blade: boolean;
   /** Take aim, for as long as it is held; the trigger then fires at once. With nothing in his hands the trigger strikes. */
   aims: boolean; pull: boolean;
+  /** His fists and his feet, whatever he holds: a gun is put away for it. */
+  punch: boolean; kick: boolean;
+  /** The lowest of the four: a jump, and in a fight his guard, or a parry when it is only tapped. */ main: boolean;
+  /** A flip or a dodge with free hands, the next gun with one in them. */ side: boolean;
   /** Knock a blow aside. */
   parry: boolean;
   /** The super move. */
@@ -33,7 +37,7 @@ export interface Held {
 }
 export interface Source { read(): Held }
 
-export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, parry: false, burst: false, gun: false, aims: false, pull: false, swap: false, stow: false, blade: false, nade: false, hurl: false, aim: null };
+export const NOTHING: Held = { move: 0, run: 0, sprint: 0, crouch: false, duck: false, jump: false, up: false, flip: false, forth: false, back: false, hook: false, parry: false, burst: false, gun: false, aims: false, pull: false, punch: false, kick: false, main: false, side: false, swap: false, stow: false, blade: false, nade: false, hurl: false, aim: null };
 
 const DEAD = .18, WALK = .65;
 /** Stick tilt to pace: a light push strolls, two thirds is a full walk, all the way is a run. */

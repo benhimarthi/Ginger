@@ -11,16 +11,17 @@ export function readPad(p: Pad): Held {
   return {
     move: cross || stick.move,
     run: cross ? 0 : stick.run,
-    sprint: +on(10), crouch: on(1) || crouches(x, y), duck: on(1), jump: on(0), up: reachesUp(x, y), nade: on(12), flip: on(3), back: on(4), forth: on(5), hook: on(2), parry: on(13), hurl: false, burst: false, gun: false, aims: squeezed(6), pull: squeezed(7), swap: on(11), stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
+    sprint: +on(10), crouch: on(13) || crouches(x, y), duck: on(13), jump: false, up: reachesUp(x, y), nade: on(12), flip: false, back: on(4), forth: on(5), hook: on(2), parry: false, hurl: false, burst: false, gun: false, aims: squeezed(6), pull: squeezed(7), punch: on(3), kick: on(1), main: on(0), side: on(11), swap: false, stow: on(8), blade: false, aim: Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > .4 ? { x: p.axes[2], y: -p.axes[3] } : null,
   };
 }
 
 const SONY = /054c|dualsense|dualshock|playstation/i, NINTENDO = /057e|nintendo|joy-con|pro controller/i;
 /** What the buttons are called on this controller. Browsers number them by position, not by letter. */
 export function buttonNames(id: string) {
-  if (SONY.test(id)) return { jump: 'Cross', flip: 'Triangle', hook: 'Square', gun: 'R2', aims: 'L2', swap: 'R3', stow: 'Create', nade: 'D-pad up', parry: 'D-pad down', crouch: 'Circle', sprint: 'L3', back: 'L1', forth: 'R1' };
-  if (NINTENDO.test(id)) return { jump: 'B', flip: 'X', hook: 'Y', gun: 'ZR', aims: 'ZL', swap: 'R stick', stow: 'Minus', nade: 'D-pad up', parry: 'D-pad down', crouch: 'A', sprint: 'L stick', back: 'L', forth: 'R' };
-  return { jump: 'A', flip: 'Y', hook: 'X', gun: 'RT', aims: 'LT', swap: 'RS', stow: 'View', nade: 'D-pad up', parry: 'D-pad down', crouch: 'B', sprint: 'LS', back: 'LB', forth: 'RB' };
+  const cross = { nade: 'D-pad up', crouch: 'D-pad down' };
+  if (SONY.test(id)) return { ...cross, main: 'Cross', punch: 'Triangle', hook: 'Square', kick: 'Circle', gun: 'R2', aims: 'L2', side: 'R3', stow: 'Create', sprint: 'L3', back: 'L1', forth: 'R1' };
+  if (NINTENDO.test(id)) return { ...cross, main: 'B', punch: 'X', hook: 'Y', kick: 'A', gun: 'ZR', aims: 'ZL', side: 'R stick', stow: 'Minus', sprint: 'L stick', back: 'L', forth: 'R' };
+  return { ...cross, main: 'A', punch: 'Y', hook: 'X', kick: 'B', gun: 'RT', aims: 'LT', side: 'RS', stow: 'View', sprint: 'LS', back: 'LB', forth: 'RB' };
 }
 
 /** The small button left of the middle, held for so long, ms. */

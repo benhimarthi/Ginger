@@ -38,7 +38,7 @@ export interface Commands {
   /** Its button is held: he is choosing where to throw it. `aim` = which way he points, y upwards; null leaves the choice to him. */
   aiming: boolean; aim: Vec | null;
   /** True for one tick: fire. `pointing`: its button is held and he takes aim, the way `aim` says. */
-  shoot: boolean; pointing: boolean; /** Whether the trigger is held while he aims; null: aiming and the trigger are one button. */ pulling: boolean | null;
+  shoot: boolean; /** True for one tick: the gun away, he wants to use his fists. */ unarm: boolean; pointing: boolean; /** Whether the trigger is held while he aims; null: aiming and the trigger are one button. */ pulling: boolean | null;
   /** True for one tick: put this firearm away and take the next one. */
   swap: boolean;
   /** True for one tick: the next blade into his hands, and after the last one nothing. */
@@ -62,7 +62,7 @@ export interface Commands {
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, over: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, pulling: null, swap: false, stow: false, blade: false, strike: false, kick: false, shove: false, guard: false, punching: false, kicking: false, parry: false, burst: false, nade: false, tossing: false, hurling: false, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, over: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, unarm: false, pointing: false, pulling: null, swap: false, stow: false, blade: false, strike: false, kick: false, shove: false, guard: false, punching: false, kicking: false, parry: false, burst: false, nade: false, tossing: false, hurling: false, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {

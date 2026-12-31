@@ -207,3 +207,4 @@ it('aiming with one button and shooting with the other: the automatic keeps quie
   r.run(1, t => ({ pointing: true, pulling: true, shoot: once(t, 1.5), aim })); const n = r.shots.length; expect(n).toBeGreaterThan(5);
   r.run(1, () => ({ pointing: true, pulling: false, aim })); expect(r.shots.length - n).toBeLessThan(2); expect(r.b.gun.raised).toBe(true);
 });
+it('to use his fists he puts the gun away at once, and it stays away', () => { const r = range(1); r.run(1, () => ({ pointing: true, aim: { x: -1, y: 0 } })); expect(r.b.armed).toBe(true); r.run(1, t => ({ unarm: once(t, 1.1) })); expect(r.b.armed || r.b.gun.drawn).toBe(false); });

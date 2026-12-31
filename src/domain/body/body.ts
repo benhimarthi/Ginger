@@ -685,6 +685,7 @@ export class Body {
     if (input.swap) { input.swap = false; const { guns } = this; this.next = guns[(guns.indexOf(this.next ?? gun) + 1) % guns.length]; }
     if (this.next === gun) { this.next = null; gun.ready(); }
     if (this.next && !gun.drawn) { this.gun = this.next; this.next = null; if (able) this.gun.ready(); gun.fired = null; this.gunOn(dt); return; }
+    if (input.unarm) { input.unarm = false; if (this.armed || this.next) { gun.holster(); this.again = this.later = false; this.next = null; this.shootAsk = 0; } }
     if (input.stow) { input.stow = false; if (this.armed || this.next) { gun.holster(); this.again = false; this.next = null; this.shootAsk = 0; this.later = false; } else if (able) gun.ready(); }
     if (this.again && able && !this.next) { this.again = false; gun.ready(); }
     const away = !!this.next; if (away && input.shoot) { this.later = true; input.shoot = false; } // as soon as he has the other one

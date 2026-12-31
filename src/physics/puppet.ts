@@ -597,7 +597,7 @@ export class Puppet {
     this.fly(dt); if (this.state === 'down') this.lie(dt);
     if (this.state !== 'down') {
       if (this.state === 'rising') {
-        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, over: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, swap: false, stow: false, nade: false, tossing: false, hurling: false });
+        Object.assign(b.input, { move: 0, crawl: false, jump: false, flip: false, over: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, unarm: false, pointing: false, swap: false, stow: false, nade: false, tossing: false, hurling: false });
         if (!b.gettingUp) { this.state = 'up'; this.safe = SAFE; }
       }
       if (this.clutch) {

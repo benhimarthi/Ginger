@@ -1,4 +1,4 @@
-import type { Held, Source } from '../../input/source';
+import { NOTHING, type Held, type Source } from '../../input/source';
 import { $ } from '../shared/dom';
 
 /** The bench's buttons: hold Left / Right, switch Run / Crouch on and off, hold Jump to charge it. */
@@ -22,6 +22,6 @@ export class MoveButtons implements Source {
   read(): Held {
     const { left, right } = this.held, jump = this.held.jump || this.tapped;
     this.tapped = false;
-    return { move: +right - +left, run: +this.toggled.run, sprint: 0, crouch: this.toggled.crouch, duck: false, jump, flip: false, up: false, forth: false, back: false, hook: false, parry: false, burst: false, gun: false, aims: false, pull: false, swap: false, stow: false, blade: false, nade: false, hurl: false, aim: null };
+    return { ...NOTHING, move: +right - +left, run: +this.toggled.run, crouch: this.toggled.crouch, jump };
   }
 }

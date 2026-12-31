@@ -1,4 +1,4 @@
-import type { Held, Source } from './source';
+import { NOTHING, type Held, type Source } from './source';
 
 type Key = 'left' | 'right' | 'run' | 'sprint' | 'crouch' | 'jump' | 'up' | 'flip' | 'forth' | 'back' | 'hook' | 'parry' | 'burst' | 'gun' | 'aims' | 'swap' | 'stow' | 'blade' | 'nade' | 'hurl';
 const KEYS: Record<string, Key> = {
@@ -27,6 +27,6 @@ export class Keyboard implements Source {
   read(): Held {
     const on = (k: Key) => [...this.down].some(c => KEYS[c] === k), hit = (k: Key) => on(k) || this.tapped.has(k), jump = hit('jump'), up = hit('up'), flip = hit('flip'), forth = hit('forth'), back = hit('back'), crouch = hit('crouch'), hook = hit('hook'), parry = hit('parry'), burst = hit('burst'), gun = hit('gun'), swap = hit('swap'), stow = hit('stow'), nade = hit('nade'), hurl = hit('hurl'), blade = hit('blade');
     this.tapped.clear();
-    return { move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch, duck: crouch, jump, up, hop: up, flip, forth, back, hook, parry, burst, gun, aims: on('aims'), pull: false, swap, stow, blade, nade, hurl, aim: null };
+    return { ...NOTHING, move: +on('right') - +on('left'), run: +on('run'), sprint: +on('sprint'), crouch, duck: crouch, jump, up, hop: up, flip, forth, back, hook, parry, burst, gun, aims: on('aims'), pull: false, swap, stow, blade, nade, hurl, aim: null };
   }
 }
