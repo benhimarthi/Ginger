@@ -12,7 +12,7 @@ it('goes faster the further the stick is pushed, without steps back', () => {
   expect(pace(-1)).toEqual({ move: -1, run: 1 }); expect(pace(.3).run).toBe(0);
 });
 it('reads the buttons and the D-pad', () => {
-  expect(pad(0, 0, 14)).toMatchObject({ move: -1, run: 0 }); expect(pad(0, 0, 15)).toMatchObject({ move: 1, run: 0 }); expect(pad(1, 0, 10)).toMatchObject({ move: 1, run: 1, sprint: 1 }); expect(pad(0, 0, 6)).toMatchObject({ aims: true, pull: false, run: 0 }); expect(pad(0, 0, 7)).toMatchObject({ aims: false, pull: true, sprint: 0 }); expect(pad(0, 0, 11).side).toBe(true);
+  expect(pad(0, 0, 14)).toEqual({ ...NOTHING, blade: true }); expect(pad(0, 0, 15)).toEqual({ ...NOTHING, nade: true }); expect(pad(0, 0, 12)).toEqual({ ...NOTHING, hurl: true }); expect(pad(1, 0, 10)).toMatchObject({ move: 1, run: 1, sprint: 1 }); expect(pad(0, 0, 6)).toMatchObject({ aims: true, pull: false, run: 0 }); expect(pad(0, 0, 7)).toMatchObject({ aims: false, pull: true, sprint: 0 }); expect(pad(0, 0, 11).side).toBe(true);
   expect(pad(0, 0, 0).main).toBe(true); expect(pad(0, 0, 13)).toMatchObject({ crouch: true, duck: true }); expect(pad(0, 0, 3)).toMatchObject({ punch: true, kick: false }); expect(pad(0, 0, 1)).toMatchObject({ kick: true, crouch: false }); expect(pad(.1, .9).crouch).toBe(true); expect(pad(1, .3).crouch).toBe(false);
 });
 it('names the buttons as printed on the controller', () => {
