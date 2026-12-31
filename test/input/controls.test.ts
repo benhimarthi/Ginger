@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Controls } from '../../src/input/controls';
+import { byFacing, Controls } from '../../src/input/controls';
 import { buttonNames, readPad } from '../../src/input/gamepad';
 import { NOTHING, pace, type Held } from '../../src/input/source';
 
@@ -62,3 +62,4 @@ it('A jumps; in a fight a quick tap is a parry, held it is a block, and with the
   a = A; c.read(true, true, 5000); a = pad(0, 0, 0, 3); expect(c.read(true, true, 5100)).toMatchObject({ burst: true, strike: true }); 
 });
 it('RS is the flip with free hands and the next gun with one in them', () => { let a: Held = NOTHING; const c = new Controls([{ read: () => a }]); a = pad(0, 0, 11); expect(c.read(true)).toMatchObject({ flip: true, swap: false }); a = NOTHING; c.read(true); a = pad(0, 0, 11); expect(c.read(false)).toMatchObject({ flip: false, swap: true }); });
+it('LB dashes to the left and RB to the right, forward or back by the way he faces', () => { const press = (i: number, facing: number) => { const { forth, back } = byFacing(new Controls([{ read: () => pad(0, 0, i) }]).read(true), facing); return forth === back ? '' : forth ? 'forward' : 'back'; }; expect([press(4, 1), press(5, 1), press(4, -1), press(5, -1)]).toEqual(['back', 'forward', 'forward', 'back']); });

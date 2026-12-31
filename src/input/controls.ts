@@ -50,3 +50,6 @@ export class Controls {
     };
   }
 }
+
+/** The left shoulder button dashes to the left and the right one to the right: which of them is forward depends on the way he faces. */
+export function byFacing<T extends Pick<Commands, 'forth' | 'back'>>(c: T, facing: number): T { return facing < 0 ? { ...c, forth: c.back, back: c.forth } : c; }
