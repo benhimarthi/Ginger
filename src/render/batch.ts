@@ -34,6 +34,7 @@ export class Flat {
   /** `form` null: a circle, as fine as its size needs. */
   constructor(private form: Form | null, hex: string, z: number) { this.color = rgb(hex); this.position.z = z; }
   setEnabled(on: boolean) { this.on = on; }
+  /** Fades towards its rim. */ get soft() { return !!this.form?.a; }
   /** Certainly not between these two places. */
   beyond(from: number, to: number) { if (this.form && this.form !== BOX && this.form !== TRIANGLE) return false; const r = Math.max(Math.abs(this.scaling.x), Math.abs(this.scaling.y)); return this.position.x + r < from || this.position.x - r > to; }
   tint(hex: string) { this.color = rgb(hex); this.fresh = true; }

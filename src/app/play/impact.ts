@@ -82,6 +82,11 @@ export class Impact {
     const k = weight(push) * (blocked ? .75 : 1); if (k <= 0) return;
     this.stop = Math.max(this.stop, lerp(STOPS[0], STOPS[1], k)); this.power = Math.max(k, this.power * Math.exp(-CALMS * this.age)); this.age = 0; this.way = way;
   }
+  /** He has struck something that is no body: the same burst, without the lines of one. */
+  struck(at: Vec, push: number, way: number, me: Puppet, hurts: boolean) {
+    this.feel(push, way, !hurts); const k = weight(push), seed = ++this.count; this.marks.push({ at: { ...at }, age: 0, blocked: !hurts, way, weight: k, seed, great: false, from: { ...at }, by: me, tip: null, clash: true, who: me, head: false });
+    for (let i = 0; i < Math.round(3 + CHIPS * .5 * k); i++) { const a = lerp(-1.2, 1.2, uneven(seed, i + 40)), v = lerp(1.5, 5, uneven(seed, i + 60)); this.chips.push({ at: { ...at }, v: { x: -Math.cos(a) * v * way, y: Math.sin(a) * v + .8 }, r: lerp(.018, .045, uneven(seed, i + 80)), turn: a, age: 0 }); }
+  }
   /** Of so many seconds, how many go on in the game. */
   pass(real: number) { this.age += real; const held = Math.min(real, this.stop); this.stop -= held; return real - held * (1 - CREEPS); }
   /** Where the picture is off its place. */

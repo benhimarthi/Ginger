@@ -59,6 +59,8 @@ import { aimedAt, lob, Toss } from './toss';
 import { Hurl, PULL, type Stance } from './hurl';
 import { Gun, AK47, BARREL, CARBINE, PISTOL, RPG, SHOTGUN } from './gun';
 import { Hang } from './hang';
+import { Drift, type Drifter } from './drift';
+import { airAt, type Air } from '../zone/thing';
 import { Swim } from './swim';
 import { Water, type Pool } from '../water';
 import { bendSpine, leaned, centreOfMass, chestLean, shoulderOf, spinePoints, spread, type Trunk } from './trunk';
@@ -427,9 +429,36 @@ export class Body {
     const w = this.pose && this.waterAt(this.x), p = this.pose; if (!w || w.pool.y - this.ground(this.x) < AFLOAT || p.pelvis.y > w.top(this.x) - (p.head.y < p.pelvis.y ? -.05 : .3) || this.move && !this.lowering) return;
     this.float(p, this.turn_ || this.roll ? { x: (p.com.x - this.before.x) / dt, y: (p.com.y - this.before.y) / dt } : { x: this.vx, y: this.height.v });
   }
+  // ---------- without weight ----------
+  /** Where nothing has any weight, and what he tells the rigid bodies there. */
+  airs: readonly Air[] = []; drifter: Drifter | null = null; private adrift: Drift | null = null;
+  get drifting() { return this.adrift !== null; }
+  /** His line, and what it would get. */
+  get tether() { return this.adrift?.line ?? null; } get sighted() { return this.adrift?.sight ?? null; }
+  /** Holding on to something out there. */
+  get landed_() { return !!this.adrift?.stands; }
+  private liftOff(dt: number) {
+    if (!this.drifter || !this.airs.length || !this.pose || !airAt(this.airs, this.x)) return; const p = this.pose, turns = this.turn_ || this.roll, v = turns ? { x: (p.com.x - this.before.x) / dt, y: (p.com.y - this.before.y) / dt } : { x: this.vx, y: this.height.v };
+    if (this.grounded) v.y = Math.max(v.y, .5); const l = Math.hypot(v.x, v.y); if (l > 8) { v.x *= 8 / l; v.y *= 8 / l; }
+    this.cast(); this.hook.stow(); this.hookAsk = 0; this.fists.stop(); this.adrift = new Drift(p, v, this.facing, this.drifter);
+  }
+  private driftOn(on: Drift, dt: number) {
+    const { input } = this, air = airAt(this.airs, this.drifter!.at.x), p = this.pose = on.step(dt, { x: clamp(input.move, -1, 1), y: input.up ? 1 : input.crouch ? -1 : 0, jump: input.jump, hook: input.hook, aims: input.aiming, aim: input.aim, punch: input.strike, kick: input.kick, arms: [!this.missing[2], !this.missing[3]], skill: this.control }, this.ground, air);
+    input.jump = input.hook = input.strike = input.kick = input.flip = input.forth = input.back = false; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = 0; this.stun = Math.max(0, this.stun - dt * 1.3);
+    if (on.f !== this.facing) this.flip();
+    this.x = p.pelvis.x; this.vx = this.lastVx = on.v.x; this.height.x = p.pelvis.y; this.height.v = on.v.y; this.offX.reset(); this.lean.reset(.05); this.grounded = false;
+    this.hand.forEach((h, i) => { h.x.reset(p.hands[i].x); h.y.reset(p.hands[i].y); }); this.footwork.carry(p.ankles, p.soles); this.floor.reset(this.ground(this.x));
+    if (air) return;
+    // Over firm ground again: his weight is back.
+    on.end(); this.adrift = null; if (this.height.x - this.ground(this.x) > STAND * 1.02) { this.fallFrom(p); return; }
+    this.comeUp(p, this.footwork.foremost); this.crouch.reset(.5); this.absorb = .5; this.grounded = true; this.height.v = 0;
+  }
+  /** Knocked about out there, m/s. */
+  toss_(x: number, y: number) { this.adrift?.shove(x, y); }
   /** Whatever it was doing, it swims now. */
-  private float(p: Pose, v: Vec) {
-    this.letGoOfRope(); this.swim = new Swim(p, v, this.facing); this.outward = 0;
+  private float(p: Pose, v: Vec) { this.cast(); this.swim = new Swim(p, v, this.facing); this.outward = 0; }
+  private cast() {
+    this.letGoOfRope();
     this.move = this.turn_ = this.roll = this.perch = this.limp = this.creep = null; this.lowering = this.climbAsk = this.underAsk = this.settling = false; this.ledge = this.gap = this.footwork.mark = null; this.touch = null;
     this.jumpT = this.slideT = this.rising = -1; this.jumpAsk = this.rollAsk = this.flipAsk = this.tap.ask = this.absorb = this.slam = this.spread = this.carried = this.burst = 0; this.grounded = false; this.walled = false; this.reach = {};
     this.duck.reset(); this.kneel.reset(); this.skid.reset(); this.scramble.reset();
@@ -638,7 +667,7 @@ export class Body {
   hunched = false; private ache = new Spring();
   /** Both hands are free for a weapon. */
   private get mayShoot() { return !this.toss.busy && this.handsFree; }
-  private get handsFree() { return !this.ride && this.arms > 0 && this.hook.free && !this.input.aiming && !this.line.wanted && !this.taut && !this.swing && !this.cling && !this.along && !this.glide && !this.zip && !this.rungs && !this.creep && !this.hang && !this.roll && !this.perch && !this.move && !this.turn_ && !this.swim && !this.missing[0] && !this.missing[1] && this.stun < .6; }
+  private get handsFree() { return !this.ride && !this.adrift?.line && this.arms > 0 && this.hook.free && !this.input.aiming && !this.line.wanted && !this.taut && !this.swing && !this.cling && !this.along && !this.glide && !this.zip && !this.rungs && !this.creep && !this.hang && !this.roll && !this.perch && !this.move && !this.turn_ && !this.swim && !this.missing[0] && !this.missing[1] && this.stun < .6; }
   /** He wants to shoot at something behind him: he stops and turns round first. */
   private get behind() { return this.toss.busy && this.toss.vel.x * this.facing < 0 && this.grounded && this.handsFree || this.shootAsk > 0 && !!this.mark && this.mark.x * this.facing < -.2 && this.grounded && this.mayShoot; }
   private gunOn(dt: number) {
@@ -745,6 +774,7 @@ export class Body {
     this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
     if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);
     if (this.ride) { this.rideOn(this.ride, dt); return; }
+    if (this.adrift) { this.driftOn(this.adrift, dt); this.before = this.pose.com; return; } this.liftOff(dt); if (this.adrift) { this.driftOn(this.adrift, dt); this.before = this.pose.com; return; }
     if (!this.swim) this.getWet(dt); this.spread_(dt); if (this.pose) this.before = this.pose.com;
     if (this.swim || this.missing[0] || this.missing[1] || !this.arms) this.creep = null;
     if (this.swim) { this.swimOn(this.swim, dt); return; }
@@ -786,7 +816,7 @@ export class Body {
   // ---------- outside influence ----------
   /** Knock the whole body: it has to run its feet back under itself. */
   shove(dv: number, stun: number) {
-    this.swing?.shove(dv); this.glide?.push(0, dv);
+    this.swing?.shove(dv); this.glide?.push(0, dv); this.adrift?.shove(dv, 0);
     this.vx += dv; this.lastVx += dv;
     this.stun = Math.max(this.stun, clamp(stun, 0, 1));
   }
@@ -919,7 +949,7 @@ export class Body {
     for (const i of [0, 1]) if (!this.missing[2 + i]) { const s = q.shoulders[i], d = Math.hypot(tug.to.x - s.x, tug.to.y - s.y) || 1, r = Math.min(d, lerp(.56, .2, smooth(tug.k)) - i * .1); [q.elbows[i], q.hands[i]] = bend(s, { x: s.x + (tug.to.x - s.x) * r / d, y: s.y + (tug.to.y - s.y) * r / d - .12 * tug.k }, SIZE.upper, SIZE.fore, -1, f); }
   }
   /** Both hands free, or on another line. */
-  private get mayHook() { return !(!this.arms || this.line.broken || this.missing[0] || this.missing[1] || this.rungs || this.creep || this.hang || this.zip || this.roll || this.perch || this.move || this.turn_ && !this.towed || this.swim || this.stun >= .3 || Object.keys(this.reach).length); }
+  private get mayHook() { return !(this.adrift || !this.arms || this.line.broken || this.missing[0] || this.missing[1] || this.rungs || this.creep || this.hang || this.zip || this.roll || this.perch || this.move || this.turn_ && !this.towed || this.swim || this.stun >= .3 || Object.keys(this.reach).length); }
   /** Seconds the button has been held, and which way he points. */
   private choosing = 0; private looks = 0; private toward: Vec | null = null;
   /** How far he is in the stance, 0 to 1. */
@@ -1200,10 +1230,10 @@ export class Body {
     const f = this.facing, s = slopeOf(this.ground, this.x - f * .35, .15) * f, k = tow.speed / Math.hypot(1, s); this.turn_ = null; this.hook.back(); this.vx = f * k; this.height.v = k * s; this.offEdge = .3; this.fallFrom(this.pose, true);
   }
   /** Follow the physical body when it has been pushed off its pose. */
-  drift(dx: number) { if (this.swim) this.swim.x += dx; this.glide?.push(dx); if (!this.swing && !this.hang && !this.zip && !this.cling) this.x += dx; }
+  drift(dx: number) { if (this.adrift) return; if (this.swim) this.swim.x += dx; this.glide?.push(dx); if (!this.swing && !this.hang && !this.zip && !this.cling) this.x += dx; }
   /** Let go of the rope or the ladder. */
   letGoOfRope() {
-    this.taut = null; this.braced = 0; this.ride?.drop(); this.ride = null;
+    this.taut = null; this.braced = 0; this.ride?.drop(); this.ride = null; this.adrift?.end(); this.adrift = null;
     if (this.hang) this.offEdge = .5;
     this.rungs = this.along = this.hang = this.swim = this.zip = this.cling = this.glide = null;
     if (!this.swing) return;
@@ -1226,6 +1256,7 @@ export class Body {
   getUp(lying: Pose) {
     const { x } = lying.pelvis, w = this.waters.find(q => q.over(x));
     if (w && w.pool.y - this.ground(x) > STANDS && lying.pelvis.y < w.pool.y + .1) { const f = lying.facing; this.place(x, f, 0, lying); this.pose = lying; this.x = x; this.height.reset(lying.pelvis.y); this.float(lying, { x: 0, y: 0 }); return; }
+    if (this.drifter && airAt(this.airs, x)) { const f = lying.facing; this.place(x, f, 0, lying); this.pose = lying; this.x = x; this.height.reset(lying.pelvis.y); this.cast(); this.adrift = new Drift(lying, { x: 0, y: 0 }, f, this.drifter); return; }
     if (this.missing[0] && this.missing[1]) { // no legs to stand on: over onto the front, whichever way the head lies
       const f = lying.head.x < x ? -1 : 1, back = f !== lying.facing; this.place(x, f, .15, lying); this.pose = back ? { ...lying, facing: f, tilt: -lying.tilt, headAngle: -lying.headAngle, soles: lying.soles.map(a => -a) } : lying; return;
     }

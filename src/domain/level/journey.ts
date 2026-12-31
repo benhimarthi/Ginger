@@ -7,7 +7,7 @@ const RESTS = 2.4;
 export interface Way { chapters: readonly Chapter[]; voids: readonly Void[]; goal: Vec }
 
 export class Journey {
-  part = 0; time = 0; falls = 0; done = false; private dead = 0;
+  part = 0; time = 0; falls = 0; done = false; /** The flag does not count yet. */ barred = false; private dead = 0;
   constructor(readonly way: Way) {}
   get chapter() { return this.way.chapters[this.part]; }
   /** Begin at this part. */
@@ -19,7 +19,7 @@ export class Journey {
     if (this.dead > RESTS || this.way.voids.some(v => at.x > v.from - .6 && at.x < v.to + .6 && at.y < v.y)) { this.dead = 0; this.falls++; return 'back'; }
     if (!firm || dead) return null;
     const { chapters, goal } = this.way; let n = this.part; while (n < chapters.length - 1 && at.x >= chapters[n + 1].x && at.y > chapters[n + 1].y - 1) n++;
-    if (!this.done && at.x >= goal.x && at.y > goal.y) { this.part = n; this.done = true; return 'won'; }
+    if (!this.done && !this.barred && at.x >= goal.x && at.y > goal.y) { this.part = n; this.done = true; return 'won'; }
     if (n === this.part) return null; this.part = n; return 'on';
   }
 }

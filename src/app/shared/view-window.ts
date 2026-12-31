@@ -40,10 +40,14 @@ export class ViewWindow {
     // Step back near a mountain so its shape can be seen.
     const near = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(d => this.ground(x + d)), relief = Math.max(...near) - Math.min(...near);
     this.zoom += ((size ?? 1 + .6 * Math.min(1, Math.max(0, relief - .7) / 2.5) + wide) - this.zoom) * k * (size === null ? .35 : .7);
-    const g = level + Math.max(0, lift - .35), off = g - Math.min(.15, g * .2) + this.height / 2 - this.under - (this.zoom - 1) * .9 - this.y;
+    const g = level + (lift < -.5 ? lift + .5 : Math.max(0, lift - .35)), off = g - Math.min(.15, g * .2) + this.height / 2 - this.under - (this.zoom - 1) * .9 - this.y;
     this.y += off * (1 - Math.exp(-dt * (2.4 + 6 * Math.abs(off))));
     this.shapes.look(this.x + this.jolt.x, this.y + this.jolt.y, this.width, this.height);
   }
+  /** All that is seen. */
+  get seen() { return { x: this.x, y: this.y, w: this.width, h: this.height }; }
+  /** How much usually is to be seen above the ground, m. */
+  get tall() { return this.h * (1 - Math.min(this.covered() / this.canvas.clientHeight, .6)) - .45; }
   /** How wide it usually is, m. */
   get usual() { return this.w; }
   /** How much wider than usual it has to be for so many metres. */

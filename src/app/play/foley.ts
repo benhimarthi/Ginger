@@ -1,6 +1,7 @@
 /** Listens to what the body does and says how it sounds: feet and hands that come down, whooshes, falls and blasts. Like the dust it only watches. */
 import { clamp, lerp, type Vec } from '../../domain/math';
 import type { Puppet } from '../../physics/puppet';
+import type { Event } from '../../domain/zone/zone';
 import type { Litter } from '../../domain/litter';
 import type { Fight } from '../../physics/fight';
 import type { Vehicle } from '../../domain/vehicle/vehicle';
@@ -26,6 +27,16 @@ export class Foley {
   private loads = 0; private gun: unknown = null; private bolt = 0; private rounds = 0; private low = new Set<Puppet>();
   /** He turns a switch or a screw on his gun. */
   turns() { this.hit('mag', .4, 1.7); }
+  /** What happens in a zone. */
+  zone(events: readonly Event[], hits: readonly { at: Vec; push: number }[], did: string | null, x: number) {
+    const pan = (at: Vec) => clamp((at.x - x) / 10, -.7, .7), far = (at: Vec) => 1 / (1 + Math.abs(at.x - x) / 12);
+    for (const { what, at, hard } of events) { const g = (.35 + .65 * hard) * far(at), p = pan(at); switch (what) {
+      case 'slam': this.hit('boom', .55 * g, 1.25, p); this.hit('land', g, .6, p); break; case 'swish': this.hit('dash', g, .55 + .3 * (1 - hard), p); break; case 'crack': this.hit('wall', .8 * g, 1.25, p); break; case 'clang': this.hit('clang', .5 * g, .7, p); break;
+      case 'breaks': case 'heart': this.hit('snap', g, .7, p); this.hit('wall', g, .8, p); if (what === 'heart') this.hit('boom', .5 * g, 1.7, p); break; case 'pops': this.hit('snap', .7 * g, 1.3, p); this.hit('body', .5 * g, 1.3, p); break; case 'bump': this.hit('land', .8 * g, .9, p); break;
+      case 'roars': this.hit('surge', g, .5, p); this.hit('boom', .4 * g, .5, p); break; case 'lift': this.hit('surge', g, 1.1, p); break; case 'drop': this.hit('surge', .8 * g, .6, p); break; case 'dies': this.hit('surge', 1, .4, p); this.hit('wall', 1, .6, p); break; case 'bursts': this.hit('boom', 1, .7, p); break; } }
+    for (const h of hits) this.hit('body', clamp(.3 + h.push / 160, .3, 1), .85, pan(h.at));
+    if (did === 'off') this.hit('jump', .7); else if (did === 'puff') this.hit('dash', .3, 1.5); else if (did === 'hook') this.hit('spin', .5, 1.4); else if (did === 'caught') this.hit('rung', .7, 1.2);
+  }
   private alarms = new Map<Puppet, number>(); private bursts = new Set<Puppet>();
   private racks = 0; private ticks = 0; private threw = false;
   /** Engines, tyres, and what a bicycle does when he does not pedal. */

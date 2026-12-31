@@ -26,8 +26,9 @@ export class Shapes {
     this.camera = new FreeCamera('cam', new Vector3(0, 0, -10), this.scene);
     this.camera.mode = Camera.ORTHOGRAPHIC_CAMERA; this.scene.skipPointerMovePicking = true;
     this.flats = new Batch(this.scene); this.glass = new Batch(this.scene, true);
-    this.scene.onBeforeRenderObservable.add(() => { const { from, to } = this; this.flats.flush(f => f.on && f.visibility >= 1 && !f.beyond(from, to)); this.glass.flush(f => f.on && f.visibility > 0 && f.visibility < 1); });
+    this.scene.onBeforeRenderObservable.add(() => { const { from, to } = this; const { dark } = this; this.flats.flush(f => f.on && f.visibility >= 1 && !(dark && f.soft) && !f.beyond(from, to)); this.glass.flush(f => f.on && (f.visibility > 0 && f.visibility < 1 || dark && f.soft && f.visibility >= 1)); });
   }
+  /** What is behind everything is not white: soft light must really be seen through. */ dark = false;
   private sharp = Math.min(2, window.devicePixelRatio || 1); private slow = 0;
   /** Once a frame, with the milliseconds this page itself has worked on it. When frames come late although there was little to work out, it is the graphics chip that cannot follow: draw fewer pixels. */
   ease(worked: number) {
@@ -55,6 +56,10 @@ export class Shapes {
   halo(hex: string, z: number) { const m = this.add(HALO, hex, z); m.bright = true; m.setEnabled(false); return m; }
   /** A soft cloud that one can see through: `visibility` below 1 says how thick. */
   cloud(hex: string, z: number) { const m = this.halo(hex, z); m.visibility = .5; return m; }
+  /** A square of side 1 whose colour changes from bottom to top: each stop says how high, 0 to 1, and which colour. */
+  gradient(stops: readonly (readonly [number, string])[], z: number) { return this.add({ xy: stops.flatMap(([u]) => [-.5, u - .5, .5, u - .5]), ind: stops.slice(1).flatMap((_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k)), col: stops.flatMap(([, hex]) => [...rgb(hex), ...rgb(hex)]) }, '#ffffff', z); }
+  /** The upper half of a ring from radius a to b, that one can see through. */
+  arc(hex: string, z: number, a: number, b: number, thick: number) { const N = 72, m = this.add({ xy: Array.from({ length: N + 1 }, (_, i) => { const w = i * Math.PI / N, x = Math.cos(w), y = Math.sin(w); return [x * a, y * a, x * b, y * b]; }).flat(), ind: Array.from({ length: N }, (_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k)).flat() }, hex, z); m.bright = true; m.visibility = thick; return m; }
   box(hex: string, z: number) { return this.add(BOX, hex, z); }
   /** Everything between a line of points, left to right, and a level bottom. */
   area(hex: string, z: number, top: Vec[], bottom: number) { return this.add({ xy: top.flatMap(p => [p.x, p.y, p.x, bottom]), ind: top.slice(1).flatMap((_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k)) }, hex, z); }

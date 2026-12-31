@@ -18,6 +18,7 @@ import type { Pose } from '../domain/pose';
 import { Rope, type RopeSpec } from '../domain/rope';
 import { atEnd, inside, spanOf, shapeOfGround, surface, type LowGap, type Panel, type Sill, type Ring, type Slab, type Soft, wallAhead, wayOut, type Ground } from '../domain/terrain';
 import type { Pool } from '../domain/water';
+import { airAt } from '../domain/zone/thing';
 import { Wounds } from '../domain/wounds';
 import { faceTurn, goalsOf, type Goal } from './goals';
 import { HEAD, HOPS, isFoot, isLeg, LIMB, hangsOn, LIMB_PARTS, MASS, PART_OF, PARTS, LIMP, TAUT } from './parts';
@@ -270,7 +271,7 @@ export class Puppet {
     if (part && other.isStatic()) {
       if (this.off(part.getUserData() as number)) return; // a loose piece
       // While it is on its feet the brain does the footing; the ground only matters for loose parts.
-      if (this.state === 'up' && (this.brain.riding || this.brain.rolling || this.brain.creeping || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.gliding || this.brain.swimming) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
+      if (this.state === 'up' && (this.brain.riding || this.brain.rolling || this.brain.creeping || this.brain.climbing || this.brain.crawling || this.brain.flipping || this.brain.dashing || this.brain.tumbling || this.brain.hanging || this.brain.wallRunning || this.brain.clinging || this.brain.gliding || (this.brain.swimming || this.brain.drifting)) && this.strength[part.getUserData() as number] > .35) { c.setEnabled(false); return; }
       const i = part.getUserData() as number, limb = i > HEAD;
       // Already on the wrong side of the surface: colliding would trap it there. floor() brings it back.
       const m = part.getWorldCenter();
@@ -428,9 +429,9 @@ export class Puppet {
 
     const dv = j.x / MASS * 2.2 / heavy, going = this.brain.vx;
     // A sprint is no easier to knock over than a run.
-    const speed = this.brain.riding || this.brain.hanging || this.brain.laddering || this.brain.gliding || this.brain.clinging || this.brain.swimming ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
+    const speed = this.brain.riding || this.brain.hanging || this.brain.laddering || this.brain.gliding || this.brain.clinging || (this.brain.swimming || this.brain.drifting) ? Math.abs(dv) : Math.abs(going + dv - this.brain.input.move * Math.max(1.3, Math.abs(going) - 2.3));
     this.brain.shove(dv, sev);
-    const limit = this.brain.grounded || this.brain.riding || this.brain.hanging || this.brain.wallRunning || this.brain.gliding || this.brain.clinging || this.brain.swimming ? 2.9 : 1.5;
+    const limit = this.brain.grounded || this.brain.riding || this.brain.hanging || this.brain.wallRunning || this.brain.gliding || this.brain.clinging || (this.brain.swimming || this.brain.drifting) ? 2.9 : 1.5;
     if (this.braced > 0) return; // hand to hand: what floors him is the damage
     if (speed > limit || part === HEAD && sev > .95 || isLeg(part) && sev > .85) this.fall(dv * .35);
     else if (sev > .25 && part <= HEAD && !this.clutch) this.clutch = { part, t: .35 + sev * .6 };
@@ -629,6 +630,7 @@ export class Puppet {
     this.incoming.clear();
     this.unwind();
     this.joints.forEach((j, i) => { if (j && this.limp(i)) this.close(i, dt); });
+    if (this.brain.airs.length) this.weigh();
     this.world.step(dt, 10, 6); this.withhold();
     this.feelLanding();
     // Safety: a part torn away by a snag is put straight back on its joint.
@@ -683,7 +685,7 @@ export class Puppet {
       this.strength = this.strength.map(() => .2 + .8 * s);
     } else if (this.hold < 0) this.strength = this.strength.map(s => Math.min(1, s + this.recover * dt * (.35 + s)));
     this.sore(dt);
-    this.joints.forEach((j, i) => this.off(i) || j?.enableLimit(this.turning <= 0 && !this.brain.swimming && !this.brain.hurl.busy) /* in the crawl, and drawn back to throw, the arms go right round */);
+    this.joints.forEach((j, i) => this.off(i) || j?.enableLimit(this.turning <= 0 && !(this.brain.swimming || this.brain.drifting) && !this.brain.hurl.busy) /* in the crawl, and drawn back to throw, the arms go right round */);
   }
 
   /** Angle of a joint, whatever number of full turns its two parts have made. */
@@ -696,7 +698,7 @@ export class Puppet {
 
   /** Pins and muscles pull every part towards its goal, as strongly as it can manage. */
   private drive(old: Goal[], dt: number) {
-    const rising = this.state === 'rising', near0 = (a: number) => (this.brain.swimming ? wrap(a) : a), goalAng: number[] = [], haveAng: number[] = [];
+    const rising = this.state === 'rising', near0 = (a: number) => (this.brain.swimming || this.brain.drifting ? wrap(a) : a), goalAng: number[] = [], haveAng: number[] = [];
     // The hips and shoulders slide a little as the trunk twists; move the joints with them.
     for (const i of [0, 1]) for (const [part, base] of [[LIMB(i), 0], [LIMB(i) + 3, 3]] as const) {
       if (this.off(part)) continue;
@@ -803,6 +805,18 @@ export class Puppet {
     if (this.tug) this.timer = Math.min(this.timer, 1);
     if (this.creeping || (this.quiet > .45 && this.timer > 1 || this.timer > 1.6 && this.afloat || this.timer > 5)) { this.creeping = this.creepOut(); if (!this.creeping) this.rise(); }
   }
+  /** Where nothing has weight, none of his parts has any, nor a grenade. */
+  private weigh() {
+    const { airs } = this.brain, set = (b: Rigid) => { const k = airAt(airs, b.getPosition().x) ? 0 : 1; if (b.getGravityScale() !== k) b.setGravityScale(k); };
+    this.parts.forEach(set); const c = this.centre(0), air = this.state === 'down' && airAt(airs, c.x), out = air ? c.y < air.low ? air.low - c.y : c.y > air.high ? air.high - c.y : 0 : 0; if (out) this.parts.forEach(q => { const v = q.getLinearVelocity(); q.setLinearVelocity({ x: v.x * .995, y: v.y * .99 + clamp(out, -1, 1) * .08 }); });
+    for (const g of this.grenades) set(g.body); for (const q of this.balls) set(q.body);
+  }
+  /** Something of the zone has struck him. `floors`: off his feet; `over`: his guard is no use against it. Returns the damage. */
+  batter(at: Vec, dir: Vec, push: number, hurts: number, floors: boolean, over: boolean): number {
+    if (this.dead || this.state !== 'up' && !floors || this.risen) return 0; const b = this.brain, faces = (at.x - b.x) * b.facing > 0, blocked = !over && faces && b.fists.guards && this.state === 'up';
+    if (b.drifting) { b.toss_(dir.x * push * .045, dir.y * push * .045); const damage = Math.round(hurts / b.heavy ** .5); this.unhurt = 0; this.health = Math.max(0, this.health - damage); this.blasted = this.fell = this.scraped = this.slammed = this.tore = null; this.punch(3, { x: dir.x * push * .12, y: dir.y * push * .12 }, at); if (this.dead) { this.fall(0); this.last.result = 'struck down'; } return damage; }
+    const damage = this.struckBy(3, at, dir, push, hurts, blocked, 1, 1, false, blocked ? .12 : 0, { hard: false, falls: floors && !blocked }); if (floors && !blocked && !this.dead && this.state === 'up') this.fling({ x: dir.x * 3.4, y: 2.6 }, 1.5); return damage;
+  }
   /** Limp in the water: it carries every part, the trunk a little better than the limbs, and takes the speed away. */
   private buoy(dt: number) {
     for (const w of this.brain.waters) this.parts.forEach((q, i) => {
@@ -812,7 +826,7 @@ export class Puppet {
     });
   }
   /** Limp in water too deep to stand in. */
-  private get afloat() { const c = this.parts[0].getWorldCenter(), w = this.brain.waters.find(q => q.over(c.x)); return !!w && c.y < w.pool.y + .1 && w.pool.y - this.ground(c.x) > 1.2; }
+  private get afloat() { const c = this.parts[0].getWorldCenter(); if (airAt(this.brain.airs, c.x)) return true; const w = this.brain.waters.find(q => q.over(c.x)); return !!w && c.y < w.pool.y + .1 && w.pool.y - this.ground(c.x) > 1.2; }
   private creeping = false;
   /** Lying under something too low to get up in: it drags itself out the nearer way first. */
   private creepOut() {
