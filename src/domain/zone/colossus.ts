@@ -20,7 +20,7 @@ const LOW = .1, HIGH = 1.86;
 export class Colossus {
   readonly core: Thing; readonly head: Thing; readonly hands: Thing[]; readonly bits: Thing[]; act: Act = 'sleeps'; t = 0;
   /** Only its fist has come, to frighten him, over this place. */ visit: { from: number; to: number; y: number; left: number } | null = null;
-  private side: 0 | 1 = 0; private mark: Vec = { x: 0, y: 0 }; private way: 1 | -1 = 1; low = true; private turn = 0; private aimed = 0; private lifts = 0; private hitBy = false; private seed = 5;
+  private side: 0 | 1 = 0; private mark: Vec = { x: 0, y: 0 }; private way: 1 | -1 = 1; low = true; private turn = 0; private aimed = 0; private lifts = 0; /** Blows since it last did that. */ private since = 9; private hitBy = false; private seed = 5;
   /** How many hearts of the ruins still beat for it. */ whole = 3;
   constructor(readonly hall: Hall) {
     const m = { x: (hall.from + hall.to) / 2 + 4, y: hall.y + 16 }; this.core = new Thing({ kind: 'core', at: m, r: .72, mass: 900, health: HEART }); this.head = new Thing({ kind: 'head', at: { x: m.x, y: m.y + 3 }, pts: [{ x: -.95, y: .42 }, { x: -.5, y: -.55 }, { x: .1, y: -.8 }, { x: .62, y: -.42 }, { x: .95, y: .36 }, { x: .4, y: .7 }, { x: -.45, y: .66 }], mass: 500 });
@@ -37,7 +37,7 @@ export class Colossus {
   private go(act: Act) { this.act = act; this.t = 0; this.hitBy = false; }
   private any() { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; }
   /** As if he had never been there. */
-  reset(whole = this.whole) { this.whole = whole; this.visit = null; this.hall.air.on = false; this.go('sleeps'); this.lifts = this.turn = 0; for (const q of this.things) { q.put(q.home, 0); q.glow = 0; } this.hide(); }
+  reset(whole = this.whole) { this.whole = whole; this.visit = null; this.hall.air.on = false; this.go('sleeps'); this.lifts = this.turn = 0; this.since = 9; for (const q of this.things) { q.put(q.home, 0); q.glow = 0; } this.hide(); }
   begin() { if (this.act !== 'sleeps') return; for (const q of this.things) { q.gone = false; } this.core.health = this.most; for (const h of this.hands) h.health = FIST; this.go('gathers'); }
   /** Only a fist, for so many blows. */
   call(from: number, to: number, y: number) { if (this.act !== 'sleeps') return; this.visit = { from, to, y, left: 4 }; const [h] = this.hands; h.gone = false; h.health = FIST; h.put({ x: (from + to) / 2, y: y + 11 }); this.head.gone = false; this.head.put({ x: (from + to) / 2 + 5, y: y + 13 }); this.side = 0; this.go('waits'); }
@@ -83,7 +83,7 @@ export class Colossus {
       case 'throws': bits.slice(0, 3).forEach((q, i) => { const at = .7 + i * .28 / quick; if (t >= at && t - dt < at) { const x = he.at.x + he.v.x * .3 - q.at.x, y = he.at.y + .3 - q.at.y, l = Math.hypot(x, y) || 1, v = 11 * Math.sqrt(quick); q.v = { x: x / l * v, y: y / l * v }; q.pull = { x: 0, y: 0 }; q.knocks.push({ j: { x: q.v.x * q.mass, y: q.v.y * q.mass }, at: { ...q.at } }); events.push({ what: 'swish', at: { ...q.at }, hard: .5 }); } }); if (t > 2.6) this.go('waits'); break;
       case 'lifts': if (t > 1.1) { hall.air.on = true; events.push({ what: 'lift', at: { x: core.at.x, y }, hard: 1 }); this.go('floats'); } break;
       case 'floats': {
-        hands.forEach((h, i) => { if (h.gone) return; const a = Math.atan2(he.at.y - core.at.y, he.at.x - core.at.x), u = Math.sin(t * 1.6 * quick + i * 3), goes = u > .55 ? { x: he.at.x, y: he.at.y } : { x: core.at.x + 2.6 * Math.cos(a + (i ? 1 : -1) * 1.25), y: core.at.y + 2.6 * Math.sin(a + (i ? 1 : -1) * 1.25) }; this.to(h, goes, u > .55 ? .75 * quick : .7); h.glow = clamp((u - .3) * 3, 0, 1); const p = h.nearest(he.at); if (p.d < .5 && u > .55 && this.aimed < t) { this.aimed = t + 1.6; blows.push({ at: p.at, dir: p.n, push: 110, damage: 9, floors: false, over: true }); } });
+        hands.forEach((h, i) => { if (h.gone) return; const a = Math.atan2(he.at.y - core.at.y, he.at.x - core.at.x), u = Math.sin(t * 1.6 * quick + i * 3), goes = u > .55 ? { x: he.at.x, y: he.at.y } : { x: core.at.x + 2.6 * Math.cos(a + (i ? 1 : -1) * 1.25), y: core.at.y + 2.6 * Math.sin(a + (i ? 1 : -1) * 1.25) }; this.to(h, goes, u > .55 ? .75 * quick : .7); h.glow = clamp((u - .3) * 3, 0, 1); const p = h.nearest(he.at); if (p.d < .5 && u > .55 && this.aimed < t) { this.aimed = t + 1.6; blows.push({ at: p.at, dir: p.n, push: 110, damage: 7, floors: false, over: true }); } });
         if (t > FLOATS) { hall.air.on = false; events.push({ what: 'drop', at: { x: core.at.x, y }, hard: 1 }); this.go(hands.every(h => h.gone) ? 'mends' : 'waits'); } break;
       }
       case 'sinks': if (t > 1.1) { events.push({ what: 'slam', at: { x: core.at.x, y }, hard: .6 }); this.go('lies'); } break;
@@ -99,8 +99,8 @@ export class Colossus {
     const { visit, hands } = this; if (visit) { if (visit.left-- <= 0) { events.push({ what: 'roars', at: { ...this.head.at }, hard: .5 }); this.leave(); return; } this.side = 0; this.go('raises'); return; }
     const whole = hands.filter(h => !h.gone); if (!whole.length) { this.go('sinks'); return; } this.side = hands.indexOf(whole[Math.floor(this.any() * whole.length)]) as 0 | 1;
     // After every third of its strength it takes the weight away.
-    if (1 - this.strength > (this.lifts + .55) / 3 && this.lifts < 3) { this.lifts++; events.push({ what: 'roars', at: { ...this.head.at }, hard: 1 }); this.aimed = 0; this.go('lifts'); return; }
-    const u = this.any(); if (u < .5) this.go('raises'); else if (u < .78) { const { from, to } = this.hall; this.way = this.any() < .5 ? 1 : -1; this.low = this.any() < .6; const x = this.hands[this.side].at.x; this.mark = { x: this.way > 0 ? Math.max(from, this.heX - 6) : Math.min(to, this.heX + 6), y: x }; this.go('draws'); } else this.go('throws');
+    if (1 - this.strength > (this.lifts + .55) / 3 && this.lifts < 3 && this.since >= 4) { this.lifts++; this.since = 0; events.push({ what: 'roars', at: { ...this.head.at }, hard: 1 }); this.aimed = 0; this.go('lifts'); return; }
+    this.since++; const u = this.any(); if (u < .5) this.go('raises'); else if (u < .78) { const { from, to } = this.hall; this.way = this.any() < .5 ? 1 : -1; this.low = this.any() < .6; const x = this.hands[this.side].at.x; this.mark = { x: this.way > 0 ? Math.max(from, this.heX - 6) : Math.min(to, this.heX + 6), y: x }; this.go('draws'); } else this.go('throws');
   }
   /** Where he was seen last. */ heX = 0;
 }

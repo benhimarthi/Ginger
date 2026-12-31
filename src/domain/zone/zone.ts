@@ -72,7 +72,7 @@ export class Zone {
     const all = [...this.rollers, ...this.guests].filter(r => !r.thing.gone); let busy = all.filter(r => r.state !== 'idles').length; for (const r of all) { if (Math.abs(r.thing.at.x - he.at.x) > 40) continue; const free = r.state !== 'idles' || busy < MOST; r.step(dt, he, free, this.blows, this.events); if (free && r.state !== 'idles') busy++; }
     const { boss, plan: { haunt, hall } } = this; boss.heX = he.at.x;
     if (!this.haunted && he.firm && he.at.x > haunt.from + 6 && he.at.x < haunt.to) { this.haunted = true; boss.call(haunt.from, haunt.to, haunt.y); this.events.push({ what: 'roars', at: { x: he.at.x, y: haunt.y + 8 }, hard: .8 }); }
-    if (boss.visit && (he.at.x > haunt.to + 2 || he.at.x < haunt.from - 6)) boss.reset(); if (!boss.visit && he.firm && he.at.x > hall.from + 5 && he.at.x < hall.to && !boss.beaten) boss.begin();
+    if (boss.visit && (he.at.x > haunt.to + 2 || he.at.x < haunt.from - 6)) boss.reset(); if (boss.fights && !boss.beaten && he.at.x < hall.from - 12) boss.reset(); /* he has fled */ if (!boss.visit && he.firm && he.at.x > hall.from + 5 && he.at.x < hall.to && !boss.beaten) boss.begin();
     if (boss.fights && !boss.beaten) { const turn = 1 - boss.strength > .66 ? 2 : 1 - boss.strength > .33 ? 1 : 0; if (turn > this.helped) { this.helped = turn; this.guests.forEach((g, i) => { g.thing.gone = false; g.thing.health = g.thing.most; g.thing.put({ x: clamp(he.at.x + (i ? 7 : -7), hall.from + 1, hall.to - 1), y: hall.y + 6 }); g.go('follows'); }); } }
     boss.step(dt, he, this.blows, this.events); if (boss.beaten) for (const g of this.guests) if (!g.thing.gone) { g.thing.gone = true; this.crumble(g.thing.at, { x: 0, y: 1 }, 3); }
   }
