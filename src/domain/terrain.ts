@@ -191,6 +191,8 @@ export const course: Ground = x => {
 
 /** An upright face at least this high is a wall: it is walked up to or run into, never climbed as a slope. */
 const WALL = .5;
+/** Up to this height it is still a stair: he takes it in his stride. */
+export const STAIR = .68;
 /** Distance to the first wall going `way` from x, up to `reach`. Infinity = none. `top` is how high it stands. */
 export function wallAhead(ground: Ground, x: number, way: number, reach: number): { d: number; top: number } {
   for (let d = 0, y = ground(x); d < reach; d += .04) {

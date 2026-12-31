@@ -20,7 +20,7 @@ export function curve(keys: Key[], t: number) {
 }
 
 export interface Start { pelvis: Vec; ankles: Vec[]; soles: number[]; lean: number }
-export interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: { x: Key[]; y: Key[]; sole: Key[] }[]; /** How far in the hands hold on, and from when to when. */ hands: number[]; grip: [number, number]; /** Until here it can still go back. */ back: number; /** The hands have to be there in no time. */ quick?: boolean; /** From letting go until here the arms swing against the legs. */ swing?: number; /** One hand against the wall before it goes to the edge as well. */ push?: { hand: number; y: number; from: number; until: number; fold: number }; /** Afterwards the arms trail behind. */ trail?: boolean; /** Where the hands are all along, instead of the grip; after the last key they are free. */ arms?: { x: Key[]; y: Key[] }[] }
+export interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: { x: Key[]; y: Key[]; sole: Key[] }[]; /** How far in the hands hold on, and from when to when. */ hands: number[]; grip: [number, number]; /** Until here it can still go back. */ back: number; /** The hands have to be there in no time. */ quick?: boolean; /** From letting go until here the arms swing against the legs. */ swing?: number; /** One hand against the wall before it goes to the edge as well. */ push?: { hand: number; y: number; from: number; until: number; fold: number }; /** Afterwards the arms trail behind. */ trail?: boolean; /** Only the feet have to do with it. */ light?: boolean; /** Where the hands are all along, instead of the grip; after the last key they are free. */ arms?: { x: Key[]; y: Key[] }[] }
 
 export class Move {
   t = 0;
@@ -35,6 +35,7 @@ export class Move {
   resting(at: number) { this.rest = at; return this; }
   /** Asked once, when it gets there. */
   get rests() { if (this.t * this.seconds < this.rest) return false; this.rest = Infinity; return true; }
+  get light() { return !!this.path.light; }
   get quick() { return this.path.quick || !!this.path.arms; }
   /** Takes the other ending when it is time and the player has let go of the stick. */
   settled(on: boolean): Move {
@@ -195,4 +196,35 @@ function runAcross(o: Obstacle, way: Facing, lead: number, from: Start, speed: n
     y: [[0, from.pelvis.y], [rise * .42, from.pelvis.y - dip], [rise, Math.max(top + .28, floor + .95)], [at(.12), top + .42], [at(first), top + .56], [at(first + step), top + .74], [at(off), top + .86], [at(W + .5), top + .84], [1, beyond + .85]],
     lean: [[0, from.lean], [rise * .42, .35 + dip], [rise, .84], [at(.12), 1], [at(first), .85], [at(first + step), .45], [at(off), .2], [1, -.02]],
   }, front, speed);
+}
+
+/** How far behind the edge the first foot comes down when he takes it as a stair at this speed: going up, and going down. */
+export const stairUp = (speed: number) => .22 + .05 * speed, stairDown = (speed: number) => .24 + .1 * speed;
+/**
+ * One high stair, up or down, without the hands and without stopping: a foot goes over the edge, the weight goes onto it, and the
+ * other one comes after. It ends in the middle of that stride, over the first foot, and the gait carries on from there.
+ * `o.floor` is where he comes from and `o.top` where he goes to, which may be lower.
+ */
+export function stair(o: Obstacle, way: Facing, lead: number, from: Start, speed: number, leave: number): Move {
+  const { top, floor } = o, up = top > floor, u = (x: number) => (x - o.edge) * way, sole = SIZE.foot.height, u0 = u(from.pelvis.x), run = clamp((speed - 1.35) / 2.25, 0, 1), over = Math.max(top, floor);
+  const L = up ? stairUp(speed) : stairDown(speed), end = L + .04, back = lerp(.33, .42, run), D = end - u0, total = Math.max(.34, D / (speed * lerp(up ? .82 : .9, up ? .9 : 1, run)));
+  // The foot is down when the hips are so far behind it, but it needs its time to get there.
+  const down = clamp((L - back - u0) / D, Math.min(.6, .2 / total), .66), off = Math.min(down + .1, .72), slow = leave <= 1.05;
+  const feet = [0, 1].map((i): Path['feet'][number] => {
+    const x0 = u(from.ankles[i].x), y0 = from.ankles[i].y, s0 = from.soles[i], before = Math.min(x0 + .02, -.24);
+    if (i === lead) return split(up
+      ? [[0, x0, y0, s0], [down * .5, Math.max(before, -.3), Math.max(y0, lerp(floor, top, .8) + sole), -.35], [down * .78, L * .1 - .06, top + sole + .15, .1], [down, L, top + sole, .06], [Math.min(.98, down + .12), L, top + sole, 0], [1, L, top + sole, 0]]
+      : [[0, x0, y0, s0], [down * .45, Math.max(x0, .06), Math.max(y0, floor + sole + .07), -.1], [down * .75, L * .8, lerp(top, floor, .45) + sole, -.3], [down, L, top + sole + .03, -.3], [Math.min(.98, down + .1), L, top + sole, 0], [1, L, top + sole, 0]]);
+    const last: Moment = slow ? [1, L - .14, top + sole, 0] : [1, L - lerp(.1, .24, run), top + sole + lerp(.13, .3, run), lerp(-.45, -1, run)];
+    return split(up
+      ? [[0, x0, y0, s0], [down * .6, x0, y0 > floor + .12 ? floor + sole : y0, 0], [off, x0 + .03, floor + sole + .07, -.6], [lerp(off, 1, .42), Math.min(-.24, x0 + .12), top + .02, -.9], [lerp(off, 1, .72), Math.min(L - .3, -.06), over + sole + .16, -.8], last]
+      : [[0, x0, y0, s0], [down * .6, x0, y0 > floor + .12 ? floor + sole : y0, 0], [off, x0 + .03, floor + sole + .06, -.6], [lerp(off, 1, .4), Math.max(x0 + .06, .02), over + sole + .13, -.7], [lerp(off, 1, .72), L * .5 + .04, lerp(top, floor, .62) + sole + .1, -.6], last]);
+  });
+  const high = lerp(.93, .9, run);
+  return new Move(o, way, {
+    seconds: total, feet, hands: [0, 0], grip: [0, 0], back: 0, swing: 2, light: true,
+    x: [[-1, u0 - speed * total], [0, u0], [1, end], [2, end + speed * total]], // the pace he comes with and the one he leaves with
+    y: up ? [[0, from.pelvis.y], [down, floor + high + .02], [lerp(down, 1, .5), lerp(floor, top, .55) + high], [1, top + high - .02]] : [[0, from.pelvis.y], [down * .4, Math.min(from.pelvis.y, floor + high - .06)], [down, top + high + .02], [lerp(down, 1, .5), top + high - .1], [1, top + high - .05]],
+    lean: [[0, from.lean], [down, up ? Math.max(.26, from.lean) : Math.max(.04, from.lean * .7)], [lerp(down, 1, .5), up ? Math.max(.28, from.lean) : Math.max(.1, from.lean * .8)], [1, Math.max(.1, from.lean)]],
+  }, lead, leave);
 }
