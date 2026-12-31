@@ -429,3 +429,7 @@ describe('the quick step back', () => {
   it('pressed twice it goes further, and that is still one', () => { const s = steps([.3, .5], 2); expect(s.r.b.stepsBack).toBe(3); });
   it('out of a combination he gets away four times', () => { const r = ring(); r.b.waits.back = 99; let out = 0, caught = false; r.run(20, t => { const d = r.b.x - r.q.brain.x; return { move: d > 1 ? -1 : 0, strike: d < 1.15 && Math.round(t / DT) % 34 === 0 }; }, () => { const e = r.q.brain; Object.assign(e.input, IDLE); if (!e.waits.back) { e.fists.since = 0; e.fists.broken = .2; } if (e.fists.caught && !e.waits.back) { e.input.back = true; caught = true; } else if (caught && !e.fists.caught) { out++; caught = false; } if (e.waits.back) e.waits.back = 99; }); expect(out).toBe(4); });
 });
+it('twice up is a real backflip in a fight, away from the other one, and none in the middle of his own punch', () => {
+  const r = ring({ gap: 1, mind: new Sparring(0, 5) }); r.run(.3, () => ({})); expect(r.b.fighting).toBe(true); const gap = Math.abs(r.b.x - r.q.brain.x); let flips = false, dodged = false; r.run(1.6, t => ({ over: once(t, .4) }), () => { flips ||= r.b.flipping; dodged ||= r.b.fists.doing === 'dodge'; }); expect(flips).toBe(true); expect(dodged).toBe(false); expect(r.p.state).toBe('up'); expect(Math.abs(r.b.x - r.q.brain.x)).toBeGreaterThan(gap + .8);
+  const s = ring({ gap: 1 }); let any = false; s.run(1, t => ({ strike: once(t, .3), over: once(t, .35) }), () => { any ||= s.b.flipping; }); expect(any).toBe(false); expect(s.hits).toHaveLength(1);
+});

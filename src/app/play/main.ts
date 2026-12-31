@@ -25,7 +25,7 @@ import type { Land } from '../../domain/level/land';
 import { flagView } from '../../render/flag-view';
 import { horizonView } from '../../render/horizon-view';
 import { Controls } from '../../input/controls';
-import { Flick } from '../../input/flick';
+import { Flick, upward } from '../../input/flick';
 import { buttonNames, GamepadSource } from '../../input/gamepad';
 import { Keyboard } from '../../input/keyboard';
 import { Pointer } from '../../input/pointer';
@@ -282,12 +282,13 @@ function boss() {
 }
 const impact = new Impact(), impacts = impactView(shapes, ALONG), calm = matchMedia('(prefers-reduced-motion: reduce)');
 let smokes = 0, sight = 0, bank = 0, wrecked = 0, frames = 0;
-const flick = new Flick(); view.show(brain.x); tell();
+const flick = new Flick(), rise = new Flick(); view.show(brain.x); tell();
 shapes.engine.runRenderLoop(() => {
   const began = performance.now(), real = Math.min(.05, shapes.engine.getDeltaTime() / 1000), want = (gamepad.blade = !!brain.blade && bare(), controls.read(bare())); shop.open ? shop.read(gamepad.pad, real) : menu.read(gamepad.pad, real);
   if (menu.open || shop.open) { if (menu.open) clips.play(performance.now()); report(); shapes.scene.render(); return; }
-  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.parry ||= brain.input.parry; want.burst ||= brain.input.burst; want.forth ||= brain.input.forth; want.back ||= brain.input.back; want.swap ||= brain.input.swap; want.stow ||= brain.input.stow; want.blade ||= brain.input.blade; want.strike ||= brain.input.strike; want.kick ||= brain.input.kick; if (brain.input.nade && !want.nade) { want.nade = true; want.aim = brain.input.aim; } if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } if (brain.input.shoot && !want.shoot) { want.shoot = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
+  want.jump ||= brain.input.jump; want.flip ||= brain.input.flip; want.over ||= brain.input.over; want.parry ||= brain.input.parry; want.burst ||= brain.input.burst; want.forth ||= brain.input.forth; want.back ||= brain.input.back; want.swap ||= brain.input.swap; want.stow ||= brain.input.stow; want.blade ||= brain.input.blade; want.strike ||= brain.input.strike; want.kick ||= brain.input.kick; if (brain.input.nade && !want.nade) { want.nade = true; want.aim = brain.input.aim; } if (brain.input.hook && !want.hook) { want.hook = true; want.aim = brain.input.aim; } if (brain.input.shoot && !want.shoot) { want.shoot = true; want.aim = brain.input.aim; } // not used yet: a frame can pass without a tick
   { const way = screen.twice() || flick.read(screen.touched ? 0 : want.move, performance.now() / 1000); if (way && !brain.ride) want[way === brain.facing ? 'forth' : 'back'] = true; } // two quick pushes: the same as R or Q
+  { const [x, y] = screen.touched ? [0, 0] : gamepad.pad?.axes ?? [0, 0], up = rise.read(upward(x, -y), performance.now() / 1000) > 0; if ((screen.twiceUp() || up) && !brain.ride) want.over = true; } // and twice up: a backflip
   stay.apply(want, controls.held.duck, brain, puppet.state === 'up', real);
   Object.assign(brain.input, want); wrecked = mounts.some(m => m.broken) ? wrecked + real : 0;
   for (bank += impact.pass(real); bank >= STEP; bank -= STEP) { fight.look(); garage.step(STEP, puppet.blasts); if (weightless) floats(weightless); puppet.step(STEP); fight.step(STEP); for (const { q, dv } of fight.slowed) garage.slow(q, dv); impact.step(STEP, fight, (x, y) => surface(land.ground, land.slabs, x, y), (x, y, hard) => debris.dust.land(x, y, 2.4 + 2.6 * hard)); for (const q of fight.all) { const { gun, vx } = q.brain; if (gun.fired && q.state === 'up') flashes.add(gun.kind.quiet ? 'Silenced' : gun.kind.name, gun.fired.from, gun.fired.dir, { x: vx, y: 0 }, () => gun.muzzle(q.brain.facing)); } for (const m of fight.shots.marks) if (!m.age && m.out) flashes.strike(m.at, m.out, m.dir!, m.power!); if (puppet.state === 'up') litter.watch(brain.gun, brain.post?.way ?? brain.facing, brain.vx, brain.gun === brain.post ? brain.post.pivot : undefined); litter.marks(fight.shots); litter.step(STEP);

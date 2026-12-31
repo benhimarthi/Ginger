@@ -99,3 +99,8 @@ describe('the flip button on open ground', () => {
     }
   });
 });
+it('asked for by the stick it is a backflip at any speed', () => {
+  for (const input of [{}, { move: 1 }, { move: 1, run: 1 }, { move: 1, sprint: 1 }]) { const p = new Puppet(FLAT, 0), b = p.brain; b.agility = 1.6; b.control = 1; Object.assign(b.input, input); for (let t = 0; t < 2.5; t += DT) p.step(DT);
+    let turned = 0, tilt = p.pose().tilt, flips = 0, was = false; b.input.over = true; for (let t = 0; t < 2.5; t += DT) { p.step(DT); const q = p.pose().tilt; turned += Math.atan2(Math.sin(q - tilt), Math.cos(q - tilt)); tilt = q; flips += +(b.flipping && !was); was = b.flipping; expect(p.state).toBe('up'); }
+    expect(flips).toBe(1); expect(turned).toBeLessThan(-5); }
+});

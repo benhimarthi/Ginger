@@ -310,7 +310,7 @@ export class Body {
   /** Crouch pressed while running asks for a roll; the wish is kept for a moment. */
   private rollAsk = 0;
   /** Seconds left in which a pressed flip still counts. */
-  private flipAsk = 0;
+  private flipAsk = 0; /** It has to be backwards, however fast he is. */ private backwards = false;
   /** Out of the slide it goes on into a roll. */
   private onward = false;
   /** The dash button pressed last, how long ago, and whether twice; `ask` is how long it still counts. */
@@ -517,7 +517,7 @@ export class Body {
   get takesAim() { return this.gun.drawn && (this.input.pointing || this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised); }
   private steadies = new Spring();
   step(dt: number) {
-    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (this.fists.caught) this.heldFast(); this.parryOn(); this.thrown = null; this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; if (this.hurl.busy) { input.run = input.sprint = 0; input.move *= .6; } const { run, sprint } = input, fights = this.squareUp(dt);
+    const { input } = this, { move } = input; if (this.spent) { if (input.charge || input.jump) input.charge = input.jump = false; else this.spent = false; } this.wants = move; if (input.over) { input.over = false; if (!this.fists.caught && !this.fists.busy && !this.tug) { this.flipAsk = .2; this.backwards = true; } } if (this.fists.caught) this.heldFast(); this.parryOn(); this.thrown = null; this.tend(dt); if (this.tug) { input.punching = input.kicking = input.strike = input.kick = input.shove = input.flip = input.forth = input.back = input.jump = false; input.move = 0; } if (this.taut || this.behind && !this.post) input.move = 0; if (this.hurl.busy) { input.run = input.sprint = 0; input.move *= .6; } const { run, sprint } = input, fights = this.squareUp(dt);
     this.strafes = this.grounded && this.upright && this.mayFight && !input.jump && !input.charge && !input.crouch && this.jumpT < 0 && !this.sliding && Math.abs(this.vx) < 3.4 && (this.fists.busy || this.squared || Math.abs(this.driven) > .1);
     this.backs = this.post ? this.steps : fights || input.move * this.facing < 0 && (this.shootAsk > 0 || this.gun.since < .8 && this.gun.raised) && !!this.mark && this.mark.x * this.facing > 0 && this.grounded && this.jumpT < 0 && !input.jump && !input.charge && !this.sliding && this.mayShoot;
     this.act(dt); this.hookOn(dt); this.gunOn(dt); this.tossOn(dt); this.hurlOn(dt); this.bladeOn(dt); if (this.lays) this.fists.wield.lay(this.lays, this.hurl.elbow); this.fistsOn(dt); this.pose = this.fists.wield.hold(this.pose, this.lays ? 1 : this.mayFight ? smooth(this.fists.up) : 0, [!this.missing[2], !this.missing[3]], x => this.ground(x)); this.drawIn(); this.ache.step(this.hunched ? 1 : 0, 3, 1, dt); if (this.ache.x > .01) this.pose = leaned(this.pose, .55 * this.ache.x, .25 * this.ache.x); if (!this.taut) input.move = move; input.run = run; input.sprint = sprint;
@@ -771,7 +771,7 @@ export class Body {
     this.breakOut(dt); this.keepLow(); this.meetGap();
     this.rollAsk = this.input.crouch && !this.ducking && !this.spars ? .15 : Math.max(0, this.rollAsk - dt);
     this.ducking = this.input.crouch || this.defied;
-    this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
+    if (this.input.flip) this.backwards = false; this.flipAsk = this.input.flip ? .2 : Math.max(0, this.flipAsk - dt); this.input.flip = false;
     if (this.rollAsk && !this.roll && !this.perch && !this.turn_ && !this.move && this.mayDive()) this.dive(this.footwork.foremost, 1);
     if (this.ride) { this.rideOn(this.ride, dt); return; }
     if (this.adrift) { this.driftOn(this.adrift, dt); this.before = this.pose.com; return; } this.liftOff(dt); if (this.adrift) { this.driftOn(this.adrift, dt); this.before = this.pose.com; return; }
@@ -1686,7 +1686,7 @@ export class Body {
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.input.crouch || this.stun > .2 || Object.keys(this.reach).length) return;
     const reach = this.skilled ? 1 : this.dare();
     if (running) {
-      const o = openFlip(this.ground, this.x, way, speed), turn = speed > (this.runSpeed + this.sprintSpeed) / 2 ? 1 : -1;
+      const o = openFlip(this.ground, this.x, way, speed), turn = speed > (this.runSpeed + this.sprintSpeed) / 2 && !this.backwards ? 1 : -1;
       if (obstacleAhead(this.decks.shut, this.x, way, Math.min(5, speed * FLIP_TIME + ROOM))) this.input.jump = true;
       else if (reach === 1 && this.open(way, (o.edge - this.x) * way + flipLanding(o, speed) + .8)) this.turn_ = new Flip(this.pose, { over: o, run: speed }, lead, GRAVITY, turn, this.ground);
       else { const level = this.ground(this.x), ahead = openFlip(() => level, this.x, way, speed); this.turn_ = new Tumble(this.pose, { over: ahead, run: speed }, lead, GRAVITY, turn, this.solid, this.control, reach); }

@@ -1,6 +1,9 @@
 /** Pushed so far it counts, and let back so far it is over; the second push has to come so soon after the first, s. */
 const ON = .6, OFF = .4, SOON = .38;
 
+/** How far the stick points up, for a `Flick`. Pushed sideways it is neither a push up nor the end of one. `up`: y upwards. */
+export const upward = (x: number, up: number) => up > Math.abs(x) * 1.2 ? up : Math.min(up, .5);
+
 /** Two quick pushes of the stick the same way, one right after the other. */
 export class Flick {
   private way = 0; private last = 0; private at = -9;

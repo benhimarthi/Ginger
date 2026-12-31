@@ -28,6 +28,8 @@ export interface Commands {
   jump: boolean;
   /** True for one tick per press: a flip on open ground. */
   flip: boolean;
+  /** A real backflip, also in a fight, where `flip` is a dodge. */
+  over: boolean;
   /** Dash the way it faces, and away from it. Twice in a row goes further, or turns into a handspring. */
   forth: boolean;
   back: boolean;
@@ -60,7 +62,7 @@ export interface Commands {
   /** Jump button still held: the jump keeps charging and leaves when this turns false. */
   charge: boolean;
 }
-export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, pulling: null, swap: false, stow: false, blade: false, strike: false, kick: false, shove: false, guard: false, punching: false, kicking: false, parry: false, burst: false, nade: false, tossing: false, hurling: false, up: false };
+export const IDLE: Commands = { move: 0, run: 0, sprint: 0, crouch: false, crawl: false, jump: false, charge: false, flip: false, over: false, forth: false, back: false, hook: false, aiming: false, aim: null, shoot: false, pointing: false, pulling: null, swap: false, stow: false, blade: false, strike: false, kick: false, shove: false, guard: false, punching: false, kicking: false, parry: false, burst: false, nade: false, tossing: false, hurling: false, up: false };
 
 /** A body in pieces, by the numbers of its parts. */
 export interface Torn {
