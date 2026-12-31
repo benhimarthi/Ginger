@@ -21,7 +21,7 @@ const TREAD: Shape[] = [[[34, -20], [30, 48]], [[-16, 30], [50, 28]]].map(([thig
 /** From the hands down to the shoulders, and to the middle of the body. */
 const DROP = .5, BODY = .95;
 /** How far one hand gets past the other, m, at a stroll and in a hurry; and how fast the body travels, m/s. */
-const SPAN = [.42, .5], GO = [1.05, 1.75];
+const SPAN = [.42, .5], GO = [1.6, 2.5];
 /** How quickly a swing dies down, 1/s, and the fastest it can arrive with. */
 const AIR = 1.1, FASTEST = 3.1, GRIP = .035, SETTLE = .28, TURN = .24;
 

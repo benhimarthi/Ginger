@@ -64,14 +64,14 @@ describe('leaping from one rooftop to the next', () => {
         p.step(DT); const q = p.pose(); states.add(p.state); gap = Math.max(gap, Math.hypot(q.pelvis.x - b.pose.pelvis.x, q.pelvis.y - b.pose.pelvis.y));
         if (!b.climbing) continue;
         held += DT; low = Math.min(low, q.pelvis.y - top);
-        if (held < .75) { on++; if (q.hands.every(h => Math.abs(h.y - top) < .07 && far - h.x > -.02 && far - h.x < .16)) tight++; foot = Math.min(foot, ...q.ankles.map(a => a.x - far)); if (Math.hypot(q.head.x - q.hands[0].x, q.head.y - q.hands[0].y) < .13) face++; }
+        if (held < .45) { on++; if (q.hands.every(h => Math.abs(h.y - top) < .07 && far - h.x > -.02 && far - h.x < .16)) tight++; foot = Math.min(foot, ...q.ankles.map(a => a.x - far)); if (Math.hypot(q.head.x - q.hands[0].x, q.head.y - q.hands[0].y) < .13) face++; }
         for (const v of [q.head, q.pelvis, ...q.hands]) if (v.x < far - .03) cut = Math.max(cut, top - v.y);
       }
       return { p, b, held, tight: tight / Math.max(1, on), low, foot, gap, cut, face, states: [...states], past: far - b.x };
     };
     it('both hands catch the edge and stay on it, the body hangs with the feet on the wall, then climbs up and runs on', { timeout: 20000 }, () => {
       for (const control of [0, 1]) for (const lead of [.15, .25, .35, .5, .7]) {
-        const r = short(lead, b => { b.control = control; }); expect(r.states).toEqual(['up']); expect(r.held).toBeGreaterThan(1.6); expect(r.held).toBeLessThan(control ? 2.2 : 3); // a beginner crawls on from the edge
+        const r = short(lead, b => { b.control = control; }); expect(r.states).toEqual(['up']); expect(r.held).toBeGreaterThan(.9); expect(r.held).toBeLessThan(control ? 1.3 : 1.8); // a beginner crawls on from the edge
         expect(r.tight).toBeGreaterThan(.9); expect(r.face).toBe(0); expect(r.low).toBeLessThan(-.8); expect(r.foot).toBeGreaterThan(.03); expect(r.foot).toBeLessThan(.15);
         expect(r.cut).toBeLessThan(.07); expect(r.gap).toBeLessThan(.15); expect(r.past).toBeGreaterThan(1);
       }

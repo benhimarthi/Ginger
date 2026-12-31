@@ -21,7 +21,7 @@ describe('mountain', () => {
       }
       last = hands.map(h => h.x);
     });
-    expect(n).toBeGreaterThan(200); expect(held / n).toBeGreaterThan(.8); expect(fastest).toBeLessThan(.75); expect(slid).toBe(false); expect(p.brain.x).toBeGreaterThan(19.5);
+    expect(n).toBeGreaterThan(120); expect(held / n).toBeGreaterThan(.7); expect(fastest).toBeLessThan(1.05); expect(slid).toBe(false); expect(p.brain.x).toBeGreaterThan(19.5);
   });
   for (const [name, input] of [['walk', {}], ['run', { run: 1 }], ['sprint', { sprint: 1 }], ['jump', { run: 1, hop: true }]] as const) it(`nobody gets up the 70 degree wall: ${name}`, () => {
     let top = 0, slips = 0, was = false; const { hop, ...rest } = input as any;

@@ -51,6 +51,7 @@ describe('climbs from the films', () => {
     expect(r.past).toBeGreaterThan(3); expect(r.b.vx * way).toBeGreaterThan(4);
   });
   it('sprinting is quicker up than running, running quicker than from a stand', () => { const [a, b, c] = [wall(2.4, { sprint: 1 }, .5), wall(2.4, { run: 1 }, .5), wall(2.4, {}, .5)].map(r => r.took); expect(a).toBeLessThan(b); expect(b).toBeLessThan(c); });
+  it('is quick: a low wall in under a second, a tall one in about one and a half', () => { expect(wall(1.1, {}, .5).took).toBeLessThan(.9); for (const height of [1.9, 2.4]) { expect(wall(height, {}, 0).took).toBeLessThan(1.8); expect(wall(height, {}, .5).took).toBeLessThan(1.45); expect(wall(height, { run: 1 }, .5).took).toBeLessThan(1.3); } });
   it('caught by the edge: with skill both legs go up in front at once, without it foot by foot', () => {
     const both = (r: ReturnType<typeof wall>) => r.seen.filter(s => s.t > .35 && onEdge(s) && s.q.ankles.every(a => onWall(s, a) && s.h(a) > -.9) && Math.abs(s.q.ankles[0].y - s.q.ankles[1].y) < .15).length;
     const skilled = ledge(1), green = ledge(0); expect(both(skilled)).toBeGreaterThan(8); expect(both(green)).toBe(0);
@@ -58,7 +59,7 @@ describe('climbs from the films', () => {
     for (const c of [0, 1]) { const r = ledge(c, true); expect(Math.abs(r.b.vx)).toBeLessThan(.05); expect(r.past).toBeLessThan(.7); }
   });
   it('at every weight, and never a jump in the movement', () => { for (const heavy of [.6, 1.8]) for (const input of [{}, { sprint: 1 }]) for (const control of [0, 1]) {
-    const r = wall(2.2, input, control, 1, { heavy }); expect(r.states).toEqual(['up']); expect(r.into).toBeLessThan(.12); let most = 0; r.seen.forEach((s, i) => { if (i) most = Math.max(most, Math.hypot(s.q.pelvis.x - r.seen[i - 1].q.pelvis.x, s.q.pelvis.y - r.seen[i - 1].q.pelvis.y) / DT); }); expect(most).toBeLessThan(10);
+    const r = wall(2.2, input, control, 1, { heavy }); expect(r.states).toEqual(['up']); expect(r.into).toBeLessThan(.12); let most = 0; r.seen.forEach((s, i) => { if (i) most = Math.max(most, Math.hypot(s.q.pelvis.x - r.seen[i - 1].q.pelvis.x, s.q.pelvis.y - r.seen[i - 1].q.pelvis.y) / DT); }); expect(most).toBeLessThan(12);
   } });
 });
 
@@ -73,7 +74,7 @@ describe('climbing the rope', () => {
     return { p, b, seen, states: [...states], off, at: (t: number) => seen[Math.round(t / DT)] };
   };
   it('a beginner draws the knees up and pushes, a skilled one goes hand over hand; mastery makes it quicker', () => {
-    const got = [0, .3, .5, 1].map(c => { const r = hang(c, 5, (b, t) => { b.input.up = t > 2.5; }), knees = Math.max(...r.seen.filter(s => s.t > 2.8).map(s => s.q.knees[0].y - s.q.pelvis.y)); expect(r.off).toBeLessThan(.1); expect(r.states).toEqual(['up']); return { up: r.at(4.5).q.pelvis.y - r.at(2.4).q.pelvis.y, knees }; });
+    const got = [0, .3, .5, 1].map(c => { const r = hang(c, 5, (b, t) => { b.input.up = t > 2.5; }), knees = Math.max(...r.seen.filter(s => s.t > 2.8).map(s => s.q.knees[0].y - s.q.pelvis.y)); expect(r.off).toBeLessThan(.12); expect(r.states).toEqual(['up']); return { up: r.at(4.5).q.pelvis.y - r.at(2.4).q.pelvis.y, knees }; });
     expect(got[0].up).toBeGreaterThan(.5); got.slice(1).forEach((g, i) => expect(g.up).toBeGreaterThan(got[i].up)); expect(got[0].knees).toBeGreaterThan(.1); expect(got[2].knees).toBeLessThan(-.2);
   });
   it('stops below the top; the up key does not jump off, the jump button does', () => {

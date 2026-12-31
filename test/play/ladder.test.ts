@@ -30,14 +30,14 @@ describe('ladder', () => {
   for (const control of [0, .5, 1]) it(`walking against it climbs it and steps off on top, mastery ${control}`, () => {
     const r = play(-74, 14, climbUp, control);
     expect([...r.states]).toEqual(['up']); expect(above(r.b)).toBe(true); expect(r.b.laddering).toBe(false);
-    expect(r.gap).toBeLessThan(.12); expect(r.inside).toBeLessThan(.06); expect(r.adrift).toBeLessThan(.2); expect(r.jump).toBeLessThan(4);
+    expect(r.gap).toBeLessThan(.12); expect(r.inside).toBeLessThan(.06); expect(r.adrift).toBeLessThan(.2); expect(r.jump).toBeLessThan(5.5);
   });
   it('mastery and the run button climb faster', () => {
     const t = (c: number, run = 0) => play(-74, 14, b => { climbUp(b); if (b.laddering) b.input.run = run; }, c).on;
     const slow = t(0), mid = t(.5), good = t(1), hurry = t(.5, 1); expect(slow).toBeGreaterThan(mid); expect(mid).toBeGreaterThan(good); expect(hurry).toBeLessThan(mid * .85);
   });
   it('up climbs too, without walking; one foot and one hand hold at any time', () => {
-    const r = play(-75.4, 5, b => {
+    const r = play(-75.4, 3, b => {
       b.input.up = true; if (!b.laddering || b.pose.pelvis.y < 1.9 || b.pose.pelvis.y > 6) return;
       const on = b.pose.ankles.filter(a => { const k = (a.y - .06 - L.floor) / RUNG; return Math.abs(k - Math.round(k)) < .15 && Math.abs(a.x - RAIL) < .13; }).length;
       expect(on).toBeGreaterThan(0);

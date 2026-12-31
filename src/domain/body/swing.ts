@@ -91,7 +91,7 @@ export class Swing {
     const f = pose.facing, long = this.arm, before = this.s; this.t += dt;
     if (this.s > this.top) { this.s = Math.max(this.top, this.s - (this.bar ? YANK * smooth(this.t / .15 + .2) : CLIMB) * dt); this.turning *= (long / this.arm) ** (this.bar ? 1 : 2); } // shorter, it turns faster
     else if (this.bar) { const to = clamp(this.s - climb * REEL / Math.sqrt(heavy) * dt, Math.min(this.s, HIGHEST), this.top); this.s = to; this.turning *= long / this.arm; }
-    else { this.climb(dt, climb, (skilled ? lerp(.8, .5, clamp((control - .4) / .6, 0, 1)) : lerp(1.15, .9, control / .4)) * Math.sqrt(heavy) * (oneArm ? 1.9 : 1), skilled && !oneArm, oneArm ? lerp(.3, 0, clamp(control / .8, 0, 1)) : 0); this.turning *= long / this.arm; } // on a short rope it would soon go round and round: it keeps its speed, not more
+    else { this.climb(dt, climb, (skilled ? lerp(.5, .35, clamp((control - .4) / .6, 0, 1)) : lerp(.7, .55, control / .4)) * Math.sqrt(heavy) * (oneArm ? 1.9 : 1), skilled && !oneArm, oneArm ? lerp(.3, 0, clamp(control / .8, 0, 1)) : 0); this.turning *= long / this.arm; } // on a short rope it would soon go round and round: it keeps its speed, not more
     if (this.bar) this.grips.forEach((h, i) => { h.s = h.from = this.s + i * HANDS; h.t = 1; });
     const slow = Math.abs(this.turning) < .12, along = move * this.turning >= 0 || slow;
     if (move && along) this.turning += move * PUSH * Math.max(0, 1 - (this.reach / WIDEST) ** 4) * dt / Math.sqrt(heavy);

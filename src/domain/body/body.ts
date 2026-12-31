@@ -154,6 +154,8 @@ const LEAN_UP = 1.05, LEAN_DOWN = .85, LEAN_DOWN_RUN = 1.5;
 const MOST_UP = 38 * RAD, MOST_DOWN = 34 * RAD;
 /** Speed lost per unit of slope: climbing is hard work, going down only needs some care. */
 const TOIL = 1.5, CARE = .35;
+/** On hands and feet he is this much quicker than walking up would be. */
+const QUICK = 1.5;
 
 /**
  * What a person can climb, as rise over run. Trained mountain runners lose their balance above 40 degrees without hands;
@@ -191,7 +193,7 @@ const QUICKER = 1.3;
 /** Crouch on a rope for less than this lets go, for longer slides down. */
 const QUICK_TAP = .2;
 /** Speed on a ladder with none and with full mastery, m/s, and how much more with the run or sprint button. How near its rungs it has to be, and how long it takes pushing against them. */
-const LADDER = [.8, 1.35], HURRY = 1.4, NEAR = .85, PUSHING = .2;
+const LADDER = [1.4, 2.3], HURRY = 1.4, NEAR = .85, PUSHING = .2;
 /** From the hips to the top of the head. */
 const OVERHEAD = .84;
 const HOLDS = .6, LOWEST_HOLD = -1.22, HIGHEST_HOLD = .6;
@@ -1297,7 +1299,7 @@ export class Body {
     const eye = this.x + this.facing * (.12 + Math.abs(this.vx) * .12), rise = slopeOf(this.ground, eye, .45) * this.facing;
     const climb = this.climb.step(this.grounded ? clamp(rise, -.8, .8) * clamp(Math.abs(this.vx) / .8, 0, 1) : this.climb.x, 2.2, 1, dt);
     const slope = slopeOf(this.ground, this.x), scramble = this.scramble.step(this.scrambling(slope) ? 1 : 0, 2.5, 1, dt);
-    const ease = climb > 0 ? 1 / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
+    const ease = climb > 0 ? lerp(1, QUICK, scramble) / (1 + TOIL * (climb + scramble * .35)) * lerp(1, clamp((LIMIT - Math.abs(slope)) / .5, .35, 1), scramble) : 1 + CARE * climb;
     const holds = this.arms < 2 ? lerp(1, ONE_HOLD, scramble) : 1, hike = smooth((climb - HIKE) / (HIKE_FULL - HIKE)), brisk = Math.min(pace, stroll * (1 + .8 * Math.max(input.run, input.sprint) + .5 * input.sprint));
     this.settling &&= this.grounded && this.absorb > SETTLED && this.jumpT < 0;
     let want = this.settling ? 0 : manual ? way * lerp(pace, brisk, hike) * ease * holds * (1 - .5 * smooth(this.wading / STAND)) : this.pull;

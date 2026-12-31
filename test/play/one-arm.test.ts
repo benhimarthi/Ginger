@@ -23,7 +23,7 @@ const wall = (h: number, lost: number, control: number) => { const p = one(x => 
 describe('climbing with one arm', () => {
   for (const lost of [8, 9, 13]) it(`a wall takes longer, and the pull fails: twice for a beginner, once with some skill, never for a master (arm ${lost})`, () => {
     const all = [0, .5, 1].map(c => wall(1.9, lost, c)); expect(all.map(r => r.back)).toEqual([2, 1, 0]);
-    all.forEach((r, i) => { const both = wall(1.9, -1, [0, .5, 1][i]); expect(both.back).toBe(0); expect(r.took).toBeGreaterThan(both.took * 1.2); expect([...r.states]).toEqual(['up']); expect(r.gap).toBeLessThan(.12); expect(r.fast).toBeLessThan(4); });
+    all.forEach((r, i) => { const both = wall(1.9, -1, [0, .5, 1][i]); expect(both.back).toBe(0); expect(r.took).toBeGreaterThan(both.took * 1.2); expect([...r.states]).toEqual(['up']); expect(r.gap).toBeLessThan(.12); expect(r.fast).toBeLessThan(6); });
   });
   it('a low one is slower too, but needs no second try', () => { const a = wall(1.3, 8, .5), b = wall(1.3, -1, .5); expect(a.back).toBe(0); expect(a.took).toBeGreaterThan(b.took * 1.2); });
   it('it does not reach as high', () => { expect(wall(2.2, -1, .5).took).toBeGreaterThan(0); expect(wall(2.2, 13, .5).took).toBe(-1); });

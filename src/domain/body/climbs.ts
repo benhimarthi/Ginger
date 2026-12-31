@@ -239,5 +239,5 @@ export function runUp(o: Obstacle, way: Facing, front: number, from: Start, spee
     { at: t + .12, hips: [.72, .62], lean: .8, lead: [.2, .16, -.9], other: [.52, SOLE, 0] },
     { at: t + .2, lead: [.92, .36, -.5], other: [.55, .13, -.7] },
     { at: t + .3, hips: [1.36, .85], lean: .38, lead: [1.62, SOLE, .1], other: [.86, .3, -1.1] },
-  ], leave: 3.6 } : null, stand(t, heavy), s(.36));
+  ], leave: 3.6 } : null, stand(t, heavy), s(.36)).paced(1.4);
 }

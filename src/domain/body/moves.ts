@@ -22,6 +22,9 @@ export function curve(keys: Key[], t: number) {
 export interface Start { pelvis: Vec; ankles: Vec[]; soles: number[]; lean: number }
 export interface Path { seconds: number; x: Key[]; y: Key[]; lean: Key[]; feet: { x: Key[]; y: Key[]; sole: Key[] }[]; /** How far in the hands hold on, and from when to when. */ hands: number[]; grip: [number, number]; /** Until here it can still go back. */ back: number; /** The hands have to be there in no time. */ quick?: boolean; /** From letting go until here the arms swing against the legs. */ swing?: number; /** One hand against the wall before it goes to the edge as well. */ push?: { hand: number; y: number; from: number; until: number; fold: number }; /** Afterwards the arms trail behind. */ trail?: boolean; /** Only the feet have to do with it. */ light?: boolean; /** Where the hands are all along, instead of the grip; after the last key they are free. */ arms?: { x: Key[]; y: Key[] }[] }
 
+/** How much quicker than it is written down he climbs, once he has hold of it. */
+const HASTE = 2, GATHERS = 9;
+
 export class Move {
   t = 0;
   /** How many more times the pull fails: nearly up, it sinks back down to hanging and has to start again. */
@@ -32,6 +35,9 @@ export class Move {
   constructor(private readonly o: Obstacle, private way: Facing, private path: Path, readonly lead: number, /** Speed to go on with. */ readonly leave: number) {}
   /** Seconds from the start at which it hangs still: whoever does not push on then stays there. */
   rest = Infinity;
+  /** At its own pace, or this many times that: what is done at a run is already quick. */
+  private haste = HASTE;
+  paced(haste: number) { this.haste = haste; if (this.fork) this.fork.to.haste = haste; return this; }
   resting(at: number) { this.rest = at; return this; }
   /** Asked once, when it gets there. */
   get rests() { if (this.t * this.seconds < this.rest) return false; this.rest = Infinity; return true; }
@@ -41,12 +47,12 @@ export class Move {
   settled(on: boolean): Move {
     const { fork, t, seconds } = this; if (!fork || t * seconds < fork.at) return this;
     this.fork = null; if (on) return this;
-    const { to } = fork; to.t = t * seconds / to.seconds; to.rest = this.rest; to.falters = this.falters; to.slipping = this.slipping; to.hung = this.hung; to.from = this.from; to.rate = this.rate; return to;
+    const { to } = fork; to.t = t * seconds / to.seconds; to.rest = this.rest; to.falters = this.falters; to.slipping = this.slipping; to.hung = this.hung; to.from = this.from; to.rate = this.rate; to.haste = this.haste; return to;
   }
   get seconds() { return this.path.seconds; }
   step(dt: number, back: boolean) {
-    const way = back && this.t < this.path.back ? -1 : 1; this.falter();
-    this.rate = this.slipping ? this.rate + (-.75 - this.rate) * Math.min(1, 9 * dt) : this.rate < way ? Math.min(way, this.rate + 6 * dt) : way;
+    const { haste } = this, left = (1 - this.t) * this.seconds, way = back && this.t < this.path.back ? -haste : this.leave && left < .25 ? Math.min(haste, 1 + left * 4 * (haste - 1)) /* running on at the speed it ends with */ : haste; this.falter();
+    this.rate = this.slipping ? this.rate + (-.75 - this.rate) * Math.min(1, 9 * dt) : this.rate < way ? Math.min(way, this.rate + GATHERS * dt) : way;
     this.t = clamp(this.t + this.rate * dt / this.path.seconds, 0, 1);
   }
   private falter() {
@@ -166,7 +172,7 @@ export function vault(o: Obstacle, way: Facing, lead: number, from: Start, speed
     x: [[0, u0], [rise, -.2], [at(.16), .16], [at(W), W], [1, W + reach]],
     y: [[0, from.pelvis.y], [rise * .42, from.pelvis.y - dip], [rise, Math.max(top + .28, floor + .95)], [at(.12), top + .42], [at(tuck), top + .44], [at(out), top + .33], [1, beyond + .85]],
     lean: [[0, from.lean], [rise * .42, .35 + dip], [rise, .84], [at(.12), 1], [at(tuck), .84], [at(out), .1], [1, -.1]],
-  }, lead, speed);
+  }, lead, speed).paced(1);
 }
 
 /** The long vault: hands on, a foot down between them and the far edge, as many running steps as fit, and a leap off the last one. */
@@ -195,7 +201,7 @@ function runAcross(o: Obstacle, way: Facing, lead: number, from: Start, speed: n
     x: [[0, u0], [rise, -.2], [at(.16), .16], [at(W), W], [1, W + reach]],
     y: [[0, from.pelvis.y], [rise * .42, from.pelvis.y - dip], [rise, Math.max(top + .28, floor + .95)], [at(.12), top + .42], [at(first), top + .56], [at(first + step), top + .74], [at(off), top + .86], [at(W + .5), top + .84], [1, beyond + .85]],
     lean: [[0, from.lean], [rise * .42, .35 + dip], [rise, .84], [at(.12), 1], [at(first), .85], [at(first + step), .45], [at(off), .2], [1, -.02]],
-  }, front, speed);
+  }, front, speed).paced(1);
 }
 
 /** How far behind the edge the first foot comes down when he takes it as a stair at this speed: going up, and going down. */
@@ -226,5 +232,5 @@ export function stair(o: Obstacle, way: Facing, lead: number, from: Start, speed
     x: [[-1, u0 - speed * total], [0, u0], [1, end], [2, end + speed * total]], // the pace he comes with and the one he leaves with
     y: up ? [[0, from.pelvis.y], [down, floor + high + .02], [lerp(down, 1, .5), lerp(floor, top, .55) + high], [1, top + high - .02]] : [[0, from.pelvis.y], [down * .4, Math.min(from.pelvis.y, floor + high - .06)], [down, top + high + .02], [lerp(down, 1, .5), top + high - .1], [1, top + high - .05]],
     lean: [[0, from.lean], [down, up ? Math.max(.26, from.lean) : Math.max(.04, from.lean * .7)], [lerp(down, 1, .5), up ? Math.max(.28, from.lean) : Math.max(.1, from.lean * .8)], [1, Math.max(.1, from.lean)]],
-  }, lead, leave);
+  }, lead, leave).paced(1);
 }

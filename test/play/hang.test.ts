@@ -51,7 +51,7 @@ describe('along a ledge', () => {
   it('hand over hand both ways: the hand that holds stays where it is, and he turns to go back', () => {
     const p = along(), b = p.brain, x0 = b.x; let slip = 0, was = b.pose.hands.map(h => ({ ...h })), swaps = 0, on = -1;
     const look = () => { const now = b.pose.hands.map(h => ({ ...h })), v = now.map((h, i) => Math.hypot(h.x - was[i].x, h.y - was[i].y) / DT); slip = Math.max(slip, Math.min(...v)); const free = v[0] > v[1] ? 0 : 1; if (v[free] > .8 && free !== on) { on = free; swaps++; } was = now; };
-    expect(play(p, 4, t => ({ move: t < 3 ? 1 : 0 }), look)).toEqual(['up']); expect(b.x - x0).toBeGreaterThan(2.4); expect(b.x - x0).toBeLessThan(4); expect(swaps).toBeGreaterThan(5); expect(slip).toBeLessThan(.05); expect(b.facing).toBe(1);
+    expect(play(p, 4, t => ({ move: t < 3 ? 1 : 0 }), look)).toEqual(['up']); expect(b.x - x0).toBeGreaterThan(3.6); expect(b.x - x0).toBeLessThan(6); expect(swaps).toBeGreaterThan(5); expect(slip).toBeLessThan(.05); expect(b.facing).toBe(1);
     const x1 = b.x; play(p, 2.5, () => ({ move: -1 })); expect(b.x).toBeLessThan(x1 - 1.2); expect(b.facing).toBe(-1); expect(b.clinging).toBe(true);
   });
   it('faster with run held, slower when heavy', () => { const far = (w: Want, heavy = 1) => { const p = along(), x = p.brain.x; p.brain.heavy = heavy; play(p, 2.5, () => ({ move: 1, ...w })); return p.brain.x - x; }; const a = far({}); expect(far({ run: 1 })).toBeGreaterThan(a * 1.3); expect(far({}, 1.8)).toBeLessThan(a * .9); });
