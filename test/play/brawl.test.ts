@@ -129,6 +129,17 @@ describe('the arms in a kick', () => {
     expect(Object.keys(low)).toEqual(['kick', 'low', 'mid']); for (const m of Object.keys(low)) { expect(low[m]).toBeGreaterThan(.3); expect(back[m]).toBeGreaterThan(.07); expect(guard[m]).toBeGreaterThan(0); } expect(jump).toBeLessThan(14);
   });
 });
+describe('as long as his guard holds it stops everything', () => {
+  it.each([0, .5, 1])('whoever holds Block takes every blow on it, high or low, until the bar is empty (mastery %s)', control => {
+    let low = 0, all = 0; for (const seed of [3, 9, 21, 44, 60, 77]) { const r = ring({ gap: 1.1, mind: new Sparring(.5, seed), control }); let whole = true;
+      r.run(14, () => ({ guard: true }), () => { const { fists } = r.b; if (fists.broken > 0 || fists.caught || r.p.state !== 'up') whole = false; else if (fists.shield > .3 && fists.guards) whole = true; for (const h of r.fight.blows) if (!h.age && h.by && !h.grabs && whole) { all++; expect(h.blocked, `${seed} ${r.q.brain.fists.move}`).toBe(true); if (r.q.brain.fists.blow?.aim === 'shin') { low++; expect(r.b.fists.checks).toBeGreaterThan(.5); } } }); }
+    expect(all).toBeGreaterThan(20); expect(low).toBeGreaterThan(2);
+  }, 30000);
+  it('against a low kick his front shin comes up, against a high one both feet stay down', () => {
+    const still = new Sparring(.5, 1); still.step = () => {}; const r = ring({ gap: .95, mind: still }), up = [0, 0]; let low = 0; r.run(2, t => ({ kick: once(t, .5, .95) }), () => { r.q.brain.input.guard = true; const a = r.q.brain.pose.ankles, { fists } = r.b, i = fists.chain.length - 1; if (fists.busy && fists.doing !== 'recover' && i >= 0 && i < 2) up[i] = Math.max(up[i], Math.abs(a[0].y - a[1].y)); if (fists.move === 'low') low++; });
+    expect(low).toBeGreaterThan(0); expect(r.hits.filter(h => !h.by).length).toBe(2); expect(r.hits.every(h => h.blocked)).toBe(true); expect(up[0]).toBeLessThan(.12); expect(up[1]).toBeGreaterThan(.25);
+  });
+});
 describe('a blow on his guard pushes him back, the harder the further', () => {
   const pushed = (push: number) => {
     const r = ring({ gap: 2.2 }), { q } = r, b = q.brain; let up = 9, slid = 0; r.run(.6, () => ({}), () => { b.input.guard = true; }); const x = b.x, face = b.facing;

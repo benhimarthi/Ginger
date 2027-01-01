@@ -18,6 +18,8 @@ const SLOW = [1.35, .8], FORCE = [.75, 1.15];
 /** Where the hands are held, from the shoulders: ready, and close before the face; the one in front first. */
 /** How fast an arm swings in a kick, whole swings a second. */
 const SWINGS = 8;
+/** Against a low kick: from that near the shin comes up, m, so quickly, and down again, s, there, from the hip ahead and above the ground, m. */
+const CHECKS = { far: 2, up: .07, down: .14, stays: .12, at: { x: .2, y: .36 } };
 const GUARD: Vec[] = [{ x: .32, y: .06 }, { x: .2, y: .03 }], CLOSE: Vec[] = [{ x: .25, y: .19 }, { x: .2, y: .1 }];
 
 export class Fists extends Fighter {
@@ -35,6 +37,8 @@ export class Fists extends Fighter {
   /** Where it landed: there it stops, instead of going through him. */
   private spot: Vec | null = null;
   touch(at: Vec) { this.spot = at; this.land(); }
+  /** His shin is up against a low one, 0 to 1, and how long it stays there after the last sign of one, s. */
+  checks = 0; private wary = 0;
   /** One leg is off the ground. */
   get kicks() { return !!this.blow?.leg; }
   /** Whatever comes from the front meets his arms. */
@@ -70,6 +74,11 @@ export class Fists extends Fighter {
     this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
     this.dazes = clamp(this.dazes + (this.dizzy > .06 && doing !== 'hurt' /* thrown about by the blow itself */ && doing !== 'dodge' && doing !== 'parry' ? dt / .08 : -dt / .16), 0, 1); if (this.dazes) { const w = smooth(this.dazes) * (1 - .6 * reels), roll = Math.sin(this.dizzy * 15); q = moved(leaned(q, -.05 * w + .08 * roll * w, (.12 + .2 * Math.sin(this.dizzy * 15 + 1)) * w), 0, -.025 * w); } // a little dizzy: his head rolls
     this.puffs = clamp(this.puffs + (this.winded > .25 && !this.flying && !this.busy && doing !== 'hurt' && doing !== 'dodge' && doing !== 'parry' ? dt / .25 : -dt / .2), 0, 1); const puffs = smooth(this.puffs) * (1 - .6 * c), heaving = Math.sin(this.winded * 9); if (puffs) q = leaned(q, (.36 + .06 * heaving) * puffs, .16 * puffs); // out of breath, bent over it
+    const low = doing === 'guard' && o.stands && !!o.rival && o.rival.coming?.aim === 'shin' && Math.abs(o.rival.x - p.pelvis.x) < CHECKS.far; this.wary = low ? CHECKS.stays : this.wary - dt; this.checks = clamp(this.checks + (doing === 'guard' && o.stands && this.wary > 0 ? dt / CHECKS.up : -dt / CHECKS.down), 0, 1);
+    if (this.checks) { // for his legs: the shin of the one in front comes up, and takes it
+      const w = smooth(this.checks), i = (p.ankles[0].x - p.ankles[1].x) * f >= 0 ? 0 : 1, a = p.ankles[i], { at } = CHECKS; q = leaned(q, -.06 * w, 0);
+      [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: lerp(a.x, q.hips[i].x + f * at.x, w), y: lerp(a.y, a.y + at.y, w) }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i] - .35 * w;
+    }
     if (doing === 'dodge') { // head and hips out of the way; the feet stay where they are
       const w = Math.sin(Math.PI * clamp(this.t / .36, 0, 1)) ** .7, { slip, form } = this, [lean, neck, dx, dy, up] = slip === 'back' ? [-.42, -.1, -.12, -.05, 0] : slip === 'in' ? this.passing ? [.85, -.35, 0, -.34, 0] : [.62, .1, .04, -.24, 0] : form === 'duck' ? [.7, -.3, -.1, -.3, 0] : form === 'sway' ? [-1, .1, -.24, -.14, 0] : [.2, -.1, -.04, .2, .42]; q = moved(leaned(q, lean * w, neck * w), f * dx * w, dy * w);
       if (o.stands) for (const i of [0, 1]) { [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: p.ankles[i].x - f * up * .2 * w, y: p.ankles[i].y + up * w }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i]; }
