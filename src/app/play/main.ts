@@ -95,9 +95,9 @@ function settle(land: Land, puppet: Puppet) {
   const still = shapes.still(() => { if (land.islands) drawIslands(shapes, ground, land.islands, slabs, gaps); else drawTerrain(shapes, ground, slabs, gaps, land.panels, land.sills, land.road); drawLadders(shapes, land.ladders); drawSoft(shapes, land.soft); });
   return {
     zone, weightless, float: zone && ruinsView(shapes, zone.things, { from: land.islands![0].from, to: land.islands!.at(-1)!.to }, ground(land.islands![0].from + 1)),
-    land, mounts, vehicles, garage, foes, fight, still, ropes: ropeView(shapes, puppet.ropes, ground), grapple: grappleView(shapes, land.rings, land.beams, ground), waters: waterView(shapes, puppet.brain.waters, ground), coils: coilView(shapes, land.coils.length),
-    lines: foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false })), dummies: foes.map((_, i) => theirs.dressed(characterView(shapes, null, i < at.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4), i < at.length ? null : () => skinView(shapes, TYCOON, 3.3 + i * .4))), heavies: mounts.map(() => heavyView(shapes)), sound: mounts.map(() => barView(shapes, COLOR.accent, .34)),
-    blades: [bladeView(shapes), ...foes.map((_, i) => bladeView(shapes, 3.3 + i * .4))], machines: vehicles.map(v => vehicleView(shapes, v.spec.name, v.spec.r)), settled: foes.map(() => false) /* drawn once lying or standing still */,
+    land, mounts, vehicles, garage, foes, fight, still, ropes: ropeView(shapes, puppet.ropes, ground), grapple: grappleView(shapes, land.rings, land.beams, ground, true), waters: waterView(shapes, puppet.brain.waters, ground), coils: coilView(shapes, land.coils.length),
+    lines: foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false })), dummies: foes.map((_, i) => theirs.dressed(characterView(shapes, null, i < at.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4), i < at.length ? null : () => skinView(shapes, TYCOON, 3.3 + i * .4))), heavies: mounts.map(() => shapes.inSquares(() => heavyView(shapes))), sound: mounts.map(() => barView(shapes, COLOR.accent, .34)),
+    blades: [shapes.inSquares(() => bladeView(shapes)), ...foes.map((_, i) => bladeView(shapes, 3.3 + i * .4))], machines: vehicles.map(v => vehicleView(shapes, v.spec.name, v.spec.r)), settled: foes.map(() => false) /* drawn once lying or standing still */,
   };
 }
 let land: Land = RUINS, puppet = born(land, RUINS.start.x), { brain } = puppet;
@@ -115,11 +115,11 @@ function enter(to: Land) {
 const partner = barView(shapes, COLOR.accent, .35), shields = [barView(shapes, COLOR.steel, .53), barView(shapes, COLOR.steel, .44)], spirits = [barView(shapes, COLOR.info, .62), barView(shapes, COLOR.info, .53)], alarm = alarmView(shapes), escapes = stepsView(shapes, STEPS_BACK);
 /** Where the bars over somebody's head count from: a tall mask lifts them. */
 const above = (w: Puppet) => { const { head, headAngle } = w.pose(); return w === puppet && mine.worn ? { x: head.x, y: head.y + Math.max(0, .5 * Math.cos(headAngle) - .15) } : head; };
-const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), tosses = tossView(shapes), shadows = shadowView(shapes);
+const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), tosses = shapes.inSquares(() => tossView(shapes)), shadows = shadowView(shapes);
 const wings = wingView(shapes), sky = skyView(shapes), flags = levels.map(({ at }) => flagView(shapes, at.chapters.map(c => ({ x: c.x - .9, y: c.y })), at.goal)), horizon = horizonView(shapes, FIRST.span);
 const debris = new Debris((x, y) => surface(land.ground, land.slabs, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
-const firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes), rockets = rocketView(shapes), strap = strapView(shapes), flashes = new Flashes(), fires = flashView(shapes), litter = new Litter((x, y) => surface(land.ground, land.slabs, x, y)), lying = litterView(shapes);
-const flying = flightView(shapes);
+const firearms = shapes.inSquares(() => brain.guns.map(g => gunView(shapes, g.kind))), bullets = shotsView(shapes), rockets = rocketView(shapes), strap = shapes.inSquares(() => strapView(shapes)), flashes = new Flashes(), fires = flashView(shapes), litter = new Litter((x, y) => surface(land.ground, land.slabs, x, y)), lying = shapes.inSquares(() => litterView(shapes));
+const flying = shapes.inSquares(() => flightView(shapes));
 const character = mine.dressed(characterView(shapes), () => skinView(shapes, MASK, 0)), view = new ViewWindow(canvas, shapes, x => (land.level ?? land.ground)(x), brain.x, () => $('deck').offsetHeight * (innerWidth > innerHeight ? .45 : 1) /* lying down the buttons leave the middle free */);
 
 const player = new Player(), foley = new Foley(player);
@@ -298,7 +298,7 @@ function boss() {
 const impact = new Impact(), impacts = impactView(shapes, ALONG), calm = matchMedia('(prefers-reduced-motion: reduce)');
 { // which version of the blows: remembered for the next time, where the browser allows it
   const KEY = 'impact', choose = (simple: boolean) => { impact.choose(simple); for (const [id, on] of [['blows-full', !simple], ['blows-simple', simple]] as const) { const b = $(id); b.setAttribute('aria-pressed', String(on)); } };
-  for (const [key, name, closet] of [['look', 'look', theirs], ['mine', 'mine', mine]] as const) { const put_ = (real: boolean) => { closet.wear(real); settled.fill(false); for (const [id, on] of [[name + '-real', real], [name + '-plain', !real]] as const) $(id).setAttribute('aria-pressed', String(on)); }; let worn: string | null = null; try { worn = localStorage.getItem(key); } catch { /* not allowed here */ } put_(worn !== 'plain'); for (const v of ['real', 'plain']) $(name + '-' + v).addEventListener('click', () => { put_(v === 'real'); try { localStorage.setItem(key, v); } catch { /* then only for now */ } }); }
+  for (const [key, name, closet] of [['look', 'look', theirs], ['mine', 'mine', mine]] as const) { const put_ = (real: boolean) => { closet.wear(real); if (closet === mine) shapes.pixels = real; settled.fill(false); for (const [id, on] of [[name + '-real', real], [name + '-plain', !real]] as const) $(id).setAttribute('aria-pressed', String(on)); }; let worn: string | null = null; try { worn = localStorage.getItem(key); } catch { /* not allowed here */ } put_(worn !== 'plain'); for (const v of ['real', 'plain']) $(name + '-' + v).addEventListener('click', () => { put_(v === 'real'); try { localStorage.setItem(key, v); } catch { /* then only for now */ } }); }
   let kept: string | null = null; try { kept = localStorage.getItem(KEY); } catch { /* not allowed here */ } choose(kept === 'simple');
   for (const v of ['full', 'simple']) $('blows-' + v).addEventListener('click', () => { choose(v === 'simple'); try { localStorage.setItem(KEY, v); } catch { /* then only for now */ } });
 }

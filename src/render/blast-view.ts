@@ -5,7 +5,7 @@ import { COLOR } from './palette';
 import { Line, put, type Shapes } from './shapes';
 
 /** One, like an egg with its cap and lever. */
-const nade = (S: Shapes, z: number) => S.piece([{ hex: COLOR.ink, z: z - .003, a: { x: -.055, y: .012 }, b: { x: .055, y: .012 }, w: .01 }, { hex: COLOR.ink, z: z - .003, a: { x: -.05, y: -.025 }, b: { x: .05, y: -.025 }, w: .01 }, { hex: COLOR.steel, z: z - .002, a: { x: 0, y: .05 }, b: { x: 0, y: .1 }, w: .04 }, { hex: COLOR.steel, z: z - .002, a: { x: .01, y: .095 }, b: { x: .065, y: .035 }, w: .014 }], [{ at: { x: 0, y: 0 }, r: .064, z, hex: COLOR.olive }]);
+const nade = (S: Shapes, z: number) => S.inSquares(() => S.piece([{ hex: COLOR.ink, z: z - .003, a: { x: -.055, y: .012 }, b: { x: .055, y: .012 }, w: .01 }, { hex: COLOR.ink, z: z - .003, a: { x: -.05, y: -.025 }, b: { x: .05, y: -.025 }, w: .01 }, { hex: COLOR.steel, z: z - .002, a: { x: 0, y: .05 }, b: { x: 0, y: .1 }, w: .04 }, { hex: COLOR.steel, z: z - .002, a: { x: .01, y: .095 }, b: { x: .065, y: .035 }, w: .014 }], [{ at: { x: 0, y: 0 }, r: .064, z, hex: COLOR.olive }]));
 /** What he has of them: in his hand, on his belt, and the way one would fly. */
 export function tossView(S: Shapes) {
   const held = nade(S, .47), belt = [0, 1, 2].map(i => nade(S, 1.97 - i * .01)), dots = Array.from({ length: 42 }, () => S.circle(COLOR.ink, 1.6, .035)), spot = S.circle(COLOR.accent, 1.5, .13), middle = S.circle(COLOR.white, 1.45, .07);
@@ -17,7 +17,7 @@ export function tossView(S: Shapes) {
 }
 /** Grenades, blinking faster as the fuse runs out, and the ball and ring of an explosion. */
 export function blastView(S: Shapes, most: number) {
-  const nades = Array.from({ length: most }, () => ({ disc: nade(S, -.4), light: S.circle(COLOR.accent, -.42, .028) }));
+  const nades = Array.from({ length: most }, () => ({ disc: nade(S, -.4), light: S.inSquares(() => S.circle(COLOR.accent, -.42, .028)) }));
   const booms = Array.from({ length: most }, () => ({ fire: S.circle(COLOR.info, -.38, 1), core: S.circle(COLOR.accent, -.39, 1), ring: new Line(S, 48, -.37, COLOR.accent) }));
   return {
     draw(grenades: { at: Vec; fuse: number; turn: number }[], blasts: { at: Vec; age: number; size: number }[]) {

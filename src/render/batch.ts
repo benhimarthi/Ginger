@@ -10,10 +10,10 @@ const seen = new Map<string, RGB>();
 export const rgb = (hex: string): RGB => { let c = seen.get(hex); if (!c) { const q = Color3.FromHexString(hex); seen.set(hex, c = [q.r, q.g, q.b]); } return c; };
 
 /** What a shape is made of, before it is moved, turned and scaled. `z` and `col` only where the corners differ. */
-export interface Form { xy: ArrayLike<number>; ind: ArrayLike<number>; z?: ArrayLike<number>; col?: ArrayLike<number>; /** How much of its colour each corner has, 0 to 1; the rest is the white behind everything. */ a?: ArrayLike<number> }
+export interface Form { xy: ArrayLike<number>; ind: ArrayLike<number>; z?: ArrayLike<number>; col?: ArrayLike<number>; /** How much of its colour each corner has, 0 to 1; the rest is the white behind everything. */ a?: ArrayLike<number>; /** The corners of each part of it that has no dents, going round: then it can be drawn in squares too. */ round?: readonly (readonly number[])[] }
 const fan = (n: number) => Array.from({ length: n - 2 }, (_, i) => [0, i + 1, i + 2]).flat();
-const ring = (n: number): Form => ({ xy: Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n), Math.sin(i * 2 * Math.PI / n)]).flat(), ind: fan(n) });
-export const BOX: Form = { xy: [-.5, -.5, .5, -.5, .5, .5, -.5, .5], ind: [0, 1, 2, 0, 2, 3] }, TRIANGLE = ring(3);
+const ring = (n: number): Form => ({ xy: Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n), Math.sin(i * 2 * Math.PI / n)]).flat(), ind: fan(n), round: [Array.from({ length: n }, (_, i) => i)] });
+export const BOX: Form = { xy: [-.5, -.5, .5, -.5, .5, .5, -.5, .5], ind: [0, 1, 2, 0, 2, 3], round: [[0, 1, 2, 3]] }, TRIANGLE = ring(3);
 /** Round, and fading smoothly from the middle into the white behind everything at the rim: cheaper than to draw it see-through. */
 export const HALO: Form = (() => {
   const N = 24, steps = [.15, .35, .55, .77, 1], xy = [0, 0], a = [1], ind: number[] = [];
@@ -26,11 +26,11 @@ const RINGS: [number, Form][] = [[.03, ring(10)], [.09, ring(16)], [.3, ring(28)
 class XYZ { constructor(public x: number, public y: number, public z: number) {} set(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; } }
 /** Light from a shot falls on the shapes around it: warm, and weaker further away. */
 export interface Lamp { at: { x: number; y: number }; reach: number; power: number }
-const WARM: RGB = [1, .74, .36], SOAKS = .72;
+export const WARM: RGB = [1, .74, .36], SOAKS = .72;
 /** One shape in the batch. */
 export class Flat {
   readonly position = new XYZ(0, 0, 0); readonly scaling = new XYZ(1, 1, 1); readonly rotation = { z: 0 };
-  on = true; /** How far its colour is washed out to white for a moment, 0 to 1. */ pale = 0; /** 1 = solid. */ visibility = 1; color: RGB; /** Its colour has changed. */ fresh = true; /** It is light itself: none falls on it. */ bright = false; /** It was washed out in the last picture. */ washed = false; /** For one that fades: how strong, 0 to 1. */ power = 1; /** Light fell on it in the last picture. */ lit = false;
+  on = true; /** Drawn in squares, when those are wanted. */ square = false; /** How far its colour is washed out to white for a moment, 0 to 1. */ pale = 0; /** 1 = solid. */ visibility = 1; color: RGB; /** Its colour has changed. */ fresh = true; /** It is light itself: none falls on it. */ bright = false; /** It was washed out in the last picture. */ washed = false; /** For one that fades: how strong, 0 to 1. */ power = 1; /** Light fell on it in the last picture. */ lit = false;
   /** `form` null: a circle, as fine as its size needs. */
   constructor(private form: Form | null, hex: string, z: number) { this.color = rgb(hex); this.position.z = z; }
   setEnabled(on: boolean) { this.on = on; }
@@ -38,6 +38,7 @@ export class Flat {
   /** Certainly not between these two places. */
   beyond(from: number, to: number) { if (this.form && this.form !== BOX && this.form !== TRIANGLE) return false; const r = Math.max(Math.abs(this.scaling.x), Math.abs(this.scaling.y)); return this.position.x + r < from || this.position.x - r > to; }
   tint(hex: string) { this.color = rgb(hex); this.fresh = true; }
+  /** Can be drawn in squares. */ get plain() { return !this.form || !!this.form.round; }
   get now(): Form { if (this.form) return this.form; const r = Math.abs(this.scaling.x); return RINGS.find(q => r < q[0])![1]; }
 }
 

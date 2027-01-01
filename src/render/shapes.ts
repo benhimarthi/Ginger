@@ -12,6 +12,7 @@ import { CreateLines } from '@babylonjs/core/Meshes/Builders/linesBuilder';
 import type { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
 import type { Vec } from '../domain/math';
 import { type Lamp, Batch, BOX, Flat, HALO, rgb, TRIANGLE, type Form } from './batch';
+import { Squares } from './squares';
 export type { Flat } from './batch';
 
 export class Shapes {
@@ -25,8 +26,8 @@ export class Shapes {
     this.scene.clearColor = new Color4(1, 1, 1, 1);
     this.camera = new FreeCamera('cam', new Vector3(0, 0, -10), this.scene);
     this.camera.mode = Camera.ORTHOGRAPHIC_CAMERA; this.scene.skipPointerMovePicking = true;
-    this.flats = new Batch(this.scene); this.glass = new Batch(this.scene, true);
-    this.scene.onBeforeRenderObservable.add(() => { const { from, to } = this; const { dark } = this; this.flats.flush(f => f.on && f.visibility >= 1 && !(dark && f.soft) && !f.beyond(from, to)); this.glass.flush(f => f.on && (f.visibility > 0 && f.visibility < 1 || dark && f.soft && f.visibility >= 1)); });
+    this.flats = new Batch(this.scene); this.glass = new Batch(this.scene, true); this.squares = new Squares(this.scene);
+    this.scene.onBeforeRenderObservable.add(() => { const { from, to } = this; const { dark } = this; this.squares.flush(this.pixels, this.flats.lamps, from, to); const { pixels } = this; this.flats.flush(f => f.on && !(pixels && f.square) && f.visibility >= 1 && !(dark && f.soft) && !f.beyond(from, to)); this.glass.flush(f => f.on && (f.visibility > 0 && f.visibility < 1 || dark && f.soft && f.visibility >= 1)); });
   }
   /** What is behind everything is not white: soft light must really be seen through. */ dark = false;
   private sharp = Math.min(2, window.devicePixelRatio || 1); private slow = 0;
@@ -44,7 +45,10 @@ export class Shapes {
     c.position.x = x; c.position.y = y; this.from = x - w / 2; this.to = x + w / 2;
     c.orthoLeft = -w / 2; c.orthoRight = w / 2; c.orthoBottom = -h / 2; c.orthoTop = h / 2;
   }
-  private add(form: Form | null, hex: string, z: number) { const f = new Flat(form, hex, z); if (this.into) return this.into.add(f); this.glass.add(f); return this.flats.add(f); }
+  /** Is what was made `inSquares` drawn that way? */ pixels = false; private squares: Squares; private marked = false;
+  /** What `make` makes can be drawn as pixel art. */
+  inSquares<T>(make: () => T): T { const was = this.marked; this.marked = true; try { return make(); } finally { this.marked = was; } }
+  private add(form: Form | null, hex: string, z: number) { const f = new Flat(form, hex, z); if (this.marked && f.plain) { f.square = true; this.squares.add(f); } if (this.into) return this.into.add(f); this.glass.add(f); return this.flats.add(f); }
   /** Whatever this draws never moves again. Gives back a switch to show it or not. */
   still(draw: () => void) { const b = this.into = new Batch(this.scene); draw(); this.into = null; b.flush(); this.fixed.push(b); return (on: boolean) => b.show(on); }
   /** Light on everything that moves. */
@@ -65,12 +69,12 @@ export class Shapes {
   area(hex: string, z: number, top: Vec[], bottom: number) { return this.add({ xy: top.flatMap(p => [p.x, p.y, p.x, bottom]), ind: top.slice(1).flatMap((_, i) => [0, 1, 2, 1, 3, 2].map(k => i * 2 + k)) }, hex, z); }
   /** Boxes from a to b and discs that never move among themselves, each in its own colour: one mesh for all of them. */
   piece(bars: readonly { a: Vec; b: Vec; w: number; z: number; hex: string }[], discs: readonly { at: Vec; r: number; z: number; hex: string }[] = [], flats: readonly { pts: readonly Vec[]; z: number; hex: string }[] = []) {
-    const xy: number[] = [], zs: number[] = [], col: number[] = [], ind: number[] = [];
-    const add = (pts: readonly Vec[], z: number, hex: string) => { const n = zs.length; for (const p of pts) { xy.push(p.x, p.y); zs.push(z); col.push(...rgb(hex)); } for (let i = 2; i < pts.length; i++) ind.push(n, n + i - 1, n + i); };
+    const xy: number[] = [], zs: number[] = [], col: number[] = [], ind: number[] = [], round: number[][] = [];
+    const add = (pts: readonly Vec[], z: number, hex: string) => { const n = zs.length; round.push(pts.map((_, i) => n + i)); for (const p of pts) { xy.push(p.x, p.y); zs.push(z); col.push(...rgb(hex)); } for (let i = 2; i < pts.length; i++) ind.push(n, n + i - 1, n + i); };
     for (const { a, b, w, z, hex } of bars) { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, x = -(b.y - a.y) / l * w / 2, y = (b.x - a.x) / l * w / 2; add([{ x: a.x + x, y: a.y + y }, { x: b.x + x, y: b.y + y }, { x: b.x - x, y: b.y - y }, { x: a.x - x, y: a.y - y }], z, hex); }
     for (const { at, r, z, hex } of discs) add(Array.from({ length: 20 }, (_, i) => ({ x: at.x + r * Math.cos(i * Math.PI / 10), y: at.y + r * Math.sin(i * Math.PI / 10) })), z, hex);
     for (const { pts, z, hex } of flats) add(pts, z, hex);
-    return this.add({ xy, ind, z: zs, col }, '#ffffff', 0);
+    return this.add({ xy, ind, z: zs, col, round }, '#ffffff', 0);
   }
   /** See-through, between two lines of n points that change every frame. */
   sheet(hex: string, z: number, alpha: number, n: number) {
@@ -80,7 +84,7 @@ export class Shapes {
     return { show(on: boolean) { m.setEnabled(on); }, set(x: readonly number[], top: readonly number[], bottom: readonly number[]) { for (let i = 0; i < n; i++) { pts[i * 6] = pts[i * 6 + 3] = x[i]; pts[i * 6 + 1] = top[i]; pts[i * 6 + 4] = bottom[i]; } m.updateVerticesData('position', pts); } };
   }
   /** Corners that change every frame. */
-  private loose(hex: string, z: number, n: number, ind: number[]) { const xy = new Float32Array(n * 2); return { xy, m: this.add({ xy, ind }, hex, z) }; }
+  private loose(hex: string, z: number, n: number, ind: number[], round?: number[][]) { const xy = new Float32Array(n * 2); return { xy, m: this.add({ xy, ind, round }, hex, z) }; }
   /** Up to n round puffs that all change every frame. */
   puffs(hex: string, z: number, n: number) {
     const K = 10, { xy, m } = this.loose(hex, z, n * K, Array.from({ length: n }, (_, i) => Array.from({ length: K - 2 }, (_, k) => [i * K, i * K + k + 1, i * K + k + 2]).flat()).flat()); m.setEnabled(false);
@@ -88,7 +92,7 @@ export class Shapes {
   }
   /** Up to n boxes that all move every frame. */
   bars(hex: string, z: number, n: number) {
-    const { xy, m } = this.loose(hex, z, n * 4, Array.from({ length: n }, (_, i) => [0, 1, 2, 0, 2, 3].map(k => i * 4 + k)).flat());
+    const { xy, m } = this.loose(hex, z, n * 4, Array.from({ length: n }, (_, i) => [0, 1, 2, 0, 2, 3].map(k => i * 4 + k)).flat(), Array.from({ length: n }, (_, i) => [0, 1, 2, 3].map(k => i * 4 + k)));
     return { show(on: boolean) { m.setEnabled(on); }, set(list: readonly { a: Vec; b: Vec; w: number }[]) {
       xy.fill(0); list.slice(0, n).forEach(({ a, b, w }, i) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, x = -(b.y - a.y) / l * w / 2, y = (b.x - a.x) / l * w / 2; [a.x + x, a.y + y, b.x + x, b.y + y, b.x - x, b.y - y, a.x - x, a.y - y].forEach((v, k) => { xy[i * 8 + k] = v; }); });
     } };

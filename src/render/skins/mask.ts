@@ -1,8 +1,7 @@
 /** The masked one, drawn pixel by pixel: a tall clay mask, a straw collar hung with little bells, a yellow cloth, body paint and hollow clay pots at the knees. */
 import type { Skin } from '../skin-view';
+import { PIXEL } from '../squares';
 
-/** Metres a pixel. */
-const PIXEL = .025;
 const PAINT: Record<string, string> = {
   k: '1b1420', d: '3a2226', b: '5a3228', B: '7f4a36', c: '43343f', C: '6a5261', L: '94787c', r: 'a83a28', o: 'd9743a',
   y: 'c0821c', Y: 'f0b72e', s: '8a672a', S: 'c9a448', W: 'f1e6c8', m: '85838f', M: 'd3d0da',

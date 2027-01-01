@@ -4,15 +4,16 @@ import { COLOR } from './palette';
 import { put, span, type Shapes } from './shapes';
 
 /** The rings with the beams they hang from, and the hook with its line. The ring it would go for is coloured. */
-export function grappleView(S: Shapes, rings: readonly Ring[], beams: readonly { y: number; posts: number[] }[], ground: Ground) {
+export function grappleView(S: Shapes, rings: readonly Ring[], beams: readonly { y: number; posts: number[] }[], ground: Ground, /** The hook and its line can be drawn in squares. */ squares = false) {
+  const own = <T>(make: () => T) => squares ? S.inSquares(make) : make();
   for (const { y, posts } of beams) { span(S.box(COLOR.mark, 5.5), { x: posts[0] - .06, y }, { x: posts[posts.length - 1] + .06, y }, .12); for (const x of posts) span(S.box(COLOR.mark, 5.5), { x, y: ground(x) }, { x, y }, .12); }
   const round = rings.map(r => {
     const top = beams.find(b => r.x > b.posts[0] && r.x < b.posts[b.posts.length - 1])?.y; if (top) span(S.box(COLOR.mark, 5.4), r, { x: r.x, y: top }, .05);
     const ring = S.circle(COLOR.ink, 3.5, .17); put(ring, r); put(S.circle(COLOR.white, 3.45, .1), r); return ring;
   });
-  const line = Array.from({ length: 14 }, () => S.box(COLOR.ink, 1.9)), other = S.box(COLOR.ink, 1.9), head = S.triangle(COLOR.ink, 1.8); head.scaling.set(.1, .1, 1);
+  const line = own(() => Array.from({ length: 14 }, () => S.box(COLOR.ink, 1.9))), other = own(() => S.box(COLOR.ink, 1.9)), head = own(() => S.triangle(COLOR.ink, 1.8)); head.scaling.set(.1, .1, 1);
   const marks = Array.from({ length: 24 }, () => S.circle(COLOR.accent, 1.7, .09)), dots = Array.from({ length: 24 }, () => S.circle(COLOR.ink, 1.6, .035)), sight = S.circle(COLOR.accent, 1.5, .24), middle = S.circle(COLOR.white, 1.45, .15), none = S.circle(COLOR.mark, 1.5, .2);
-  const loose = Array.from({ length: 6 }, () => S.box(COLOR.ink, 1.85)), ends = Array.from({ length: 13 }, () => S.box(COLOR.ink, 1.9)); let thin = false;
+  const loose = own(() => Array.from({ length: 6 }, () => S.box(COLOR.ink, 1.85))), ends = own(() => Array.from({ length: 13 }, () => S.box(COLOR.ink, 1.9))); let thin = false;
   let lit: Vec | null = null, sure = 1;
   return {
     draw(points: readonly Vec[], aim: Vec | null, second: readonly [Vec, Vec] | null, all: readonly Vec[], sees: readonly [Vec, Vec] | null, /** What is left of the rope, 1 to 0, and one that has just snapped. */ left = 1, broken: { points: readonly Vec[]; cut: number } | null = null, /** How well it would hold there, 1 = for sure. */ firm = 1) {

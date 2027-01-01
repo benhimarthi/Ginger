@@ -10,14 +10,14 @@ import { attached, DROPPING, LOOKS, magazineLook, v, type Part } from './gun-loo
 import { put, span, type Shapes, type Flat } from './shapes';
 
 /** What sticks out of the launcher, from its mouth on; `flies`: with the tail and its fins. */
-const warhead = (S: Shapes, flies: boolean, z = .43) => S.piece([
+const warhead = (S: Shapes, flies: boolean, z = .43) => S.inSquares(() => S.piece([
   { hex: COLOR.steel, z: z + .02, a: v(-.03, 0), b: v(.05, 0), w: .034 }, { hex: COLOR.info, z: z - .01, a: v(.145, 0), b: v(.158, 0), w: .098 },
   ...(flies ? [{ hex: COLOR.steel, z: z + .02, a: v(-.3, 0), b: v(-.03, 0), w: .024 }, { hex: COLOR.ink, z: z + .01, a: v(-.33, .07), b: v(-.24, .005), w: .016 }, { hex: COLOR.ink, z: z + .01, a: v(-.33, -.07), b: v(-.24, -.005), w: .016 }] : []),
-], [], [{ z, hex: COLOR.olive, pts: [v(.04, .02), v(.13, .052), v(.19, .05), v(.33, .014), v(.33, -.014), v(.19, -.05), v(.13, -.052), v(.04, -.02)] }, { z: z - .01, hex: COLOR.ink, pts: [v(.325, .015), v(.37, .008), v(.37, -.008), v(.325, -.015)] }]);
+], [], [{ z, hex: COLOR.olive, pts: [v(.04, .02), v(.13, .052), v(.19, .05), v(.33, .014), v(.33, -.014), v(.19, -.05), v(.13, -.052), v(.04, -.02)] }, { z: z - .01, hex: COLOR.ink, pts: [v(.325, .015), v(.37, .008), v(.37, -.008), v(.325, -.015)] }]));
 /** The part that glows when it is hot: along the barrel, and how thick. */
 const HOT: Record<string, [Vec, Vec, number]> = { 'AK-47': [v(.34, .044), v(.56, .044), .02], Pistol: [v(.1, .055), v(.2, .055), .036] };
 /** Every magazine by itself, round its middle, by its name. */
-export const magazines = (S: Shapes): [string, Flat][] => DROPPING.map(k => { const m = k.magazine!; return [magazineName(k), S.piece(magazineLook(k).map(o => ({ ...o, a: v(o.a.x - m.x, o.a.y - m.y), b: v(o.b.x - m.x, o.b.y - m.y) })))]; });
+export const magazines = (S: Shapes): [string, Flat][] => DROPPING.map(k => { const m = k.magazine!; return [magazineName(k), S.inSquares(() => S.piece(magazineLook(k).map(o => ({ ...o, a: v(o.a.x - m.x, o.a.y - m.y), b: v(o.b.x - m.x, o.b.y - m.y) }))))]; });
 /** What he sees through the scope: a ring and a cross. */
 const reticle = (S: Shapes) => { const R = .13, N = 28, on = (i: number, r = R) => v(r * Math.cos(i * 2 * Math.PI / N), r * Math.sin(i * 2 * Math.PI / N)); return S.piece([...Array.from({ length: N }, (_, i) => ({ hex: COLOR.ink, z: 1.6, a: on(i - .1), b: on(i + 1.1), w: .014 })), ...[0, 7, 14, 21].map(i => ({ hex: COLOR.ink, z: 1.6, a: on(i, R * 1.35), b: on(i, R * .35), w: .009 }))], [{ at: v(0, 0), r: .014, z: 1.59, hex: COLOR.accent }]); };
 /** One firearm: in his hands, or where he wears it. */
