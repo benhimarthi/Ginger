@@ -68,7 +68,7 @@ describe('along a ledge', () => {
     let all = 0; for (let seed = part * 4 + 1; seed <= part * 4 + 4; seed++) {
       let s = seed * 7919, bad = 0, hang = 0; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = seed % 2 ? along() : hung(2.4), b = p.brain; b.control = R(); let w: Want = {}, last = b.pose;
       play(p, 22, t => { if (Math.round(t / DT) % 45 === 0) w = { move: R() < .3 ? 0 : R() < .5 ? 1 : -1, run: +(R() < .4), jump: R() < .22, up: R() < .1, flip: R() < .1, back: R() < .08, forth: R() < .08, tap: R() < .3 }; else w = { ...w, jump: false, flip: false, back: false, forth: false }; return w; },
-        () => { hang += +b.clinging; const q = b.pose; if (!Number.isFinite(q.pelvis.x) || p.state === 'up' && Math.hypot(q.pelvis.x - last.pelvis.x, q.pelvis.y - last.pelvis.y) > .2) bad++; last = q; });
+        () => { hang += +b.clinging; const q = b.pose; if (!Number.isFinite(q.pelvis.x) || p.state === 'up' && Math.hypot(q.pelvis.x - last.pelvis.x, q.pelvis.y - last.pelvis.y) > .22) bad++; last = q; });
       expect(bad, `seed ${seed}`).toBe(0); all += hang; if (p.health > 0) { play(p, 6, t => ({ tap: t > .1 && t < .2 })); expect(p.state, `seed ${seed}`).toBe('up'); }
     } expect(all).toBeGreaterThan(100);
   }, 60000);

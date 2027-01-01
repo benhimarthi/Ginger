@@ -96,7 +96,7 @@ const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
-/** In a fight the quick step back is there again sooner, s. */ const AWAY_AGAIN = 7; /** And he has so many of them before he has to wait. */ export const STEPS_BACK = 4;
+/** Having used up all his quick steps back he waits so long in a fight, where it is sooner, s. */ const AWAY_AGAIN = 7; /** He has so many of them, and then each takes its time to come back, one after the other, s. */ export const STEPS_BACK = 4; const STEP_BACK = 3;
 /** Seconds to get past somebody. */ const PASSES = .32;
 const /** Into somebody he has caught in a combination, for the next one. */ THROUGH: Burst = { far: 1, gather: .05, fade: 11, time: .26 }, FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
@@ -318,8 +318,8 @@ export class Body {
   /** The dash button pressed last, how long ago, and whether twice; `ask` is how long it still counts. */
   private tap = { way: 0, t: 9, twice: false, ask: 0 };
   /** Seconds until each dash can be used again, and how long that takes. */
-  readonly waits = { forth: 0, back: 0, /** In a fight the hook too. */ hook: 0 };
-  dashWait = 10; /** Quick steps back he still has; after the last one, or when he has not used any for as long, they all come back. */ stepsBack = STEPS_BACK; private unused = 0; private justBack = -9;
+  readonly waits = { back: 0, /** In a fight the hook too. */ hook: 0 };
+  dashWait = 10; /** Quick steps back he still has. */ stepsBack = STEPS_BACK; /** How far the next one is on its way back, 0 to 1. */ stepNext = 0; private get stepTakes() { return Math.min(this.dashWait, STEP_BACK) || 1e-3; } private justBack = -9;
   private rollLoss = 0;
   private ducking = false;
   /** Landed on a wall: where it is, which way, and for how long. */
@@ -1902,8 +1902,11 @@ export class Body {
     const v = Math.abs(this.vx); this.roll = new Roll(this.pose, this.x, lead, v, this.ground, manner ?? (v < this.runSpeed * .92 ? 'stand' : v > (this.runSpeed + this.sprintSpeed) / 2 ? 'sprint' : 'run'), streaking);
     this.rollLoss = loss; this.rollAsk = 0;
   }
-  /** The dashes come back with time, whatever else happens, also while it lies on the ground. */
-  recharge(dt: number) { for (const k of ['forth', 'back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); this.justBack -= dt; if (this.waits.back) this.stepsBack = 0; else if (!this.stepsBack || (this.unused -= dt) <= 0) this.stepsBack = STEPS_BACK; }
+  /** The steps back come back with time, whatever else happens, also while it lies on the ground; the energy for dashes does as long as he has nobody to fight. */
+  recharge(dt: number) { this.justForth -= dt; if (!this.duels) this.fists.spirit.rest(dt); for (const k of ['back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); this.justBack -= dt; const { stepTakes: takes } = this;
+    if (this.waits.back) { this.stepsBack = 0; this.stepNext = clamp(1 - this.waits.back / takes, 0, 1); return; } // first the long wait, then the first of them
+    if (!this.stepsBack) { this.stepsBack = 1; this.stepNext = 0; } else if (this.stepsBack < STEPS_BACK && (this.stepNext += dt / takes) >= 1) { this.stepsBack++; this.stepNext = 0; }
+  }
   /** The dash buttons: one press goes at once, a second one soon after makes more of it and belongs to the same use. */
   private tapped(dt: number) {
     const { input, tap, turn_: on } = this, way = input.forth ? 1 : input.back ? -1 : 0; input.forth = input.back = false;
@@ -1912,7 +1915,7 @@ export class Body {
     if (!way) return;
     const second = way === tap.way && tap.t < DOUBLE && !tap.twice;
     if (way > 0 && this.rival?.ahead !== undefined && (this.rival.ahead - this.x) * this.facing > 0) { tap.way = 0; tap.ask = 0; this.after = .5; return; }
-    if (!second && this.waits[way > 0 ? 'forth' : 'back']) return;
+    if (!second && (way > 0 ? !this.fists.spirit.dashes : this.waits.back)) return;
     tap.twice = second; tap.way = way; tap.t = 0; tap.ask = .15;
     if (!tap.twice || !(on instanceof Dash) || on.way !== way) return;
     tap.ask = 0;
@@ -1931,6 +1934,8 @@ export class Body {
     if (this.roomToRoll()) { this.turn_ = null; this.lastVx = this.vx; this.dive(lead, 2, 'sprint', true); return; }
     this.vx = v; if (on) this.pushOn(on, ON);
   }
+  /** Just now he dashed forward: pressing again belongs to that, s. */
+  private justForth = -9;
   /** He means to dash into another combination, s: first the blow under way has to land. */
   private linkAsk = 0;
   private link() {
@@ -1966,7 +1971,7 @@ export class Body {
     if (!this.grounded || this.sliding || this.move || this.jumpT >= 0 || this.stun > .3 || Object.keys(this.reach).length) return;
     tap.ask = 0;
     if (tap.twice && way < 0 && this.springAway()) { this.used(way, true); return; }
-    if (tap.twice && way > 0 && this.waits.forth) { tap.twice = false; tap.way = 0; this.rollOut(null, this.footwork.foremost); return; } // the slide is over already
+    if (tap.twice && way > 0 && this.justForth > 0) { tap.twice = false; tap.way = 0; this.rollOut(null, this.footwork.foremost); return; } // the slide is over already
     const burst = way > 0 ? FORTH : BACK, { rival: r } = this, d = way > 0 && r && !r.down ? (r.x - this.x) * f : 0, far = this.clear(way * f, Math.max(burst.far + Math.max(0, along * way) * .2, d < REACHES ? d + .3 : 0)); // as far as him, if that is not much more
     if (far < .4) return;
     this.used(way);
@@ -1975,10 +1980,10 @@ export class Body {
     this.absorb = 0; this.climbAsk = false;
     this.onward = tap.twice && way > 0; if (this.onward) tap.way = 0;
   }
-  /** A dash that really happened has to come back first. */
+  /** A dash that really happened costs energy forwards, and one of his steps backwards. */
   private used(way: number, more = false) {
-    if (way > 0) { this.waits.forth ||= this.dashWait; return; } if (more && this.justBack > 0) return; // the same one, only further
-    this.justBack = 1; this.unused = this.fists.engaged || this.rival?.hostile ? Math.min(this.dashWait, AWAY_AGAIN) : this.dashWait; if (--this.stepsBack <= 0) this.waits.back = this.unused;
+    if (way > 0) { this.fists.spirit.dash(); this.justForth = .6; return; } if (more && this.justBack > 0) return; // the same one, only further
+    this.justBack = 1; if (--this.stepsBack <= 0) { this.stepNext = 0; this.waits.back = this.dashWait && (this.fists.engaged || this.rival?.hostile ? Math.min(this.dashWait, AWAY_AGAIN) : this.dashWait) + this.stepTakes; }
   }
   /** A quick back handspring away from whatever is in front. It takes the same skill as a flip. */
   private springAway() {
