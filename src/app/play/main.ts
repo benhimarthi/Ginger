@@ -63,6 +63,9 @@ import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
 import { StayLow } from './stay-low';
 import { Debris } from './debris';
+import { dressed, wear } from './dressed';
+import { skinView } from '../../render/skin-view';
+import { TYCOON } from '../../render/skins/tycoon';
 import { Menu } from './menu';
 import { Foley } from './foley';
 import { Player } from '../../sound/player';
@@ -92,7 +95,7 @@ function settle(land: Land, puppet: Puppet) {
   return {
     zone, weightless, float: zone && ruinsView(shapes, zone.things, { from: land.islands![0].from, to: land.islands!.at(-1)!.to }, ground(land.islands![0].from + 1)),
     land, mounts, vehicles, garage, foes, fight, still, ropes: ropeView(shapes, puppet.ropes, ground), grapple: grappleView(shapes, land.rings, land.beams, ground), waters: waterView(shapes, puppet.brain.waters, ground), coils: coilView(shapes, land.coils.length),
-    lines: foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false })), dummies: foes.map((_, i) => characterView(shapes, null, i < at.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4)), heavies: mounts.map(() => heavyView(shapes)), sound: mounts.map(() => barView(shapes, COLOR.accent, .34)),
+    lines: foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false })), dummies: foes.map((_, i) => dressed(characterView(shapes, null, i < at.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4), i < at.length ? null : () => skinView(shapes, TYCOON, 3.3 + i * .4))), heavies: mounts.map(() => heavyView(shapes)), sound: mounts.map(() => barView(shapes, COLOR.accent, .34)),
     blades: [bladeView(shapes), ...foes.map((_, i) => bladeView(shapes, 3.3 + i * .4))], machines: vehicles.map(v => vehicleView(shapes, v.spec.name, v.spec.r)), settled: foes.map(() => false) /* drawn once lying or standing still */,
   };
 }
@@ -292,6 +295,7 @@ function boss() {
 const impact = new Impact(), impacts = impactView(shapes, ALONG), calm = matchMedia('(prefers-reduced-motion: reduce)');
 { // which version of the blows: remembered for the next time, where the browser allows it
   const KEY = 'impact', choose = (simple: boolean) => { impact.choose(simple); for (const [id, on] of [['blows-full', !simple], ['blows-simple', simple]] as const) { const b = $(id); b.setAttribute('aria-pressed', String(on)); } };
+  { const LOOK = 'look', put_ = (real: boolean) => { wear(real); settled.fill(false); for (const [id, on] of [['look-real', real], ['look-plain', !real]] as const) $(id).setAttribute('aria-pressed', String(on)); }; let worn: string | null = null; try { worn = localStorage.getItem(LOOK); } catch { /* not allowed here */ } put_(worn !== 'plain'); for (const v of ['real', 'plain']) $('look-' + v).addEventListener('click', () => { put_(v === 'real'); try { localStorage.setItem(LOOK, v); } catch { /* then only for now */ } }); }
   let kept: string | null = null; try { kept = localStorage.getItem(KEY); } catch { /* not allowed here */ } choose(kept === 'simple');
   for (const v of ['full', 'simple']) $('blows-' + v).addEventListener('click', () => { choose(v === 'simple'); try { localStorage.setItem(KEY, v); } catch { /* then only for now */ } });
 }
