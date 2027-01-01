@@ -1904,7 +1904,7 @@ export class Body {
     this.rollLoss = loss; this.rollAsk = 0;
   }
   /** The steps back come back with time, whatever else happens, also while it lies on the ground; the energy for dashes does as long as he has nobody to fight. */
-  recharge(dt: number) { this.justForth -= dt; if (!this.duels) this.fists.spirit.rest(dt); for (const k of ['back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); this.justBack -= dt; if (this.waits.back) { this.stepsBack = 0; this.stepNext = clamp(1 - this.waits.back / STEP_BACK, 0, 1); this.refills = true; }
+  recharge(dt: number) { this.justForth -= dt; this.fists.spirit.step(dt); if (!this.duels) this.fists.spirit.rest(dt); for (const k of ['back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); this.justBack -= dt; if (this.waits.back) { this.stepsBack = 0; this.stepNext = clamp(1 - this.waits.back / STEP_BACK, 0, 1); this.refills = true; }
     else if (!this.stepsBack) { this.stepsBack = 1; this.stepNext = this.resting = 0; }
     else if (this.refills && this.resting > 0) this.resting -= dt;
     else if (this.refills && (this.stepNext += dt / STEP_BACK) >= 1) { this.stepNext = 0; this.refills = ++this.stepsBack < STEPS_BACK; }
