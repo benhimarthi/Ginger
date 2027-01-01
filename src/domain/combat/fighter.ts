@@ -185,6 +185,8 @@ export class Fighter {
   private next: 'big' | 'series' | null = null; private queue: string[] = []; roomy = true;
   forget() { this.unleashed = false; this.loaded = null; this.load = 0; this.queue = []; this.button = this.next = null; this.move = this.asked = null; this.after = []; this.conclude(); this.met = false; }
   land() { this.met = true; this.since = 0; if (this.doing === 'strike') this.machine.go('hold'); }
+  /** His guard is whole again at once: he got away, or is down. */
+  mend() { this.shield = 1; this.broken = 0; }
   /** What is left of his guard, 0 to 1, and for how long it is broken. */
   shield = 1; broken = 0; private unworn = 9;
   get covers() { return this.guard && this.broken <= 0; }

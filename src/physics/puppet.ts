@@ -65,6 +65,8 @@ const SLIDES = .027;
 const FLINGS = 95, FLUNG = .029;
 /** A hard blow with fist or foot: he stumbles backwards so fast, m/s, and is off his balance for so long, s. */
 const STUMBLES = 4, TOTTERS = .6;
+/** A blow that breaks his guard: he stumbles back that fast, m/s, and is off his balance for so long, s. */
+const BREAKS = { back: 1.8, secs: .9 };
 export class Puppet {
   private world = new World({ gravity: { x: 0, y: -10.5 }, allowSleep: false });
   brain: Body;
@@ -369,7 +371,7 @@ export class Puppet {
   /** Getting up, and for a moment after it, everything ends on his arms and costs him nothing, until he strikes himself. */
   private safe = 0; get risen() { return !this.dead && (this.state === 'rising' || this.state === 'up' && this.safe > 0); }
   /** A fist or a foot landed there. `blocked`: on his arms. Returns the damage. */
-  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1, /** Late in a combination it costs less health, but shakes him no less. */ worth = 1, /** With something sharp. */ cuts = false, /** The least it takes off a guard, 0 to 1. */ chunk = 0, /** From somebody who fights him, with whatever: that only makes him stumble, until he has taken too much. */ fought?: { /** Gathered for. */ hard: boolean; falls: boolean }): number {
+  struckBy(part: number, at: Vec, dir: Vec, push: number, hurts: number, blocked: boolean, drives = 1, /** Late in a combination it costs less health, but shakes him no less. */ worth = 1, /** With something sharp. */ cuts = false, /** The least it takes off a guard, 0 to 1. */ chunk = 0, /** From somebody who fights him, with whatever: that only makes him stumble, until he has taken too much. */ fought?: { /** Gathered for. */ hard: boolean; falls: boolean; /** The rest of a series still has to find him. */ series?: boolean }): number {
     blocked ||= this.risen; if (blocked && chunk && !this.dead && !this.risen) this.brain.fists.chip(chunk, hurts * lerp(1.2, .8, this.brain.control)); const opened = blocked && !this.dead && !this.risen && this.brain.fists.wear(hurts * lerp(1.2, .8, this.brain.control)), whole = push; if (blocked) { push *= .4; hurts *= this.risen ? 0 : .2; } const loose = this.off(part), steady = this.brain.fists.steady && this.state === 'up' && !this.dead, full = loose || this.dead ? 0 : hurts / this.brain.heavy ** .5, damage = Math.round(full * worth), j = { x: dir.x * push, y: dir.y * push };
     this.unhurt = 0; this.health = Math.max(0, this.health - damage); if (damage && cuts) this.wounds.pierce(part, damage * 1.1); if (damage) this.blasted = this.fell = this.scraped = this.slammed = this.tore = null;
     if (loose || this.dead && this.state === 'down') { this.parts[part].applyLinearImpulse({ x: j.x * .5, y: j.y * .5 }, at, true); return damage; }
@@ -378,6 +380,7 @@ export class Puppet {
     if (this.state === 'up' && (this.dead || this.shaken > FLOORS && (!fought || fought.falls))) { this.shaken = 0; this.fall(j.x / MASS * 1.4); }
     // On his guard: the harder the blow, the further he slides. Otherwise he staggers back.
     if (this.state === 'up' && fought && !blocked && (fought.hard || whole > FLINGS) && this.brain.grounded) { this.brain.drive(dir.x * STUMBLES * clamp(whole / 140, .75, 1.15) / this.brain.heavy); this.brain.fists.unbalance(TOTTERS, .8); }
+    else if (this.state === 'up' && opened && !fought?.series && this.brain.grounded) { this.brain.drive(dir.x * BREAKS.back / this.brain.heavy); this.brain.fists.unbalance(BREAKS.secs, .9); }
     else if (this.state === 'up' && !((blocked && !opened || whole > FLINGS && part <= HEAD) && this.brain.braceFor(dir.x * whole * (blocked && !opened ? SLIDES : FLUNG) / this.brain.heavy, blocked && !opened))) this.brain.drive(dir.x * whole * (blocked && !opened ? .7 : 1) * (isLeg(part) ? .4 : 1) * drives * DRIVES / this.brain.heavy);
     const goes = Math.min(1, 34 / push); if (this.state === 'up') { this.lean(j.x * (1 - goes) / MASS / this.brain.heavy); j.x *= goes; j.y *= goes; } // a hard one moves all of him, not only what it hit
     this.braced = .5; this.punch(blocked && !isLeg(part) ? LIMB(0) + 4 : part, j, at); if (this.state === 'up' && !blocked) { if (part < 3) this.bent_ = Math.max(this.bent_, .45); else if (isLeg(part)) this.knee = Math.max(this.knee, .35); }
@@ -437,7 +440,7 @@ export class Puppet {
     else if (sev > .25 && part <= HEAD && !this.clutch) this.clutch = { part, t: .35 + sev * .6 };
   }
   private fall(dv: number) {
-    if (this.state !== 'down') this.joints.forEach((j, i) => { if (j && !this.off(i)) this.slacken(i); }); this.haul = null; this.state = 'down'; this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; delete this.brain.targets.hand0; delete this.brain.targets.hand1; this.numb = [0, 0]; this.knee = this.bent_ = 0; this.brain.letGoOfRope(); this.brain.hook.stow();
+    if (this.state !== 'down') this.joints.forEach((j, i) => { if (j && !this.off(i)) this.slacken(i); }); this.haul = null; this.state = 'down'; this.brain.fists.mend(); this.brain.letGoOfGun(); this.timer = 0; this.quiet = 0; this.clutch = null; delete this.brain.targets.hand0; delete this.brain.targets.hand1; this.numb = [0, 0]; this.knee = this.bent_ = 0; this.brain.letGoOfRope(); this.brain.hook.stow();
     { const at = this.brain.toss.cancel(this.brain.pose); if (at) this.throwGrenade(at, { x: this.brain.vx * .5, y: .5 }, 1, FUSE); } // the pin was out: it falls beside him
     this.last.result = 'knocked down';
     this.parts.forEach((b, i) => { if (this.off(i)) return; const v = b.getLinearVelocity(); b.setLinearVelocity({ x: v.x + dv, y: v.y }); });

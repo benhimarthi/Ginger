@@ -1958,8 +1958,8 @@ export class Body {
   get ramming() { return this.turn_ instanceof Dash && this.turn_.way > 0 && !this.turn_.chases && !this.turn_.halted && this.turn_.speed > (this.turn_.links ? 1.2 : 2.2); }
   /** He has run into him: there it ends, and he is ready to strike. */
   rammed() { if (this.turn_ instanceof Dash) { this.turn_.halt(); this.onward = false; this.tap.twice = false; this.tap.way = this.tap.ask = 0; } }
-  /** He ran into a guard and bounces off it, so fast, m/s. */
-  rebuff(v: number) { const on = this.turn_; if (!(on instanceof Dash)) return; this.turn_ = null; this.onward = false; this.tap.twice = false; this.tap.way = this.tap.ask = 0; this.saved = null; this.vx = this.lastVx = 0; this.comeUp(this.pose, on.lead); this.driven = -this.facing * v; }
+  /** He ran into something and bounces off it, so fast, m/s. `goes on`: what he has pressed meanwhile still comes. */
+  rebuff(v: number, goesOn = false) { const { saved } = this; const on = this.turn_; if (!(on instanceof Dash)) return; this.turn_ = null; this.onward = false; this.tap.twice = false; this.tap.way = this.tap.ask = 0; this.saved = null; this.vx = this.lastVx = 0; this.comeUp(this.pose, on.lead); this.driven = -this.facing * v; if (goesOn) this.saved = saved; }
   get chasing() { return this.turn_ instanceof Dash && this.turn_.chases; }
   private chase(dt: number) {
     this.after -= dt; const { fists } = this; if (fists.busy && !(fists.doing === 'recover' && fists.part > .5)) return; this.after = 0; if (!this.chasable) return; // near enough already
@@ -1985,7 +1985,7 @@ export class Body {
   /** A dash that really happened costs energy forwards, and one of his steps backwards. */
   private used(way: number, more = false) {
     if (way > 0) { this.fists.spirit.dash(); this.justForth = .6; return; } if (more && this.justBack > 0) return; // the same one, only further
-    this.justBack = 1; if (--this.stepsBack <= 0) { this.waits.back = STEPS_REST + STEP_BACK; this.stepNext = 0; } else if (this.refills) { this.resting = STEPS_REST; this.stepNext = 0; }
+    this.justBack = 1; this.fists.mend(); if (--this.stepsBack <= 0) { this.waits.back = STEPS_REST + STEP_BACK; this.stepNext = 0; } else if (this.refills) { this.resting = STEPS_REST; this.stepNext = 0; }
   }
   /** A quick back handspring away from whatever is in front. It takes the same skill as a flip. */
   private springAway() {
