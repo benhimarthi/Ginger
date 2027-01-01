@@ -191,6 +191,7 @@ export class Fighter {
   mend() { this.shield = 1; this.broken = 0; }
   /** What is left of his guard, 0 to 1, and for how long it is broken. */
   shield = 1; broken = 0; private unworn = 9;
+  /** While it is broken: how much of it has come back, 0 to what he starts again with. */ get regains() { return this.broken > 0 ? AGAIN * (1 - this.broken / BROKEN) : null; }
   get covers() { return this.guard && this.broken <= 0; }
   /** The least a charged blow of his takes off a whole guard, 0 to 1: a good chunk when it is half charged. Only a series takes all of it. */
   get chunk() { const { load: k, loaded: b } = this; return !b ? 0 : (k < .5 ? lerp(.25, .6, k * 2) : lerp(.6, .8, k * 2 - 1)) + .1 * +b.leg; }
