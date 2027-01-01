@@ -96,7 +96,7 @@ export const KNIFE: Blade = {
   name: 'Knife', long: .27, tail: .07, edge: .03, ready: [.38, -.1, 34], cover: [.3, .02, 74], hangs: 78, worn: 'thigh', reach: .1,
   style: {
     name: 'Knife',
-    one: [combo('Only Stab', 'PPPPPPPP', 'kick kick flick low stick gash back under'),
+    one: [combo('Only Stab', 'PPPPPPPP', 'kick kick stick low stick gash back under'),
       combo('Only Kick', 'KKKKKKK', 'kick low high back flick stick under')],
     alone: chooses([[[1.08, 'flick'], [1.45, 'kick'], [FAR, 'leap']], [[1.08, 'back'], [FAR, 'kick']], [[.95, 'stick'], [1.25, 'flick'], [FAR, 'leap']], [[1.2, 'low'], [FAR, 'kick']], [[1.25, 'stick'], [FAR, 'leap']], [[1.1, 'gash'], [FAR, 'kick']], [[1.25, 'back'], [FAR, 'kick']]],
       [[[1.45, 'kick'], [FAR, 'leap']], [[1.25, 'low'], [FAR, 'kick']], [[1.25, 'high'], [FAR, 'leap']]], 1.7),

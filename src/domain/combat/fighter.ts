@@ -180,7 +180,7 @@ export class Fighter {
       const m = this.queue.shift()!; this.move = this.style.moves[m].flips && !this.roomy ? this.style.series!.cramped : m; this.chain.push(this.move); this.turned[this.chain.length - 1] = undefined; this.row++; this.asked = null; return;
     }
     this.load = 0; this.queue = []; this.holding_ = 0; this.button = this.asked === 'punch' || this.asked === 'kick' ? this.asked : null;
-    if (this.idle > LINKS) this.conclude(); const on = !this.air && !!this.onward(this.asked!); const asked = this.asked!, next_ = on ? this.onward(asked)! : follow(this.style, [], asked, { low: this.low, into: this.into, up: this.up_, air: this.air }), plain = on || next_ === this.style.start[asked]; this.solo = on && this.solo !== asked ? null : asked; this.move = next_; this.strong = this.counter > 0 ? 1.35 : 1; this.big = this.lurks > 0; this.lurks = 0; this.missed = false; this.counter = 0; if (this.style.moves[this.move].flips && on && !this.roomy && this.style.series) this.move = this.style.series.cramped; if (!on) { this.chain = []; this.landed = false; }
+    if (this.idle > LINKS) this.conclude(); const last = this.turned[this.chain.length - 1] ?? this.chain.at(-1), air = this.air && !(last && this.style.moves[last]?.leaps) /* still coming down from his own leap: that goes on */, on = !air && !!this.onward(this.asked!); const asked = this.asked!, next_ = on ? this.onward(asked)! : follow(this.style, [], asked, { low: this.low, into: this.into, up: this.up_, air }), plain = on || next_ === this.style.start[asked]; this.solo = on && this.solo !== asked ? null : asked; this.move = next_; this.strong = this.counter > 0 ? 1.35 : 1; this.big = this.lurks > 0; this.lurks = 0; this.missed = false; this.counter = 0; if (this.style.moves[this.move].flips && on && !this.roomy && this.style.series) this.move = this.style.series.cramped; if (!on) { this.chain = []; this.landed = false; }
     this.chain.push(this.move); if (plain && this.solo && this.button && this.gap !== null && !this.ends) this.move = this.style.alone?.(this.button, this.chain.length - 1, this.gap) ?? this.move; /* it counts as what is written down */ this.turned[this.chain.length - 1] = this.move; this.row++; this.asked = this.after.shift() ?? null; this.left = LATER; this.met = false; this.since = this.idle = 0;
   }
   /** What the next move is to be, when it is not one he asks for: the big one, or the next of the series; what is left of that; and whether there is room behind him. */
@@ -209,6 +209,9 @@ export class Fighter {
   caught = false; private loose = 0;
   /** Out of it, and what is on its way already misses him. */
   escape() { this.caught = false; this.unsteady = this.dazed = 0; this.loose = ESCAPES; }
+  /** Hit in the belly: for so long he is folded over it, s, and how far, 0 to 1. */
+  gutted = 0; folds = 0; gutFor = 0;
+  gut(push: number) { if (this.steady) return; this.gutted = Math.max(this.gutted, .5 + push / 250); this.folds = Math.max(this.gutted > .1 ? this.folds : 0, Math.min(1, .55 + push / 220)); }
   /** Run into: off his balance, and open to whatever comes, for `secs`. */
   unsteady = 0; /** How badly, 0 to 1. */ sways = 1;
   unbalance(secs: number, sways = 1) { if (this.steady) return; this.unsteady = secs; this.sways = sways; this.hurt(secs); }
@@ -216,7 +219,7 @@ export class Fighter {
   stop() { if (this.doing !== 'rest') this.machine.go('rest'); this.since = Math.max(this.since, READY); this.asked = null; }
   protected breathe(dt: number) { this.linked = Math.max(0, this.linked - dt); this.still = Math.max(0, this.still - dt); if (!this.flying) this.winded = Math.max(0, this.winded - dt); }
   step(dt: number) {
-    this.loose -= dt; this.dizzy = Math.max(0, this.dizzy - dt); this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
+    this.loose -= dt; this.dizzy = Math.max(0, this.dizzy - dt); this.gutted = Math.max(0, this.gutted - dt); this.gutFor = this.gutted ? this.gutFor + dt : 0; if (!this.gutted) this.folds = 0; this.unsteady = Math.max(0, this.unsteady - dt); this.unworn += dt; if (this.broken > 0) { this.broken -= dt; if (this.broken <= 0) this.shield = AGAIN; } else if (this.unworn > RESTS) this.shield = Math.min(1, this.shield + MENDS * dt);
     this.since += dt; this.tapped += dt; this.rests -= dt; this.counter -= dt; this.lurks -= dt; if (this.passing && this.doing !== 'dodge') this.passing = false; if (this.guard) this.since = Math.min(this.since, READY - 1); if (this.busy) this.idle = 0; else this.idle += dt;
     if (this.asked && (this.left -= dt) <= 0) this.asked = null; if (this.idle > LINKS) this.conclude(); this.breathe(dt);
     if (this.doing === 'wind' || this.doing === 'charge') this.holding_ += dt; if (this.gathers && !this.unleashed) { this.load = Math.min(1, this.load + dt / GATHERS / this.pace); this.since = 0; }

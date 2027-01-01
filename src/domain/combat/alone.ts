@@ -6,7 +6,7 @@ const PUNCH: readonly Row[] = [
   [[1.27, 'jab'], [1.45, 'kick'], [FAR, 'leap']],
   [[1.3, 'cross'], [FAR, 'kick']],
   [[.92, 'knee'], [1.25, 'high'], [FAR, 'leap']],
-  [[1.12, 'hook'], [1.25, 'cross'], [FAR, 'kick']],
+  [[1.12, 'liver'], [1.25, 'cross'], [FAR, 'kick']],
   [[.84, 'knee'], [1.02, 'kick'], [1.25, 'high'], [FAR, 'leap']],
   [[1.3, 'uppercut'], [FAR, 'high']],
 ];

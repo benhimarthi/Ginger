@@ -71,7 +71,11 @@ export class Fists extends Fighter {
       for (const i of [0, 1]) { const a = p.ankles[i], up = Math.max(0, -heaves.lean - .3) * .5 * w; [q.knees[i], q.ankles[i]] = bend(q.hips[i], { x: a.x + f * up * .06, y: a.y + up * .12 }, SIZE.thigh, SIZE.shin, 1, f); q.soles[i] = p.soles[i] - up; }
       if (doing === 'hold') this.holding = { x: p.pelvis.x + f * heaves.at.x, y: Math.min(p.ankles[0].y, p.ankles[1].y) - SIZE.foot.height + heaves.at.y };
     }
-    this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
+    this.reel = clamp(this.reel + (this.unsteady > .3 && doing === 'hurt' ? dt / .12 : -dt / .3), 0, 1); const reels = this.sways * (1 - smooth(this.fold)) * smooth(this.reel) * lerp(.6, 1, clamp(this.unsteady / 1.2, 0, 1)), wobble = Math.sin(this.unsteady * 11) * reels; if (reels) q = leaned(q, -.46 * reels + .12 * wobble, -.1 * reels); // over backwards, and catching himself
+    // A punch to the body: down into the knees with it.
+    if (s?.digs) { const w = Math.max(wound * .8, there) * (1 - back); q = leaned(q, .2 * w, 0); if (o.stands) q = moved(q, 0, -.13 * w); }
+    // Hit there: he folds over it at once, hips back, then sinks a little further as it gets to him, and comes up slowly, short of breath.
+    this.fold = clamp(this.fold + (this.gutted > 0 && !this.busy && doing !== 'dodge' && doing !== 'parry' ? dt / .08 : -dt / (this.busy || doing === 'dodge' ? .1 : .3)), 0, 1); if (this.gutted) this.deep = this.folds * (.78 + .22 * smooth(clamp(this.gutFor / .3, 0, 1))); const folded = smooth(this.fold) * this.deep; if (folded) { q = leaned(q, (.78 + .05 * Math.sin(this.gutFor * 16)) * folded, .22 * folded); if (o.stands) q = moved(q, -f * .17 * folded, -.1 * folded); }
     this.dazes = clamp(this.dazes + (this.dizzy > .06 && doing !== 'hurt' /* thrown about by the blow itself */ && doing !== 'dodge' && doing !== 'parry' ? dt / .08 : -dt / .16), 0, 1); if (this.dazes) { const w = smooth(this.dazes) * (1 - .6 * reels), roll = Math.sin(this.dizzy * 15); q = moved(leaned(q, -.05 * w + .08 * roll * w, (.12 + .2 * Math.sin(this.dizzy * 15 + 1)) * w), 0, -.025 * w); } // a little dizzy: his head rolls
     this.puffs = clamp(this.puffs + (this.winded > .25 && !this.flying && !this.busy && doing !== 'hurt' && doing !== 'dodge' && doing !== 'parry' ? dt / .25 : -dt / .2), 0, 1); const puffs = smooth(this.puffs) * (1 - .6 * c), heaving = Math.sin(this.winded * 9); if (puffs) q = leaned(q, (.36 + .06 * heaving) * puffs, .16 * puffs); // out of breath, bent over it
     const low = doing === 'guard' && o.stands && !!o.rival && o.rival.coming?.aim === 'shin' && Math.abs(o.rival.x - p.pelvis.x) < CHECKS.far; this.wary = low ? CHECKS.stays : this.wary - dt; this.checks = clamp(this.checks + (doing === 'guard' && o.stands && this.wary > 0 ? dt / CHECKS.up : -dt / CHECKS.down), 0, 1);
@@ -113,16 +117,17 @@ export class Fists extends Fighter {
     }
     for (const i of [0, 1] as const) {
       if (!o.arms[i]) continue; if (tool && !reels && (i === main || tool.second)) { q.hands[i] = p.hands[i]; q.elbows[i] = p.elbows[i]; continue; } /* his hands follow the blade */ const sh = q.shoulders[i], n = i === this.lead ? 0 : 1, sway = .012 * Math.sin(this.since * 7 + n * 2), behind = i === 0 ? this.ahead : 1 - this.ahead, g = mix(mix(GUARD[0], GUARD[1], behind), mix(CLOSE[0], CLOSE[1], behind), c), ready = this.balance(i, sh, f, { x: g.x, y: g.y + sway * (1 - c) - (.32 - .04 * heaving) * puffs }); let to = mix(p.hands[i], ready, k); if (reels) to = mix(to, { x: sh.x + f * (n ? -.4 : .46), y: sh.y + .1 + .16 * (n ? wobble : -wobble) }, reels); // both arms out, for his balance
+      if (folded) to = mix(to, { x: q.spine[1].x + f * (.15 + .03 * n), y: q.spine[1].y + .02 - .07 * n }, Math.min(1, folded * 1.15) * (1 - .8 * c)); // both hands where it hurts
       if (s && (big || s.series) && !s.leg && side !== i) { if (this.other && doing === 'wind') to = mix({ x: sh.x + f * this.other.x, y: sh.y + this.other.y }, to, cocks); if (big) to = { x: to.x + f * .14 * wound, y: to.y - .02 * wound }; } // the other one points at him
       if (s?.knee && o.rival && !o.rival.down) { const c = { x: o.rival.head.x + f * .05, y: o.rival.head.y - .06 - n * .07 }; if ((c.x - sh.x) * f > .1 && Math.hypot(c.x - sh.x, c.y - sh.y) < ARM * 1.25) to = mix(to, c, cocks * (1 - smooth(back * 2 - 1))); } // both hands behind his head, down onto the knee
       if (doing === 'parry' && i === this.lead) { // from the inside out, right across where it comes; it stops short when there was nothing to meet
         const { t, high } = this, out = smooth(clamp(t / .1, 0, 1)) * (1 - smooth(clamp((t - .2) / .14, 0, 1))), more = this.evaded ? 1 : .7, a = { x: sh.x + f * .24, y: sh.y + (high ? -.06 : .12) }, b = { x: sh.x + f * .5 * more, y: sh.y + (high ? .3 : -.26) * more }; to = mix(to, mix(a, b, smooth(clamp(t / .12, 0, 1))), out);
       }
       if (s && !s.leg && (side === i || s.both)) {
-        const up = s.path === 'rising', from = side === i ? { x: sh.x + f * this.from.x, y: sh.y + this.from.y } : ready, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : big ? { x: sh.x - f * (.24 + .08 * load), y: sh.y - .1 + .012 * shakes } : { x: sh.x + f * .08, y: sh.y - .04 };
+        const up = s.path === 'rising', from = side === i ? { x: sh.x + f * this.from.x, y: sh.y + this.from.y } : ready, cocked = up ? { x: sh.x + f * .1, y: sh.y - .4 } : s.digs ? { x: sh.x - f * .06, y: sh.y - .36 } : big ? { x: sh.x - f * (.24 + .08 * load), y: sh.y - .1 + .012 * shakes } : { x: sh.x + f * .08, y: sh.y - .04 };
         if (goes < .5) this.to = this.toward(sh, f, s, o.rival, ARM * (s.leaps ? .985 : up ? .9 : s.path === 'round' ? .94 : .985), up ? 32 : 14, up ? [-20, 62] : [-55, 50]);
         if (side === i) this.stop_(sh, f, .02);
-        const has = this.holding && this.gripped, end = has ? { x: has.x + f * (i ? .04 : -.04), y: has.y + (i ? .08 : -.03) } : s.grabs && swings ? { x: sh.x - f * .3, y: sh.y + .3 } : { x: sh.x + this.to.x, y: sh.y + this.to.y }, low = up ? { x: sh.x + f * .12, y: lerp(cocked.y, end.y, .45) }  : s.path === 'round' ? { x: sh.x + f * .16, y: Math.max(cocked.y, end.y) + .14 } : big ? { x: sh.x + f * .14, y: sh.y - .3 } /* past his ribs, not through the shoulder */ : mix(cocked, end, .5), a = mix(cocked, low, goes), b = mix(low, end, goes);
+        const has = this.holding && this.gripped, end = has ? { x: has.x + f * (i ? .04 : -.04), y: has.y + (i ? .08 : -.03) } : s.grabs && swings ? { x: sh.x - f * .3, y: sh.y + .3 } : { x: sh.x + this.to.x, y: sh.y + this.to.y }, low = up ? { x: sh.x + f * .12, y: lerp(cocked.y, end.y, .45) }  : s.digs ? { x: sh.x + f * .2, y: Math.min(cocked.y, end.y) - .08 } : s.path === 'round' ? { x: sh.x + f * .16, y: Math.max(cocked.y, end.y) + .14 } : big ? { x: sh.x + f * .14, y: sh.y - .3 } /* past his ribs, not through the shoulder */ : mix(cocked, end, .5), a = mix(cocked, low, goes), b = mix(low, end, goes);
         to = back ? mix(end, ready, back) : goes ? mix(a, b, goes) : mix(from, cocked, cocks);
       }
       [q.elbows[i], q.hands[i]] = bend(sh, to, SIZE.upper, SIZE.fore, -1, f);
@@ -130,7 +135,7 @@ export class Fists extends Fighter {
     this.last = q.hands; this.feet = q.ankles; return q;
   }
   /** How far off his balance he looks, 0 to 1. */
-  private reel = 0; /** How dizzy; */ private dazes = 0; /** and how far out of breath. */ private puffs = 0;
+  private reel = 0; /** How far folded over his belly, and how badly. */ private fold = 0; private deep = 0; /** How dizzy; */ private dazes = 0; /** and how far out of breath. */ private puffs = 0;
   /** Which hand is in front, from one to the other: they change places, not jump. */
   private ahead = 0;
   /** What the arms do in a kick: the one on that side swings down and back past the hip as the leg goes out, the other hand stays before the chin. Off the ground both go up first, and that other one reaches out in front. */

@@ -379,11 +379,11 @@ export class Puppet {
     if (this.state === 'up') this.shaken += Math.round(full); if (!blocked) { this.brain.fists.hurt(.1 + push / 400); if (hurts) this.brain.fists.daze(); }
     if (this.state === 'up' && (this.dead || this.shaken > FLOORS && (!fought || fought.falls))) { this.shaken = 0; this.fall(j.x / MASS * 1.4); }
     // On his guard: the harder the blow, the further he slides. Otherwise he staggers back.
-    if (this.state === 'up' && fought && !blocked && (fought.hard || whole > FLINGS) && this.brain.grounded) { this.brain.drive(dir.x * STUMBLES * clamp(whole / 140, .75, 1.15) / this.brain.heavy); this.brain.fists.unbalance(TOTTERS, .8); }
+    if (this.state === 'up' && fought && !blocked && (fought.hard || whole > FLINGS) && this.brain.grounded) { this.brain.drive(dir.x * STUMBLES * clamp(whole / 140, .75, 1.15) / this.brain.heavy); this.brain.fists.unbalance(TOTTERS, part < 3 ? .1 : .8); }
     else if (this.state === 'up' && opened && !fought?.series && this.brain.grounded) { this.brain.drive(dir.x * BREAKS.back / this.brain.heavy); this.brain.fists.unbalance(BREAKS.secs, .9); }
     else if (this.state === 'up' && !((blocked && !opened || whole > FLINGS && part <= HEAD) && this.brain.braceFor(dir.x * whole * (blocked && !opened ? SLIDES : FLUNG) / this.brain.heavy, blocked && !opened))) this.brain.drive(dir.x * whole * (blocked && !opened ? .7 : 1) * (isLeg(part) ? .4 : 1) * drives * DRIVES / this.brain.heavy);
     const goes = Math.min(1, 34 / push); if (this.state === 'up') { this.lean(j.x * (1 - goes) / MASS / this.brain.heavy); j.x *= goes; j.y *= goes; } // a hard one moves all of him, not only what it hit
-    this.braced = .5; this.punch(blocked && !isLeg(part) ? LIMB(0) + 4 : part, j, at); if (this.state === 'up' && !blocked) { if (part < 3) this.bent_ = Math.max(this.bent_, .45); else if (isLeg(part)) this.knee = Math.max(this.knee, .35); }
+    this.braced = .5; this.punch(blocked && !isLeg(part) ? LIMB(0) + 4 : part, j, at); if (this.state === 'up' && !blocked) { if (part < 3) { if (fought && hurts && !fought.series /* there the heel still has to find his head: he only bends a little */) this.brain.fists.gut(whole); else this.bent_ = Math.max(this.bent_, .45); } else if (part === HEAD) this.brain.fists.gutted = 0; /* that straightens him */ else if (isLeg(part)) this.knee = Math.max(this.knee, .35); }
     if (this.dead) this.last.result = 'knocked out'; return damage;
   }
 

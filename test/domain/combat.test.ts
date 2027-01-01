@@ -10,7 +10,7 @@ import { MIND } from '../../src/domain/combat/sparring';
 const DT = 1 / 120, play = (f: Fighter, secs: number, press: Record<string, 'punch' | 'kick'> = {}) => { const seen: string[] = [f.doing]; for (let k = 0; k < Math.round(secs / DT); k++) { const p = Object.entries(press).find(([t]) => Math.abs(+t - k * DT) < DT / 2); if (p) f.press(p[1]); f.step(DT); if (seen.at(-1) !== f.doing) seen.push(f.doing); } return seen; };
 it('one blow goes through its states in order, and then he comes to rest', () => { const f = new Fighter(); expect(play(f, 5, { '0.1': 'punch' })).toEqual(['rest', 'wind', 'strike', 'hold', 'recover', 'ready', 'rest']); });
 it('pressed on it is a combination; after a pause it starts afresh', () => {
-  const f = new Fighter(); play(f, 1.4, { '0.1': 'punch', '0.3': 'punch', '0.6': 'punch', '0.9': 'punch' }); expect(f.chain).toEqual(['jab', 'cross', 'again', 'cross']); play(f, 3.5); expect(f.chain).toEqual([]); play(f, .1, { '0': 'punch' }); expect(f.chain).toEqual(['jab']);
+  const f = new Fighter(); play(f, 1.4, { '0.1': 'punch', '0.3': 'punch', '0.6': 'punch', '0.9': 'punch' }); expect(f.chain).toEqual(['jab', 'cross', 'again', 'shovel']); play(f, 3.5); expect(f.chain).toEqual([]); play(f, .1, { '0': 'punch' }); expect(f.chain).toEqual(['jab']);
   const g = new Fighter(); play(g, .6, { '0.1': 'punch', '0.3': 'kick' }); expect(g.chain).toEqual(['jab', 'low']);
 });
 /** Right after a whole combination: one, low, two, three, belly, high. */
@@ -82,5 +82,5 @@ describe('one button is enough', () => {
     for (const b of ['punch', 'kick'] as const) for (const gap of [.6, .9, 1.2, 1.5, 1.9]) { const { moves, f } = mash(b, gap, style); expect(f.ends, `${b} ${gap}`).not.toBeNull(); for (const m of moves) expect(style.moves[m], m).toBeDefined(); for (const m of moves.slice(0, -1)) expect(style.moves[m]!.hurls, m).toBeUndefined(); }
     expect(mash('punch', .7, style).moves).not.toEqual(mash('punch', 1.6, style).moves); expect(mash('kick', .7, style).moves[0]).toBe('kick'); expect(mash('kick', 1.6, style).moves[0]).not.toBe('kick');
   });
-  it('having used both, a wrong button still leads nowhere', () => { const f = new Fighter(); play(f, 1.6, { '0.1': 'kick', '0.4': 'punch', '0.7': 'kick', '1.1': 'punch' }); expect(f.chain).toEqual(['kick', 'cross', 'low', 'hook']); f.press('punch'); play(f, .5); expect(f.chain).not.toContain('mid'); });
+  it('having used both, a wrong button still leads nowhere', () => { const f = new Fighter(); play(f, 1.6, { '0.1': 'kick', '0.4': 'punch', '0.7': 'kick', '1.1': 'punch' }); expect(f.chain).toEqual(['kick', 'cross', 'low', 'liver']); f.press('punch'); play(f, .5); expect(f.chain).not.toContain('mid'); });
 });
