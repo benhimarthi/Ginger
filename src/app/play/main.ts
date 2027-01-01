@@ -63,8 +63,9 @@ import { Shapes } from '../../render/shapes';
 import { drawTerrain } from '../../render/terrain-view';
 import { StayLow } from './stay-low';
 import { Debris } from './debris';
-import { dressed, wear } from './dressed';
+import { wardrobe } from './dressed';
 import { skinView } from '../../render/skin-view';
+import { MASK } from '../../render/skins/mask';
 import { TYCOON } from '../../render/skins/tycoon';
 import { Menu } from './menu';
 import { Foley } from './foley';
@@ -74,7 +75,7 @@ import { ViewWindow } from '../shared/view-window';
 import { listCombos, STRIKE } from './combo-list';
 
 const STEP = 1 / 120;
-const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas);
+const canvas = $<HTMLCanvasElement>('view'), shapes = new Shapes(canvas), theirs = wardrobe(), mine = wardrobe();
 const luck = () => 1 + Math.floor(Math.random() * 2e9);
 /** The level he plays, unless he practises. */
 const levels = [RUINS, FIRST].map(at => ({ at, journey: new Journey(at) })); let level = levels[0], { journey } = level;
@@ -95,7 +96,7 @@ function settle(land: Land, puppet: Puppet) {
   return {
     zone, weightless, float: zone && ruinsView(shapes, zone.things, { from: land.islands![0].from, to: land.islands!.at(-1)!.to }, ground(land.islands![0].from + 1)),
     land, mounts, vehicles, garage, foes, fight, still, ropes: ropeView(shapes, puppet.ropes, ground), grapple: grappleView(shapes, land.rings, land.beams, ground), waters: waterView(shapes, puppet.brain.waters, ground), coils: coilView(shapes, land.coils.length),
-    lines: foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false })), dummies: foes.map((_, i) => dressed(characterView(shapes, null, i < at.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4), i < at.length ? null : () => skinView(shapes, TYCOON, 3.3 + i * .4))), heavies: mounts.map(() => heavyView(shapes)), sound: mounts.map(() => barView(shapes, COLOR.accent, .34)),
+    lines: foes.map(q => ({ q, view: null as ReturnType<typeof grappleView> | null, on: false })), dummies: foes.map((_, i) => theirs.dressed(characterView(shapes, null, i < at.length ? COLOR.dummy : COLOR.partner, 3.3 + i * .4), i < at.length ? null : () => skinView(shapes, TYCOON, 3.3 + i * .4))), heavies: mounts.map(() => heavyView(shapes)), sound: mounts.map(() => barView(shapes, COLOR.accent, .34)),
     blades: [bladeView(shapes), ...foes.map((_, i) => bladeView(shapes, 3.3 + i * .4))], machines: vehicles.map(v => vehicleView(shapes, v.spec.name, v.spec.r)), settled: foes.map(() => false) /* drawn once lying or standing still */,
   };
 }
@@ -112,12 +113,14 @@ function enter(to: Land) {
   const s = settled_.get(to)!; s.still(true); ({ mounts, vehicles, garage, foes, fight, ropes, grapple, waters, coils, lines, dummies, heavies, sound, blades, machines, settled, zone, weightless, float } = s);
 }
 const partner = barView(shapes, COLOR.accent, .35), shields = [barView(shapes, COLOR.steel, .53), barView(shapes, COLOR.steel, .44)], spirits = [barView(shapes, COLOR.info, .62), barView(shapes, COLOR.info, .53)], alarm = alarmView(shapes), escapes = stepsView(shapes, STEPS_BACK);
+/** Where the bars over somebody's head count from: a tall mask lifts them. */
+const above = (w: Puppet) => { const { head, headAngle } = w.pose(); return w === puppet && mine.worn ? { x: head.x, y: head.y + Math.max(0, .5 * Math.cos(headAngle) - .15) } : head; };
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), tosses = tossView(shapes), shadows = shadowView(shapes);
 const wings = wingView(shapes), sky = skyView(shapes), flags = levels.map(({ at }) => flagView(shapes, at.chapters.map(c => ({ x: c.x - .9, y: c.y })), at.goal)), horizon = horizonView(shapes, FIRST.span);
 const debris = new Debris((x, y) => surface(land.ground, land.slabs, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
 const firearms = brain.guns.map(g => gunView(shapes, g.kind)), bullets = shotsView(shapes), rockets = rocketView(shapes), strap = strapView(shapes), flashes = new Flashes(), fires = flashView(shapes), litter = new Litter((x, y) => surface(land.ground, land.slabs, x, y)), lying = litterView(shapes);
 const flying = flightView(shapes);
-const character = characterView(shapes), view = new ViewWindow(canvas, shapes, x => (land.level ?? land.ground)(x), brain.x, () => $('deck').offsetHeight * (innerWidth > innerHeight ? .45 : 1) /* lying down the buttons leave the middle free */);
+const character = mine.dressed(characterView(shapes), () => skinView(shapes, MASK, 0)), view = new ViewWindow(canvas, shapes, x => (land.level ?? land.ground)(x), brain.x, () => $('deck').offsetHeight * (innerWidth > innerHeight ? .45 : 1) /* lying down the buttons leave the middle free */);
 
 const player = new Player(), foley = new Foley(player);
 for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => menu.open || player.wake(), { passive: true });
@@ -295,7 +298,7 @@ function boss() {
 const impact = new Impact(), impacts = impactView(shapes, ALONG), calm = matchMedia('(prefers-reduced-motion: reduce)');
 { // which version of the blows: remembered for the next time, where the browser allows it
   const KEY = 'impact', choose = (simple: boolean) => { impact.choose(simple); for (const [id, on] of [['blows-full', !simple], ['blows-simple', simple]] as const) { const b = $(id); b.setAttribute('aria-pressed', String(on)); } };
-  { const LOOK = 'look', put_ = (real: boolean) => { wear(real); settled.fill(false); for (const [id, on] of [['look-real', real], ['look-plain', !real]] as const) $(id).setAttribute('aria-pressed', String(on)); }; let worn: string | null = null; try { worn = localStorage.getItem(LOOK); } catch { /* not allowed here */ } put_(worn !== 'plain'); for (const v of ['real', 'plain']) $('look-' + v).addEventListener('click', () => { put_(v === 'real'); try { localStorage.setItem(LOOK, v); } catch { /* then only for now */ } }); }
+  for (const [key, name, closet] of [['look', 'look', theirs], ['mine', 'mine', mine]] as const) { const put_ = (real: boolean) => { closet.wear(real); settled.fill(false); for (const [id, on] of [[name + '-real', real], [name + '-plain', !real]] as const) $(id).setAttribute('aria-pressed', String(on)); }; let worn: string | null = null; try { worn = localStorage.getItem(key); } catch { /* not allowed here */ } put_(worn !== 'plain'); for (const v of ['real', 'plain']) $(name + '-' + v).addEventListener('click', () => { put_(v === 'real'); try { localStorage.setItem(key, v); } catch { /* then only for now */ } }); }
   let kept: string | null = null; try { kept = localStorage.getItem(KEY); } catch { /* not allowed here */ } choose(kept === 'simple');
   for (const v of ['full', 'simple']) $('blows-' + v).addEventListener('click', () => { choose(v === 'simple'); try { localStorage.setItem(KEY, v); } catch { /* then only for now */ } });
 }
@@ -329,8 +332,8 @@ shapes.engine.runRenderLoop(() => {
   else if (both && !(controls.held.hook && ring && ring.y - puppet.centre(3).y > 1.5) /* he means to swing out of it */) view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? (brain.lift + brain.raised) * .8 : adrift, both.ahead, 0, both.size);
   else if (watched && !target) { const me = up ? brain.x : puppet.centre(0).x, d = clamp(watched.x - me, -30, 30); view.follow(me, false, real, (up ? brain.lift + brain.raised : adrift) + Math.max(0, (watched.high ?? 0) - 1.3) * .9, d * .5, view.fits(Math.max(Math.abs(d) * .85 + 7, ((watched.high ?? 0) + 1) * 3))); }
   else view.follow(up ? brain.x : puppet.centre(0).x, false, real, up ? brain.lift + brain.raised : adrift, up ? target ? clamp((target.x - brain.x) * .5, -4, 4) : aims ? aims.x * Math.max(2.9, sight * .5) : brain.riding ? clamp(brain.vx * .3, -7, 7) : brain.gliding ? clamp(brain.vx * .36, -9, 9) : brain.hanging || brain.clinging ? 0 : ring ? clamp((ring.x - brain.x) * .4, -2.6, 2.6) : clamp(brain.vx * .25, -.9, .9) : 0, !up ? 0 : brain.riding ? .4 + Math.min(1.2, Math.abs(brain.vx) * .055) : brain.gliding ? 1.9 : brain.hook.state === 'held' && brain.tension === null ? 1.15 : ring || brain.hook.marks.length || target ? 1.45 : aims ? Math.max(.9, sight > 3 ? view.fits(Math.abs(aims.x) * sight + 5) : 0) : brain.hanging ? .7 : brain.clinging || brain.swimming ? .3 : brain.raised ? .45 : 0);
-  power.draw(up ? brain.hurl.gathers ? brain.hurl.load : brain.tension ?? brain.strength ?? brain.charge : 0, puppet.pose().head, undefined, up ? brain.loosening : 0);
-  const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : shown.head; // above all of him, head down too
+  power.draw(up ? brain.hurl.gathers ? brain.hurl.load : brain.tension ?? brain.strength ?? brain.charge : 0, above(puppet), undefined, up ? brain.loosening : 0);
+  const over = brain.swimming ? { x: shown.head.x, y: Math.max(shown.head.y, shown.pelvis.y + .05, ...shown.ankles.map(a => a.y)) } : above(puppet); // above all of him, head down too
   breath.draw(puppet.breath, over, puppet.breath < 1 && !puppet.dead);
   health.draw(puppet.health / 100, over, puppet.health < 100 && !puppet.dead);
   blasts.draw(puppet.grenadeList(), puppet.blasts); tosses.draw(shown, brain.toss, up, !puppet.gone(1), arc);
@@ -343,7 +346,7 @@ shapes.engine.runRenderLoop(() => {
   character.draw(shown, puppet.wounds.of); character.pale(impact.pale(puppet)); character.squeeze(impact.squeeze(puppet));
   foes.forEach((q, i) => { const near = fight.awake(q); dummies[i].show(near); if (near && !(fight.resting(q) && settled[i])) dummies[i].draw(q.pose(), q.wounds.of); if (near) { dummies[i].pale(impact.pale(q)); dummies[i].squeeze(impact.squeeze(q)); } settled[i] = near && fight.resting(q); });
   { const q = foes.at(-1) ?? null, o = { x: 0, y: 0 }; if (!q) { partner.draw(0, o, false); shields[1].draw(0, o, false); spirits[1].draw(0, o, false); escapes.draw(0, 0, o, false); alarm.draw(0, o, real, calm.matches); } else { escapes.draw(q.brain.stepsBack, q.brain.stepNext, q.pose().head, fight.awake(q) && !q.dead); partner.draw(q.health / 100, q.pose().head, fight.awake(q) && q.health < 100 && !q.dead); alarm.draw(q.state === 'up' && fight.awake(q) ? q.brain.alarm : 0, q.pose().head, real, calm.matches); }
-    (q ? [puppet, q] : [puppet]).forEach((w, i) => { const { shield } = w.brain.fists; shields[i].draw(shield, w.pose().head, shield < .995 && w.state === 'up' && fight.awake(w)); const { level, keeps } = w.brain.fists.spirit; spirits[i].draw(level, w.pose().head, w.state === 'up' && (level < keeps - .005 || level > .01 && w.brain.duels && fight.awake(w))); }); }
+    (q ? [puppet, q] : [puppet]).forEach((w, i) => { const { shield } = w.brain.fists; shields[i].draw(shield, above(w), shield < .995 && w.state === 'up' && fight.awake(w)); const { level, keeps } = w.brain.fists.spirit; spirits[i].draw(level, above(w), w.state === 'up' && (level < keeps - .005 || level > .01 && w.brain.duels && fight.awake(w))); }); }
   { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up ? far : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => sound[i].draw(m.health / 100, m.pivot, !m.broken && (m.health < 100 || Math.abs(m.pivot.x - brain.x) < 2.5))); mounts.forEach((m, i) => heavies[i].draw(m, x => surface(land.ground, land.slabs, x, m.at.y + .4), m === brain.gun && up && !m.hauled ? far : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots); fires.draw(flashes); lying.draw(litter); strap.draw(shown, !puppet.gone(1) && !puppet.gone(2) && !puppet.gone(3) && brain.guns.some(g => g.kind.worn === 'back' && !g.drawn)); rockets.draw(fight.shots.list, brain.gun, brain.facing, up, real);
   fight.all.forEach((q, i) => blades[i].draw(q.pose(), q.brain.fists.wield, q.state !== 'up', fight.awake(q)));
   flying.draw(fight.flights.list); { const i = levels.findIndex(q => q.at === land); if (i >= 0) flags[i].draw(levels[i].journey.part, levels[i].journey.done); } horizon.draw(land === FIRST, { x: view.middle, y: view.level }, FIRST.start.y);
