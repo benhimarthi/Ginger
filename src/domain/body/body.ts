@@ -96,7 +96,7 @@ const FORWARD = .7, ROLL_OUT = 6.15, HAND_DOWN = 4.9;
 /** Jump control it takes to do a flip of any kind, and how much landing it takes on its feet after one off a rope, with none and with full control. */
 const SKILLED = .4, STICK = [6.5, 9.5];
 /** A dash each way and the push after a second press, in metres, seconds and 1/s. A second press counts for this long. */
-/** So many quick steps back he has. Only when the last one is gone do they come back: first nothing happens for a while, then one after the other, each in so long, s. */ export const STEPS_BACK = 4, STEPS_REST = 15, STEP_BACK = 5;
+/** So many quick steps back he has. Only when the last one is gone do they come back: first nothing happens for a while, then one after the other, each in so long, s. Using one meanwhile starts that wait again. */ export const STEPS_BACK = 4, STEPS_REST = 20, STEP_BACK = 5;
 /** Seconds to get past somebody. */ const PASSES = .32;
 const /** Into somebody he has caught in a combination, for the next one. */ THROUGH: Burst = { far: 1, gather: .05, fade: 11, time: .26 }, FORTH: Burst = { far: 2.4, gather: .14, fade: 10.5, time: .45 }, /** After somebody he has sent flying, however far that is. */ CHASE: Burst = { far: 9, gather: .09, fade: 5, time: .4 }, BACK: Burst = { far: 1.8, gather: .05, fade: 11, time: .32 };
 const ON: Burst = { far: 3.6, gather: .06, fade: 7, time: .48 }, AWAY: Burst = { far: 1.6, gather: .04, fade: 11, time: .3 }, DOUBLE = .4;
@@ -320,7 +320,7 @@ export class Body {
   /** Seconds until each dash can be used again, and how long that takes. */
   readonly waits = { back: 0, /** In a fight the hook too. */ hook: 0 };
   /** One button alone: each move as the distance asks for it. Otherwise as it is written down. */ adapts = false;
-  /** Quick steps back he still has. */ stepsBack = STEPS_BACK; /** They are coming back, until he has them all; and how far the next one is, 0 to 1. */ private refills = false; stepNext = 0; private justBack = -9;
+  /** Quick steps back he still has. */ stepsBack = STEPS_BACK; /** They are coming back, until he has them all; and how far the next one is, 0 to 1. */ private refills = false; stepNext = 0; /** Before that goes on, s. */ private resting = 0; private justBack = -9;
   private rollLoss = 0;
   private ducking = false;
   /** Landed on a wall: where it is, which way, and for how long. */
@@ -1905,7 +1905,8 @@ export class Body {
   }
   /** The steps back come back with time, whatever else happens, also while it lies on the ground; the energy for dashes does as long as he has nobody to fight. */
   recharge(dt: number) { this.justForth -= dt; if (!this.duels) this.fists.spirit.rest(dt); for (const k of ['back', 'hook'] as const) this.waits[k] = Math.max(0, this.waits[k] - dt); this.justBack -= dt; if (this.waits.back) { this.stepsBack = 0; this.stepNext = clamp(1 - this.waits.back / STEP_BACK, 0, 1); this.refills = true; }
-    else if (!this.stepsBack) { this.stepsBack = 1; this.stepNext = 0; }
+    else if (!this.stepsBack) { this.stepsBack = 1; this.stepNext = this.resting = 0; }
+    else if (this.refills && this.resting > 0) this.resting -= dt;
     else if (this.refills && (this.stepNext += dt / STEP_BACK) >= 1) { this.stepNext = 0; this.refills = ++this.stepsBack < STEPS_BACK; }
   }
   /** The dash buttons: one press goes at once, a second one soon after makes more of it and belongs to the same use. */
@@ -1984,7 +1985,7 @@ export class Body {
   /** A dash that really happened costs energy forwards, and one of his steps backwards. */
   private used(way: number, more = false) {
     if (way > 0) { this.fists.spirit.dash(); this.justForth = .6; return; } if (more && this.justBack > 0) return; // the same one, only further
-    this.justBack = 1; if (--this.stepsBack <= 0) { this.waits.back = STEPS_REST + STEP_BACK; this.stepNext = 0; }
+    this.justBack = 1; if (--this.stepsBack <= 0) { this.waits.back = STEPS_REST + STEP_BACK; this.stepNext = 0; } else if (this.refills) { this.resting = STEPS_REST; this.stepNext = 0; }
   }
   /** A quick back handspring away from whatever is in front. It takes the same skill as a flip. */
   private springAway() {

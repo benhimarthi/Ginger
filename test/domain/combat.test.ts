@@ -1,7 +1,7 @@
 import { FIST, LEG, reach, settle, snap } from '../../src/domain/combat/ease';
 import { describe, expect, it } from 'vitest';
 import { BLADES } from '../../src/domain/combat/blades';
-import { ALONE, keysOf } from '../../src/domain/combat/combos';
+import { keysOf } from '../../src/domain/combat/combos';
 import { decide, type Tree } from '../../src/domain/combat/decisions';
 import { Fighter } from '../../src/domain/combat/fighter';
 import { FISTS, follow, type Blow, type Style } from '../../src/domain/combat/style';
@@ -75,8 +75,12 @@ describe('one button is enough', () => {
   it.each([.15, .3])('punch: fists and feet, up to a big last one (every %s s)', every => { for (const gap of [.6, .9, 1.1, 1.3, 1.6]) { const { moves, f } = mash('punch', gap, FISTS, every), legs = moves.map(m => FISTS.moves[m]!.leg); expect(f.ends?.name).toBe('The storm'); expect(moves).toHaveLength(9); expect(legs.filter(Boolean).length, `${gap}`).toBeGreaterThan(3); expect(legs.filter(l => !l).length, `${gap}`).toBeGreaterThan(gap < 1.2 ? 3 : -1); expect(FISTS.moves[moves.at(-1)!]!.hurls).toBeDefined(); } });
   it('kick: nothing but legs, and heavy ones', () => { for (const gap of [.6, .9, 1.1, 1.3, 1.6]) { const { moves, f } = mash('kick', gap); expect(f.ends?.name).toBe('All legs'); expect(moves.every(m => FISTS.moves[m]!.leg)).toBe(true); for (const m of moves.slice(-3)) expect(FISTS.moves[m]!.push).toBeGreaterThan(110); } });
   it('the distance decides: a knee close up, a leap from far', () => { const near = mash('kick', .6).moves, far = mash('kick', 1.6).moves; expect(near[0]).toBe('knee'); expect(far[0]).toBe('leap'); expect(mash('punch', .9).moves[0]).toBe('jab'); expect(FISTS.moves[mash('punch', 1.6).moves[0]!]!.leg).toBe(true); expect(mash('punch', .8).moves).not.toEqual(mash('punch', 1.1).moves); });
-  it('the list says what it is at arm\'s length', () => { for (const c of ALONE) { const { moves } = mash(keysOf(c)[0] === 'P' ? 'punch' : 'kick', 1); expect(moves, c.name).toHaveLength(c.moves.length); } });
+  it('the list says what it is at arm\'s length', () => { for (const c of FISTS.one!) { const { moves } = mash(keysOf(c)[0] === 'P' ? 'punch' : 'kick', 1); expect(moves, c.name).toHaveLength(c.moves.length); } });
   it('the other button still leads into the combinations one has learnt', () => { const f = new Fighter(); f.gap = 1; const keys = ['punch', 'punch', 'punch', 'punch', 'kick', 'kick', 'kick'] as const; let i = 0, was = ''; for (let k = 0; k < 120 * 6 && !f.ends; k++) { if (i < keys.length && (!i || f.doing === 'recover' && was !== 'recover')) f.press(keys[i++]!); was = f.doing; f.step(DT); } expect(f.ends?.name).toBe('Four and three'); });
   it('with a blade too, one button gets to the end', () => { for (const { style } of BLADES) expect(mash('punch', 1, style).f.ends).not.toBeNull(); });
+  it.each(BLADES.map(b => [b.name, b.style] as const))('%s: close up the handle or a foot, further away something that reaches', (_, style) => {
+    for (const b of ['punch', 'kick'] as const) for (const gap of [.6, .9, 1.2, 1.5, 1.9]) { const { moves, f } = mash(b, gap, style); expect(f.ends, `${b} ${gap}`).not.toBeNull(); for (const m of moves) expect(style.moves[m], m).toBeDefined(); for (const m of moves.slice(0, -1)) expect(style.moves[m]!.hurls, m).toBeUndefined(); }
+    expect(mash('punch', .7, style).moves).not.toEqual(mash('punch', 1.6, style).moves); expect(mash('kick', .7, style).moves[0]).toBe('kick'); expect(mash('kick', 1.6, style).moves[0]).not.toBe('kick');
+  });
   it('having used both, a wrong button still leads nowhere', () => { const f = new Fighter(); play(f, 1.6, { '0.1': 'kick', '0.4': 'punch', '0.7': 'kick', '1.1': 'punch' }); expect(f.chain).toEqual(['kick', 'cross', 'low', 'hook']); f.press('punch'); play(f, .5); expect(f.chain).not.toContain('mid'); });
 });

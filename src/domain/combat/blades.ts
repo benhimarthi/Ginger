@@ -1,5 +1,6 @@
 /** Sword, spear and knife: what they are, how they are held, and the way of fighting that belongs to each. */
 import { FISTS, type Blow, type Style } from './style';
+import { chooses } from './alone';
 import { combo } from './combos';
 
 export type BladeName = 'Sword' | 'Spear' | 'Knife';
@@ -22,9 +23,10 @@ export type Grip = readonly [x: number, y: number, turn: number, slid?: number];
 export interface Cut { cock: Grip; end: Grip; on?: Grip; /** On its way the hand passes here. */ via?: readonly [number, number]; /** The point goes straight at him. */ thrust?: boolean; /** Not with the blade, but with what he holds it by. */ haft?: boolean }
 
 const cut = (o: Partial<Blow> & Pick<Blow, 'times' | 'push' | 'damage' | 'aim' | 'from'> & { cut: Cut }): Blow => ({ leg: false, front: true, path: 'straight', lifts: 0, speed: 7, steps: .16, ...o });
-const { kick, low, sweep, high, shove, fly } = FISTS.moves;
+const { kick, low, sweep, high, shove, fly, leap } = FISTS.moves;
+const FAR = Infinity;
 /** His feet stay what they are, whatever he has in his hands. */
-const FEET = { kick, low, sweep, high, fly };
+const FEET = { kick, low, sweep, high, fly, leap };
 const push = (from: number, hold: Grip, out: Grip): Blow => ({ ...shove, from, cut: { cock: hold, end: out, haft: true } });
 
 /** Down from the shoulder, up from below, straight ahead, and overhead: the old school of the long sword. */
@@ -32,6 +34,10 @@ export const SWORD: Blade = {
   name: 'Sword', long: .88, tail: .2, edge: .1, second: .14, ready: [.22, -.28, 52], cover: [.34, -.16, 98], hangs: 58, worn: 'hip', reach: .42,
   style: {
     name: 'Sword',
+    one: [combo('Only Slash', 'PPPPPP', 'down rising down legs point cleaver'),
+      combo('Only Kick', 'KKKKKKK', 'kick low high down kick point cleaver')],
+    alone: chooses([[[.8, 'kick'], [1.7, 'down'], [FAR, 'point']], [[1.45, 'rising'], [FAR, 'point']], [[.95, 'kick'], [1.45, 'down'], [FAR, 'point']], [[1.35, 'legs'], [FAR, 'point']], [[.95, 'high'], [FAR, 'point']]],
+      [[[1.45, 'kick'], [FAR, 'leap']], [[1.25, 'low'], [FAR, 'kick']], [[1.3, 'high'], [FAR, 'point']]], 2),
     moves: {
       ...FEET, shove: push(.8, [.16, -.2, 86], [.5, -.12, 92]),
       down: cut({ times: [.1, .1, .07, .2], push: 62, damage: 11, aim: 'head', from: 1.12, drives: 1.1, cut: { cock: [.02, .2, 142], via: [.36, .26], end: [.46, -.2, -22], on: [.3, -.44, -58] } }),
@@ -58,6 +64,10 @@ export const SPEAR: Blade = {
   name: 'Spear', long: 1.05, tail: .85, edge: .12, second: .46, ready: [.3, -.24, 7], cover: [.36, -.1, 64], level: 9, worn: 'back', reach: .95,
   style: {
     name: 'Spear',
+    one: [combo('Only Thrust', 'PPPPPP', 'jabs face jabs low_ swing lunge'),
+      combo('Only Kick', 'KKKKKKK', 'kick low high face reap jabs lunge')],
+    alone: chooses([[[1, 'butt']], [[1, 'kick'], [1.35, 'swing']], [[1, 'butt'], [1.35, 'reap']], [[1, 'kick']], [[1, 'butt'], [1.6, 'swing'], [FAR, 'face']]],
+      [[[1.45, 'kick'], [FAR, 'reap']], [[1.25, 'low'], [FAR, 'reap']], [[1.25, 'high'], [FAR, 'swing']]], 2.1),
     moves: {
       ...FEET, shove: push(.8, [.2, -.18, 78], [.52, -.08, 84]),
       jabs: cut({ times: [.08, .08, .05, .18], push: 46, damage: 10, aim: 'chest', from: 1.62, speed: 6, drives: 1.6, cut: { cock: [.22, -.22, 5, -.18], end: [.46, -.12, 0, .3], thrust: true } }),
@@ -86,6 +96,10 @@ export const KNIFE: Blade = {
   name: 'Knife', long: .27, tail: .07, edge: .03, ready: [.38, -.1, 34], cover: [.3, .02, 74], hangs: 78, worn: 'thigh', reach: .1,
   style: {
     name: 'Knife',
+    one: [combo('Only Stab', 'PPPPPPPP', 'kick kick flick low stick gash back under'),
+      combo('Only Kick', 'KKKKKKK', 'kick low high back flick stick under')],
+    alone: chooses([[[1.08, 'flick'], [1.45, 'kick'], [FAR, 'leap']], [[1.08, 'back'], [FAR, 'kick']], [[.95, 'stick'], [1.25, 'flick'], [FAR, 'leap']], [[1.2, 'low'], [FAR, 'kick']], [[1.25, 'stick'], [FAR, 'leap']], [[1.1, 'gash'], [FAR, 'kick']], [[1.25, 'back'], [FAR, 'kick']]],
+      [[[1.45, 'kick'], [FAR, 'leap']], [[1.25, 'low'], [FAR, 'kick']], [[1.25, 'high'], [FAR, 'leap']]], 1.7),
     moves: {
       ...FEET, shove: push(.8, [.2, -.1, 80], [.52, -.04, 88]),
       flick: cut({ steps: .22, times: [.035, .06, .03, .1], push: 24, damage: 7, aim: 'head', from: .86, speed: 6, drives: 1.2, cut: { cock: [.2, .16, 100], via: [.42, .16], end: [.5, -.1, -28] } }),

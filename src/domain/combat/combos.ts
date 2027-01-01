@@ -7,9 +7,6 @@ export const keysOf = (c: Combo) => c.keys.match(/[>v^]?[PK]/g) ?? [];
 /** Written down shortly: `combo('One, two', 'PPK', 'jab cross low')`. */
 export const combo = (name: string, keys: string, moves: string): Combo => ({ name, keys, moves: moves.split(' ') });
 
-/** The same button all the way: what it turns into at arm's length, for the list. */
-export const ALONE: readonly Combo[] = [combo('Only Punch', 'PPPPPPPPP', 'jab cross high hook kick uppercut low mid chin'), combo('Only Kick', 'KKKKKK', 'kick low high ram leap crown')];
-
 const begins = (c: Combo, chain: readonly string[]) => c.moves.length > chain.length && chain.every((m, i) => c.moves[i] === m);
 /** Where that button leads after these moves, or null. The direction only matters where there is a choice: whoever just presses the button gets on as well. */
 export function leads(combos: readonly Combo[], chain: readonly string[], press: Press, how: How = {}): string | null {

@@ -1,6 +1,6 @@
 /** A way of fighting: its moves, and how one leads to the next. Bare hands are one; a sword or a spear would be another. */
 import type { Cut } from './blades';
-import { alone } from './alone';
+import { alone, type Alone } from './alone';
 import { combo, leads, type Combo } from './combos';
 export interface Blow {
   /** With what he has in his hands: the way that goes. */ cut?: Cut;
@@ -34,7 +34,7 @@ export interface Ways { punch?: string; kick?: string; shove?: string; throw?: s
 export interface How { low?: boolean; into?: boolean; up?: boolean; air?: boolean }
 export interface Style {
   name: string; moves: Readonly<Record<string, Blow>>;
-  /** Which move one button, pressed again and again, gives at that distance. */ alone?: (button: 'punch' | 'kick', n: number, gap: number) => string | null;
+  /** Which move one button, pressed again and again, gives at that distance. */ alone?: Alone; /** That, as it is at arm's length, for the list. */ one?: readonly Combo[];
   /** Out of nothing. */
   start: Ways;
   /** What leads on from there. Where a button leads nowhere it starts afresh. */
@@ -50,6 +50,7 @@ export function follow(s: Style, chain: readonly string[], press: Press, how: Ho
 
 export const FISTS: Style = {
   name: 'Fists', alone,
+  one: [combo('Only Punch', 'PPPPPPPPP', 'jab cross high hook kick uppercut low mid chin'), combo('Only Kick', 'KKKKKK', 'kick low high ram leap crown')],
   moves: {
     jab: { leg: false, front: true, steps: 0.16, path: 'straight', times: [.04, .07, .05, .14], push: 26, lifts: 0, damage: 5, aim: 'head', from: .84, speed: 6, drives: 1.8 },
     again: { leg: false, front: true, steps: 0.26, path: 'straight', times: [.045, .09, .08, .12], push: 34, lifts: 0, damage: 6, aim: 'head', from: .72, speed: 6, drives: 1.2 },

@@ -1,6 +1,7 @@
 /** One combination shown by the game itself, to somebody who does not defend himself. Worked out once, a little at a time, and then only played back. */
 import type { Blade } from '../../domain/combat/blades';
-import { ALONE, keysOf, type Combo } from '../../domain/combat/combos';
+import { FISTS } from '../../domain/combat/style';
+import { keysOf, type Combo } from '../../domain/combat/combos';
 import type { Vec } from '../../domain/math';
 import { IDLE, type Pose } from '../../domain/pose';
 import { course, Decks, GAPS, SLABS, SPAR } from '../../domain/terrain';
@@ -19,7 +20,7 @@ export class Demo {
   private p = new Puppet(course, SPAR.from, [], SLABS); private q = new Puppet(course, SPAR.from - .95, [], SLABS); private fight: Fight;
   private k = 0; private i = 0; private was = ''; private left = 0; private mid = SPAR.from - .5; private keys: string[]; private tool: Blade | null; readonly ground = course(SPAR.from);
   constructor(combo: Combo, blade: Blade | null) {
-    const { p, q } = this, d = new Decks(course, SLABS, GAPS); this.keys = keysOf(combo); p.brain.control = q.brain.control = .75; p.brain.place(SPAR.from, -1, .95); q.brain.place(SPAR.from - .95, 1, .95); p.brain.take(this.tool = blade); p.brain.adapts = ALONE.includes(combo);
+    const { p, q } = this, d = new Decks(course, SLABS, GAPS); this.keys = keysOf(combo); p.brain.control = q.brain.control = .75; p.brain.place(SPAR.from, -1, .95); q.brain.place(SPAR.from - .95, 1, .95); p.brain.take(this.tool = blade); p.brain.adapts = !!(blade?.style ?? FISTS).one?.includes(combo);
     this.fight = new Fight(v => d.inside(v), [p, q], [{ x: SPAR.from - .95, way: 1 }], [null]);
   }
   /** Works for so many milliseconds. */
