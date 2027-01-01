@@ -48,7 +48,7 @@ export class Fight {
   beating(q: Puppet) { let t = this.beatings.get(q); if (!t) this.beatings.set(q, t = new Beating()); return t; }
   tally(q: Puppet) { let t = this.tallies.get(q); if (!t) this.tallies.set(q, t = new Tally()); return t; }
   /** Blows that have just landed. */
-  blows: { at: Vec; by: number; who: Puppet; damage: number; blocked: boolean; push: number; age: number; /** Only taken hold of. */ grabs?: boolean; /** It sent him flying. */ hurls?: boolean; /** Two blows met half way. */ clash?: boolean; /** Into his own blow. */ counter?: boolean; /** A blade: into him, or on the other one's blade. */ steel?: 'cuts' | 'rings' }[] = [];
+  blows: { at: Vec; by: number; who: Puppet; damage: number; blocked: boolean; push: number; age: number; /** Only taken hold of. */ grabs?: boolean; /** It sent him flying. */ hurls?: boolean; /** Two blows met half way. */ clash?: boolean; /** Into his own blow. */ counter?: boolean; /** Knocked aside just in time, not only caught on his arms. */ parried?: boolean; /** A blade: into him, or on the other one's blade. */ steel?: 'cuts' | 'rings' }[] = [];
   /** The last hit by the player. */
   last: { who: Puppet; part: number; damage: number; down: boolean; dead: boolean; age: number; /** On his arms. */ blocked?: boolean; /** In the middle of his own blow. */ counter?: boolean } | null = null;
   readonly shots: Shots; private dead = new Map<Puppet, number>(); private calm = new Map<Puppet, number>();
@@ -95,8 +95,8 @@ export class Fight {
     const back = this.flights.step(dt, (a, c, f) => {
       let best: { q: Puppet; part: number; t: number } | null = null; for (const [i, q] of this.all.entries()) if (i !== f.by && (!f.by || !i) && this.awake(q)) { const m = q.between(a, c); if (m && (!best || m.t < best.t)) best = { q, ...m }; } { const m = !f.by && this.others?.met(a, c); if (m && (!best || m.t < (best as { t: number }).t)) return { t: m.t, then: at => { const v = Math.hypot(f.vel.x, f.vel.y) || 1; m.hit(at, { x: f.vel.x / v, y: f.vel.y / v }, 2 + 7 * f.power); return 'bounces'; } }; } if (!best) return null; const { q, part: met, t } = best;
       return { t, then: at => {
-        const { fists } = q.brain, way = Math.sign(f.vel.x) || 1, v = Math.hypot(f.vel.x, f.vel.y) || 1, dir = { x: f.vel.x / v, y: f.vel.y / v }, faces = q.brain.facing !== way, blow = (o: { damage: number; blocked?: boolean; steel?: 'cuts' | 'rings' }) => { this.blows.push({ at, by: f.by, who: q, push: 40 + 70 * f.power, age: 0, blocked: false, ...o }); if (!f.by) this.last = { who: q, part, damage: o.damage, down: q.state === 'down', dead: q.dead, age: 0, blocked: !!o.blocked }; }; let part = met; this.calm.delete(q);
-        if (q.state === 'up' && !q.dead) { if (fists.slipsThrown || q.risen) { fists.evade(); fists.spirit.gain('dodge'); return 'past'; } if (faces && fists.wardsThrown) { fists.evade(); fists.spirit.gain('parry'); blow({ damage: 0, blocked: true, steel: 'rings' }); return 'bounces'; } }
+        const { fists } = q.brain, way = Math.sign(f.vel.x) || 1, v = Math.hypot(f.vel.x, f.vel.y) || 1, dir = { x: f.vel.x / v, y: f.vel.y / v }, faces = q.brain.facing !== way, blow = (o: { damage: number; blocked?: boolean; parried?: boolean; steel?: 'cuts' | 'rings' }) => { this.blows.push({ at, by: f.by, who: q, push: 40 + 70 * f.power, age: 0, blocked: false, ...o }); if (!f.by) this.last = { who: q, part, damage: o.damage, down: q.state === 'down', dead: q.dead, age: 0, blocked: !!o.blocked }; }; let part = met; this.calm.delete(q);
+        if (q.state === 'up' && !q.dead) { if (fists.slipsThrown || q.risen) { fists.evade(); fists.spirit.gain('dodge'); return 'past'; } if (faces && fists.wardsThrown) { fists.evade(); fists.spirit.gain('parry'); blow({ damage: 0, blocked: true, parried: true, steel: 'rings' }); return 'bounces'; } }
         if (f.power < BITES) { const damage = q.struckBy(part, at, dir, 16, 3, false); blow({ damage }); return 'bounces'; }
         const guards = q.state === 'up' && fists.guards && faces; if (guards && f.power < 1 && part <= 4) part = 9; /* his arm is in the way */ const k = (f.power - BITES) / (1 - BITES), hurts = f.power >= 1 || f.power >= DEEP && part === 4 ? 999 : (30 + 45 * k) * (part === 4 ? 1.5 : part < 4 ? 1 : .7);
         const damage = q.pierced(part, at, dir, hurts, 60 + 60 * f.power); blow({ damage, steel: 'cuts' }); if (damage) { this.all[f.by].brain.fists.spirit.gain('hit', Math.min(damage, 30)); this.tally(q).end(); } this.planted.set(f, q);
@@ -168,7 +168,7 @@ export class Fight {
     if (fists.doing === 'parry') {
       if (d > spec.from + PARRIED.reach) return false; const mine = me.brain.fists, f = me.brain.facing; if (mine.doing === 'strike' && mine.part < .5) return true; // not there yet
       const { to: at } = me.limb(spec.leg, mine.side); mine.missed = true; mine.subside(); fists.evade(); fists.spirit.gain('parry'); this.calm.delete(me); me.jarred(spec.leg, mine.side, { x: -f * PARRIED.knock * .5, y: (fists.high ? 1 : -1) * PARRIED.knock }); me.brain.drive(-f * 1.6); mine.unbalance(PARRIED.open); this.tally(me).end();
-      this.blows.push({ at, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: spec.push, age: 0 }); return true;
+      this.blows.push({ at, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, parried: true, push: spec.push, age: 0 }); return true;
     }
     const more = me.brain.fists.series; me.brain.fists.missed = true; fists.evade(); fists.spirit.gain('dodge'); if (more) me.brain.fists.spoil(); /* and with it the rest of his series */ if (fists.slip === 'in' && q.brain.facing !== me.brain.facing && q.brain.slipPast(me.brain.x)) me.brain.fists.unbalance(STUMBLES, .5); return true;
   }
@@ -186,7 +186,7 @@ export class Fight {
       const q = (me === this.all[0] ? this.all.slice(1).filter(q => this.awake(q)) : [this.all[0]]).sort((a, b) => away(a) - away(b))[0]; if (!q || q.state !== 'up' || !q.brain.upright || me.state !== 'up' || !me.brain.upright || away(q) > .7) { hook.back(); continue; }
       const { fists } = q.brain, facing = (me.brain.x - q.brain.x) * q.brain.facing > 0; this.calm.delete(q); if (fists.steady) { hook.back(); continue; } if (fists.eludes) { fists.evade(); hook.back(); continue; }
       if (q.brain.unhookable && facing) { this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: 45, age: 0 }); hook.back(); continue; } // off his arms
-      const turned = fists.wards && facing; if (turned) { fists.evade(); this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, push: 60, age: 0 }); }
+      const turned = fists.wards && facing; if (turned) { fists.evade(); this.blows.push({ at: { ...hook.head }, by: this.all.indexOf(me), who: q, damage: 0, blocked: true, parried: true, push: 60, age: 0 }); }
       const [by, who] = turned ? [q, me] : [me, q]; this.tally(who).end(); if (!q.brain.hook.free) q.brain.hook.back(); this.drags.push({ by, who, owner: me, t: 0, from: Math.abs(me.brain.x - q.brain.x) });
     }
     this.drags = this.drags.filter(on => {

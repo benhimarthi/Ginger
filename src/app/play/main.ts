@@ -344,7 +344,7 @@ shapes.engine.runRenderLoop(() => {
   fight.all.forEach((q, i) => blades[i].draw(q.pose(), q.brain.fists.wield, q.state !== 'up', fight.awake(q)));
   flying.draw(fight.flights.list); { const i = levels.findIndex(q => q.at === land); if (i >= 0) flags[i].draw(levels[i].journey.part, levels[i].journey.done); } horizon.draw(land === FIRST, { x: view.middle, y: view.level }, FIRST.start.y);
   { const { tether, sighted } = brain; float?.draw(true, real, view.seen, shown.head, tether && { from: shown.hands[brain.missing[2] ? 1 : 0], to: tether.thing.world(tether.spot), out: tether.out }, sighted); }
-  if (impact.simple) impacts.simple(impact.marks); else impacts.draw(impact.marks, impact.strokes, impact.chips, impact.dashes, impact.slams, calm.matches);
+  if (impact.simple) impacts.simple(impact.signs); else impacts.draw(impact.marks, impact.strokes, impact.chips, impact.dashes, impact.slams, calm.matches);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }, bare()); $('stow').classList.toggle('call', !!brain.rideNear || !!brain.mountNear);
   if (++frames % 5 === 0) report(); // the words can wait a moment
   shapes.scene.render();

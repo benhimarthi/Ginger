@@ -4,6 +4,7 @@ import { SIZE } from '../../domain/anatomy';
 import type { Pose } from '../../domain/pose';
 import type { Fight } from '../../physics/fight';
 import type { Puppet } from '../../physics/puppet';
+import type { Outcome } from '../../render/ticks';
 import { Smear, type Dash } from './smear';
 import { uneven } from './uneven';
 
@@ -25,6 +26,9 @@ export const ALONG = 12;
 const GREAT = .9, STONES = 12;
 /** The heaviest blows throw this many chips; they fly for so long, s. */
 const CHIPS = 5, FLIES = .5, PULL = 10.5;
+
+/** A blow at nothing counts as a miss only if somebody is that near, m. */
+const NEARBY = 3.5;
 
 export const weight = (push: number) => clamp((push - LIGHT) / (HARD - LIGHT), 0, 1);
 
@@ -74,8 +78,9 @@ function strands(list: readonly Trace[], of: readonly Strand[], long: number, se
 }
 
 export class Impact {
-  /** The simple version: where a blow has landed is all there is to see. Time does not stop, nothing shakes, flies, smears or turns pale. */ simple = false;
+  /** The simple version: one plain sign for what became of each blow, and that is all there is to see. Time does not stop, nothing shakes, flies, smears or turns pale. */ simple = false;
   marks: (Mark & { by: Puppet; tip: Vec | null; /** Two blows met: nobody was hit. */ clash: boolean; who: Puppet; head: boolean })[] = []; chips: Chip[] = [];
+  /** For that version. */ signs: { what: Outcome; at: Vec; age: number; way: number; weight: number; by: Puppet }[] = []; private before = new Map<Puppet, { struck: boolean; slipped: boolean }>();
   private landed = new Map<Puppet, number>();
   private stop = 0; private age = 9; private power = 0; private way = 1; private count = 0; private swept = new Map<Puppet, Trace[]>(); slams: Slam[] = []; private dragged = new Map<Puppet, Trace[][]>(); private smears = new Map<Puppet, Smear>(); private reeling = new Map<Puppet, number>(); private thrown = new Set<Puppet>(); /** The torn edges of whatever is fast. */ dashes: Dash[] = [];
   /** A blow has landed. */
@@ -85,8 +90,8 @@ export class Impact {
   }
   /** He has struck something that is no body: the same burst, without the lines of one. */
   struck(at: Vec, push: number, way: number, me: Puppet, hurts: boolean) {
-    this.feel(push, way, !hurts); const k = weight(push), seed = ++this.count; this.marks.push({ at: { ...at }, age: 0, blocked: !hurts, way, weight: k, seed, great: false, from: { ...at }, by: me, tip: null, clash: true, who: me, head: false });
-    if (!this.simple) for (let i = 0; i < Math.round(3 + CHIPS * .5 * k); i++) { const a = lerp(-1.2, 1.2, uneven(seed, i + 40)), v = lerp(1.5, 5, uneven(seed, i + 60)); this.chips.push({ at: { ...at }, v: { x: -Math.cos(a) * v * way, y: Math.sin(a) * v + .8 }, r: lerp(.018, .045, uneven(seed, i + 80)), turn: a, age: 0 }); }
+    this.feel(push, way, !hurts); const k = weight(push), seed = ++this.count; if (this.simple) { this.signs.push({ what: hurts ? 'hit' : 'block', at: { ...at }, age: 0, way, weight: k, by: me }); return; } this.marks.push({ at: { ...at }, age: 0, blocked: !hurts, way, weight: k, seed, great: false, from: { ...at }, by: me, tip: null, clash: true, who: me, head: false });
+    for (let i = 0; i < Math.round(3 + CHIPS * .5 * k); i++) { const a = lerp(-1.2, 1.2, uneven(seed, i + 40)), v = lerp(1.5, 5, uneven(seed, i + 60)); this.chips.push({ at: { ...at }, v: { x: -Math.cos(a) * v * way, y: Math.sin(a) * v + .8 }, r: lerp(.018, .045, uneven(seed, i + 80)), turn: a, age: 0 }); }
   }
   /** Of so many seconds, how many go on in the game. */
   pass(real: number) { this.age += real; const held = Math.min(real, this.stop); this.stop -= held; return real - held * (1 - CREEPS); }
@@ -95,12 +100,12 @@ export class Impact {
   /** The fist or the sole that strikes. */
   private end(q: Puppet): Vec | null { const { fists } = q.brain, s = fists.blow; if (!s || s.sweeps || s.knee || s.grabs) return null; const steel = s.cut && !s.cut.haft ? q.blade() : null; if (steel) return steel.to; const p = q.pose(), e = (s.leg ? p.ankles : p.hands)[fists.side]; return { ...e }; }
   /** From one version to the other: nothing of the old one stays. */
-  choose(simple: boolean) { this.simple = simple; this.marks = []; this.chips = []; this.slams = []; this.dashes = []; this.stop = this.power = 0; for (const m of [this.landed, this.swept, this.dragged, this.smears, this.reeling, this.thrown]) m.clear(); }
+  choose(simple: boolean) { this.simple = simple; this.signs = []; this.before.clear(); this.marks = []; this.chips = []; this.slams = []; this.dashes = []; this.stop = this.power = 0; for (const m of [this.landed, this.swept, this.dragged, this.smears, this.reeling, this.thrown]) m.clear(); }
   /** After each step of the game. `floor`: the ground there. `stirs`: a hard blow stirs up the ground under who gave it. */
   step(dt: number, fight: Fight, floor: (x: number, y: number) => number = () => -Infinity, stirs: (x: number, y: number, hard: number) => void = () => {}) {
+    if (this.simple) { this.judge(dt, fight); return; }
     for (const m of this.marks) { m.age += dt; const { fists } = m.by.brain, tip = m.tip && !m.clash && m.age < STICKS && (fists.doing === 'strike' || fists.doing === 'hold') ? this.end(m.by) : null; if (tip && m.tip) { m.at.x += tip.x - m.tip.x; m.at.y += tip.y - m.tip.y; } m.tip = tip; }
     this.marks = this.marks.filter(m => m.age < SHOWS);
-    if (this.simple) { for (const b of fight.blows) if (!b.age && !b.grabs) { const by = fight.all[b.by]; this.marks.push({ at: { ...b.at }, age: 0, blocked: b.blocked, way: Math.sign(b.at.x - by.centre(0).x) || 1, weight: weight(b.push), seed: ++this.count, great: false, from: { ...b.at }, by, tip: null, clash: !!b.clash, who: b.who, head: false }); } return; }
     for (const c of this.chips) { c.age += dt; c.v.y -= PULL * dt; c.at.x += c.v.x * dt; c.at.y += c.v.y * dt; c.turn += c.v.x * dt * 3; const y = floor(c.at.x, c.at.y + .3); if (c.at.y < y + c.r * .5) { c.at.y = y + c.r * .5; c.v.y *= -.3; c.v.x *= .5; } }
     this.chips = this.chips.filter(c => c.age < FLIES); for (const m of this.slams) m.age += dt; this.slams = this.slams.filter(m => m.age < SHOWS);
     for (const b of fight.blows) if (!b.age) {
@@ -135,6 +140,17 @@ export class Impact {
     for (let i = 0; i < n; i++) { const u = t * lerp(1.8, 3, uneven(5, i)) + uneven(6, i), k = u % 1, a = 2 * Math.PI * uneven(Math.floor(u) + 9, i), r = lerp(wide, .09, k * k), l = lerp(.05, .15, load) * Math.sin(Math.PI * k), x = Math.cos(a), y = Math.sin(a); this.dashes.push({ a: { x: c.x + x * r, y: c.y + y * r }, b: { x: c.x + x * (r + l), y: c.y + y * (r + l) }, w: .009 }); }
     if (load < 1) return; const was = this.grit; this.grit += dt / .07; if (Math.floor(was) === Math.floor(this.grit)) return;
     const i = Math.floor(this.grit), x = p.pelvis.x + lerp(-.7, .7, uneven(11, i)), y = floor(x, p.pelvis.y); if (Number.isFinite(y)) this.chips.push({ at: { x, y: y + .03 }, v: { x: 0, y: lerp(1.6, 3, uneven(12, i)) }, r: lerp(.014, .032, uneven(13, i)), turn: i, age: 0 }); if (i % 5 === 0) stirs(x, y, .15);
+  }
+  /** What became of each blow. Whoever strikes at nothing, with nobody near, gets no sign for it. */
+  private judge(dt: number, fight: Fight) {
+    for (const s of this.signs) s.age += dt; this.signs = this.signs.filter(s => s.age < SHOWS);
+    for (const b of fight.blows) if (!b.age && !b.grabs) { const by = fight.all[b.by]; this.signs.push({ what: b.clash ? 'clash' : b.parried ? 'parry' : b.blocked ? 'block' : 'hit', at: { ...b.at }, age: 0, way: Math.sign(b.at.x - by.centre(0).x) || 1, weight: weight(b.push), by }); }
+    for (const q of fight.all) {
+      const { fists, facing } = q.brain, { doing } = fists, was = this.before.get(q), slipped = doing === 'dodge' && fists.evaded, up = q.state === 'up', at = this.end(q);
+      if (up && slipped && was && !was.slipped) this.signs.push({ what: 'dodge', at: { ...q.centre(3) }, age: 0, way: -facing, weight: 0, by: q }); // the lines are behind him, where nobody else is in the way
+      if (up && was?.struck && doing === 'recover' && !fists.met && at && !this.signs.some(s => s.by === q && s.age < .3 && s.what !== 'dodge') && fight.all.some(o => o !== q && !o.dead && Math.abs(o.centre(0).x - q.centre(0).x) < NEARBY)) this.signs.push({ what: 'miss', at, age: 0, way: facing, weight: 0, by: q });
+      this.before.set(q, { struck: doing === 'strike' || doing === 'hold', slipped });
+    }
   }
   private grit = 0;
   private fresh = new Set<Puppet>();
