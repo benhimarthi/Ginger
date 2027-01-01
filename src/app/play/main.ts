@@ -33,6 +33,7 @@ import { ScreenPad } from '../../input/screen-pad';
 import { MAX_GRENADES, Puppet } from '../../physics/puppet';
 import { PARTS } from '../../physics/parts';
 import { BARREL } from '../../domain/body/gun';
+import { STEPS_BACK } from '../../domain/body/body';
 import { Heavy } from '../../domain/body/heavy';
 import { Fight } from '../../physics/fight';
 import { Garage } from '../../physics/garage';
@@ -43,6 +44,7 @@ import { bladeView, flightView } from '../../render/blade-view';
 import { characterView } from '../../render/character-view';
 import { alarmView } from '../../render/alarm-view';
 import { barView } from '../../render/bar-view';
+import { stepsView } from '../../render/steps-view';
 import { coilView } from '../../render/coil-view';
 import { drawSoft } from '../../render/soft-view';
 import { skyView, wingView } from '../../render/wing-view';
@@ -106,7 +108,7 @@ function enter(to: Land) {
   if (to === land) return; settled_.get(land)!.still(false); float?.draw(false, 0, view.seen, { x: 0, y: 0 }, null, null); land = to; if (!settled_.has(to)) settled_.set(to, settle(to, born(to, to.foes.fighter ?? to.plan?.airs[0].from ?? 0)));
   const s = settled_.get(to)!; s.still(true); ({ mounts, vehicles, garage, foes, fight, ropes, grapple, waters, coils, lines, dummies, heavies, sound, blades, machines, settled, zone, weightless, float } = s);
 }
-const partner = barView(shapes, COLOR.accent, .35), shields = [barView(shapes, COLOR.steel, .53), barView(shapes, COLOR.steel, .44)], spirits = [barView(shapes, COLOR.info, .62), barView(shapes, COLOR.info, .53)], alarm = alarmView(shapes);
+const partner = barView(shapes, COLOR.accent, .35), shields = [barView(shapes, COLOR.steel, .53), barView(shapes, COLOR.steel, .44)], spirits = [barView(shapes, COLOR.info, .62), barView(shapes, COLOR.info, .53)], alarm = alarmView(shapes), escapes = stepsView(shapes, STEPS_BACK);
 const power = barView(shapes), health = barView(shapes, COLOR.accent, .35), breath = barView(shapes, COLOR.waterEdge, .44), blasts = blastView(shapes, MAX_GRENADES), tosses = tossView(shapes), shadows = shadowView(shapes);
 const wings = wingView(shapes), sky = skyView(shapes), flags = levels.map(({ at }) => flagView(shapes, at.chapters.map(c => ({ x: c.x - .9, y: c.y })), at.goal)), horizon = horizonView(shapes, FIRST.span);
 const debris = new Debris((x, y) => surface(land.ground, land.slabs, x, y)), dusts = dustView(shapes), shards = shardView(shapes);
@@ -336,7 +338,7 @@ shapes.engine.runRenderLoop(() => {
   machines.forEach((m, i) => m.draw(vehicles[i], Math.abs(vehicles[i].at.x - view.middle) < view.half + 3));
   character.draw(shown, puppet.wounds.of); character.pale(impact.pale(puppet)); character.squeeze(impact.squeeze(puppet));
   foes.forEach((q, i) => { const near = fight.awake(q); dummies[i].show(near); if (near && !(fight.resting(q) && settled[i])) dummies[i].draw(q.pose(), q.wounds.of); if (near) { dummies[i].pale(impact.pale(q)); dummies[i].squeeze(impact.squeeze(q)); } settled[i] = near && fight.resting(q); });
-  { const q = foes.at(-1) ?? null, o = { x: 0, y: 0 }; if (!q) { partner.draw(0, o, false); shields[1].draw(0, o, false); spirits[1].draw(0, o, false); alarm.draw(0, o, real, calm.matches); } else { partner.draw(q.health / 100, q.pose().head, fight.awake(q) && q.health < 100 && !q.dead); alarm.draw(q.state === 'up' && fight.awake(q) ? q.brain.alarm : 0, q.pose().head, real, calm.matches); }
+  { const q = foes.at(-1) ?? null, o = { x: 0, y: 0 }; if (!q) { partner.draw(0, o, false); shields[1].draw(0, o, false); spirits[1].draw(0, o, false); escapes.draw(0, 0, o, false); alarm.draw(0, o, real, calm.matches); } else { escapes.draw(q.brain.stepsBack, q.brain.stepNext, q.pose().head, fight.awake(q) && !q.dead); partner.draw(q.health / 100, q.pose().head, fight.awake(q) && q.health < 100 && !q.dead); alarm.draw(q.state === 'up' && fight.awake(q) ? q.brain.alarm : 0, q.pose().head, real, calm.matches); }
     (q ? [puppet, q] : [puppet]).forEach((w, i) => { const { shield } = w.brain.fists; shields[i].draw(shield, w.pose().head, shield < .995 && w.state === 'up' && fight.awake(w)); const { level, keeps } = w.brain.fists.spirit; spirits[i].draw(level, w.pose().head, w.state === 'up' && (level < keeps - .005 || level > .01 && w.brain.duels && fight.awake(w))); }); }
   { const { gun } = brain, one = brain.missing[2] ? 1 : 0; brain.guns.forEach((g, i) => firearms[i].draw(shown, g, one, !up, g === gun && up ? far : null, g !== gun || brain.arms > 0, real)); } mounts.forEach((m, i) => sound[i].draw(m.health / 100, m.pivot, !m.broken && (m.health < 100 || Math.abs(m.pivot.x - brain.x) < 2.5))); mounts.forEach((m, i) => heavies[i].draw(m, x => surface(land.ground, land.slabs, x, m.at.y + .4), m === brain.gun && up && !m.hauled ? far : null, real, Math.abs(m.at.x - brain.x) < 40)); bullets.draw(fight.shots); fires.draw(flashes); lying.draw(litter); strap.draw(shown, !puppet.gone(1) && !puppet.gone(2) && !puppet.gone(3) && brain.guns.some(g => g.kind.worn === 'back' && !g.drawn)); rockets.draw(fight.shots.list, brain.gun, brain.facing, up, real);
   fight.all.forEach((q, i) => blades[i].draw(q.pose(), q.brain.fists.wield, q.state !== 'up', fight.awake(q)));
