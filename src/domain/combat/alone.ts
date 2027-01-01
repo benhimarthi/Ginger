@@ -1,0 +1,24 @@
+/** One button is enough: pressed again and again it goes through a whole combination, and how far away the other one is decides what each move is. */
+type Row = readonly (readonly [/** Nearer than that, m, */ near: number, move: string])[];
+const FAR = Infinity;
+/** With Punch fists and feet take turns; from too far for a fist even the first one is a kick. After that the combination ends the way it is written down. */
+const PUNCH: readonly Row[] = [
+  [[1.27, 'jab'], [1.45, 'kick'], [FAR, 'leap']],
+  [[1.3, 'cross'], [FAR, 'kick']],
+  [[.92, 'knee'], [1.25, 'high'], [FAR, 'leap']],
+  [[1.12, 'hook'], [1.25, 'cross'], [FAR, 'kick']],
+  [[.84, 'knee'], [1.02, 'kick'], [1.25, 'high'], [FAR, 'leap']],
+  [[1.3, 'uppercut'], [FAR, 'high']],
+];
+/** With Kick nothing but feet and knees, heavier and heavier. */
+const KICK: readonly Row[] = [
+  [[.7, 'knee'], [1.45, 'kick'], [FAR, 'leap']],
+  [[.85, 'knee'], [1.25, 'low'], [FAR, 'kick']],
+  [[.75, 'knee'], [FAR, 'high']],
+  [[FAR, 'ram']],
+  [[FAR, 'leap']],
+];
+/** Further away than that no blow gets there anyway, m. */
+const REACHES = 1.7;
+/** What the `n`th press of that button, and of no other, turns into at that distance; null: whatever the combination says. */
+export const alone = (button: 'punch' | 'kick', n: number, gap: number): string | null => gap > REACHES && !n ? null : (button === 'punch' ? PUNCH : KICK)[n]?.find(([near]) => gap < near)?.[1] ?? null;

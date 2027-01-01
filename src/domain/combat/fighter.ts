@@ -43,12 +43,14 @@ export class Fighter {
   private machine = new Machine<Doing, Fighter>(STATES, 'rest', this);
   /** The move under way or just done, and those before it in this combination. */
   move: string | null = null; chain: string[] = [];
+  /** What each of them really was, where the distance turned it into another. */ private turned: (string | undefined)[] = []; get played() { return this.chain.map((m, i) => this.turned[i] ?? m); }
   /** It has hit something. */
   met = false;
   /** Kept up by himself: behind his arms. */
   guard = false; low = false; into = false; up_ = false; air = false; dazed = 0; /** How much longer than usual everything takes him. */ pace = 1;
   /** Seconds since the last blow, given or taken. */
   since = 99;
+  /** How far away the other one is, m; null: nobody says, and every move is as written down. */ gap: number | null = null; /** The only button this combination has needed so far. */ private solo: Press | null = null;
   private asked: Press | null = null; private left = 0; private idle = 99;
   constructor(public style: Style = FISTS) {}
   /** Something else in his hands, or nothing any more: another way of fighting. */
@@ -98,7 +100,7 @@ export class Fighter {
   winded = 0; flying = false; /** Moves without a pause, linked or not. */ row = 0;
   /** That button carries the combination on, or there is none yet. */
   private goes(p: Press) { return this.row < PACKAGE || !!this.onward(p); }
-  private onward(p: Press) { const { low, into, up_: up } = this; return leads(this.style.combos, this.chain, p, { low, into, up }); }
+  private onward(p: Press) { const { low, into, up_: up } = this, { combos } = this.style; return leads(combos, this.chain, p, { low, into, up }) ?? (this.solo === p ? leads(combos, this.chain, p === 'punch' ? 'kick' : 'punch') : null) /* one button alone gets to the end as well */; }
   /** The combination this was the last move of, or null. */
   get ends() { return done(this.style.combos, this.chain); }
   /** There is more to come after this one, if he presses on. */
@@ -170,14 +172,14 @@ export class Fighter {
   counter = 0; strong = 1;
   begin() {
     const { next } = this; this.next = null; this.loaded = null; this.missed = this.met = false; this.since = this.idle = 0;
-    if (next === 'big') { this.load = 0; this.move = this.style.held![this.button!]; this.chain[this.chain.length - 1] = this.move; return; } // still held: it becomes a big one
+    if (next === 'big') { this.load = 0; this.move = this.style.held![this.button!]; this.chain[this.chain.length - 1] = this.move; this.turned[this.chain.length - 1] = undefined; return; } // still held: it becomes a big one
     if (next === 'series') { // one after the other, by itself
       if (!this.queue.length) { this.queue = [...this.style.series![this.button!]]; this.button = null; this.chain.pop(); this.row--; }
-      const m = this.queue.shift()!; this.move = this.style.moves[m].flips && !this.roomy ? this.style.series!.cramped : m; this.chain.push(this.move); this.row++; this.asked = null; return;
+      const m = this.queue.shift()!; this.move = this.style.moves[m].flips && !this.roomy ? this.style.series!.cramped : m; this.chain.push(this.move); this.turned[this.chain.length - 1] = undefined; this.row++; this.asked = null; return;
     }
     this.load = 0; this.queue = []; this.holding_ = 0; this.button = this.asked === 'punch' || this.asked === 'kick' ? this.asked : null;
-    if (this.idle > LINKS) this.conclude(); const on = !this.air && !!this.onward(this.asked!); this.move = follow(this.style, this.chain, this.asked!, { low: this.low, into: this.into, up: this.up_, air: this.air }); this.strong = this.counter > 0 ? 1.35 : 1; this.big = this.lurks > 0; this.lurks = 0; this.missed = false; this.counter = 0; if (this.style.moves[this.move].flips && on && !this.roomy && this.style.series) this.move = this.style.series.cramped; if (!on) { this.chain = []; this.landed = false; }
-    this.chain.push(this.move); this.row++; this.asked = this.after.shift() ?? null; this.left = LATER; this.met = false; this.since = this.idle = 0;
+    if (this.idle > LINKS) this.conclude(); const on = !this.air && !!this.onward(this.asked!); const asked = this.asked!, next_ = on ? this.onward(asked)! : follow(this.style, [], asked, { low: this.low, into: this.into, up: this.up_, air: this.air }), plain = on || next_ === this.style.start[asked]; this.solo = on && this.solo !== asked ? null : asked; this.move = next_; this.strong = this.counter > 0 ? 1.35 : 1; this.big = this.lurks > 0; this.lurks = 0; this.missed = false; this.counter = 0; if (this.style.moves[this.move].flips && on && !this.roomy && this.style.series) this.move = this.style.series.cramped; if (!on) { this.chain = []; this.landed = false; }
+    this.chain.push(this.move); if (plain && this.solo && this.button && this.gap !== null && !this.ends) this.move = this.style.alone?.(this.button, this.chain.length - 1, this.gap) ?? this.move; /* it counts as what is written down */ this.turned[this.chain.length - 1] = this.move; this.row++; this.asked = this.after.shift() ?? null; this.left = LATER; this.met = false; this.since = this.idle = 0;
   }
   /** What the next move is to be, when it is not one he asks for: the big one, or the next of the series; what is left of that; and whether there is room behind him. */
   private next: 'big' | 'series' | null = null; private queue: string[] = []; roomy = true;

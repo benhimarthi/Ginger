@@ -1,5 +1,6 @@
 /** A way of fighting: its moves, and how one leads to the next. Bare hands are one; a sword or a spear would be another. */
 import type { Cut } from './blades';
+import { alone } from './alone';
 import { combo, leads, type Combo } from './combos';
 export interface Blow {
   /** With what he has in his hands: the way that goes. */ cut?: Cut;
@@ -33,6 +34,7 @@ export interface Ways { punch?: string; kick?: string; shove?: string; throw?: s
 export interface How { low?: boolean; into?: boolean; up?: boolean; air?: boolean }
 export interface Style {
   name: string; moves: Readonly<Record<string, Blow>>;
+  /** Which move one button, pressed again and again, gives at that distance. */ alone?: (button: 'punch' | 'kick', n: number, gap: number) => string | null;
   /** Out of nothing. */
   start: Ways;
   /** What leads on from there. Where a button leads nowhere it starts afresh. */
@@ -47,7 +49,7 @@ export function follow(s: Style, chain: readonly string[], press: Press, how: Ho
 }
 
 export const FISTS: Style = {
-  name: 'Fists',
+  name: 'Fists', alone,
   moves: {
     jab: { leg: false, front: true, steps: 0.16, path: 'straight', times: [.04, .07, .05, .14], push: 26, lifts: 0, damage: 5, aim: 'head', from: .84, speed: 6, drives: 1.8 },
     again: { leg: false, front: true, steps: 0.26, path: 'straight', times: [.045, .09, .08, .12], push: 34, lifts: 0, damage: 6, aim: 'head', from: .72, speed: 6, drives: 1.2 },
@@ -66,6 +68,7 @@ export const FISTS: Style = {
     mid: { leg: true, front: false, same: true, steps: .2, path: 'straight', times: [.07, .07, .05, .18], push: 84, lifts: 0, damage: 11, aim: 'belly', from: .76, speed: 6 },
     chin: { leg: true, front: true, steps: .3, path: 'straight', times: [.15, .09, .1, .3], push: 135, lifts: .3, damage: 21, aim: 'head', from: .78, speed: 6, drives: 1.15, hurls: { x: 10, y: 5 } },
     rocket: { leg: false, front: true, steps: .16, path: 'rising', times: [.14, .1, .1, .32], push: 120, lifts: 1, damage: 19, aim: 'head', from: .78, speed: 7, hurls: { x: 4.5, y: 5.6 } },
+    ram: { leg: true, front: false, steps: .35, path: 'straight', times: [.17, .1, .11, .25], push: 145, lifts: .1, damage: 20, aim: 'chest', from: .8, speed: 7, drives: .7 },
     knee: { leg: true, front: false, path: 'straight', knee: true, times: [.13, .1, .09, .2], push: 74, lifts: .3, damage: 12, aim: 'belly', from: .56, speed: 2.6, drives: .3 },
     crown: { leg: true, front: false, steps: 0.3, path: 'straight', times: [.22, .09, .1, .3], push: 135, lifts: .3, damage: 21, aim: 'head', from: .8, speed: 6, drives: 1.15, hurls: { x: 11, y: 4.6 } },
     soar: { leg: true, front: false, steps: .25, path: 'straight', steep: true, times: [.13, .09, .1, .26], push: 125, lifts: 1.2, damage: 18, aim: 'head', from: .6, speed: 6, drives: .5, hurls: { x: 2.4, y: 5.3 } },
