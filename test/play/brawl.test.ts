@@ -429,10 +429,11 @@ describe('the quick step back', () => {
   /** When the number of bars changes, s. */
   const bars = (press: number[], secs: number) => { const r = ring({ gap: 1.5 }), at: [number, number][] = []; let n = 4; r.run(secs, t => ({ back: once(t, ...press) }), t => { r.b.fists.since = 0; if (r.b.stepsBack !== n) at.push([n = r.b.stepsBack, +t.toFixed(1)]); }); return at; };
   it('a bar he has used stays empty for as long as he has others', () => { expect(bars([.3], 15)).toEqual([[3, .3]]); expect(bars([.3, 1.1, 1.9], 20)).toEqual([[3, .3], [2, 1.1], [1, 1.9]]); });
-  it('with the last one gone they come back one by one, 5 seconds each, also when he uses one meanwhile', () => {
-    expect(bars([.3, 1.1, 1.9, 8, 10], 30)).toEqual([[3, .3], [2, 1.1], [1, 1.9], [0, 8], [1, 13], [2, 18], [3, 23], [4, 28]]);
-    expect(bars([.3, 1.1, 1.9, 2.7, 9.7], 24)).toEqual([[3, .3], [2, 1.1], [1, 1.9], [0, 2.7], [1, 7.7], [0, 9.7], [1, 12.7], [2, 17.7], [3, 22.7]]);
-    expect(bars([.3, 1.1, 1.9, 2.7, 23.5], 31).slice(-2)).toEqual([[4, 22.7], [3, 23.5]]);
+  it('with the last one gone nothing comes back for 15 seconds, then one by one, 5 seconds each', () => {
+    expect(bars([.3, 1.1, 1.9, 2.7, 10, 20], 40)).toEqual([[3, .3], [2, 1.1], [1, 1.9], [0, 2.7], [1, 22.7], [2, 27.7], [3, 32.7], [4, 37.7]]);
+  });
+  it('using one while they come back does not stop them, but with none left the long wait begins again', () => {
+    expect(bars([.3, 1.1, 1.9, 2.7, 29], 34).slice(4)).toEqual([[1, 22.7], [2, 27.7], [1, 29], [2, 32.7]]); expect(bars([.3, 1.1, 1.9, 2.7, 24], 45).slice(4)).toEqual([[1, 22.7], [0, 24], [1, 44]]);
   });
   it('pressed twice it goes further, and that is still one', () => { const s = steps([.3, .5], 2); expect(s.r.b.stepsBack).toBe(3); });
   it('out of a combination he gets away four times', () => { const r = ring(); r.b.waits.back = 99; let out = 0, caught = false; r.run(20, t => { const d = r.b.x - r.q.brain.x; return { move: d > 1 ? -1 : 0, strike: d < 1.15 && Math.round(t / DT) % 34 === 0 }; }, () => { const e = r.q.brain; Object.assign(e.input, IDLE); if (!e.waits.back) { e.fists.since = 0; e.fists.broken = .2; } if (e.fists.caught && !e.waits.back) { e.input.back = true; caught = true; } else if (caught && !e.fists.caught) { out++; caught = false; } if (e.waits.back) e.waits.back = 99; }); expect(out).toBe(4); });

@@ -60,7 +60,7 @@ describe('dash', () => {
   it('follows gentle ground up and down, at any weight', () => { for (const slope of [-.3, .3]) for (const heavy of [.6, 1.8]) for (const way of ['forth', 'back'] as const) { const r = dash(way, [1], { ground: x => x * slope, heavy }); expect([...r.states]).toEqual(['up']); expect(Math.abs(r.far)).toBeGreaterThan(1.2); expect(r.gap).toBeLessThan(.15); } });
   /** Seconds at which a move started: the step itself or the handspring. */
   const starts = (way: Way, presses: number[], o = {}) => { const at: number[] = []; let was = false; const r = dash(way, presses, { seconds: presses.at(-1)! + 1.5, ...o, each: (p, t) => { const on = p.brain.dashing || p.brain.flipping; if (on && !was) at.push(+t.toFixed(1)); was = on; } }); return { at, r }; };
-  it('back: four times, then one after 5 seconds, and another 5 seconds later', () => { expect(starts('back', [1, 1.8, 2.6, 3.4, 5, 8, 8.8, 9.6, 13.2, 13.8, 14.6]).at).toEqual([1, 1.8, 2.6, 3.4, 8.8, 13.8]); });
+  it('back: four times, then the next one only after 20 seconds: 15 of waiting and 5 for the first bar', () => { expect(starts('back', [1, 1.8, 2.6, 3.4, 5, 9, 13, 18, 23, 23.8]).at).toEqual([1, 1.8, 2.6, 3.4, 23.8]); });
   const level = (r: ReturnType<typeof dash>) => r.b.fists.spirit.level;
   it('forth: no waiting, one after the other, until the energy is gone; the last one takes what is left', () => {
     const dry = { each: (p: Puppet) => { p.brain.fists.spirit.keeps = 0; } }, many = [1, 1.6, 2.2, 2.8, 3.4, 4, 4.6];
