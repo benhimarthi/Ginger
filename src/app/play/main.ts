@@ -288,6 +288,11 @@ function boss() {
   const h = $('hearts'); h.hidden = !zone; if (zone) put('beats', `${zone.hearts.length - zone.beating} of ${zone.hearts.length}`);
 }
 const impact = new Impact(), impacts = impactView(shapes, ALONG), calm = matchMedia('(prefers-reduced-motion: reduce)');
+{ // which version of the blows: remembered for the next time, where the browser allows it
+  const KEY = 'impact', choose = (simple: boolean) => { impact.choose(simple); for (const [id, on] of [['blows-full', !simple], ['blows-simple', simple]] as const) { const b = $(id); b.setAttribute('aria-pressed', String(on)); } };
+  let kept: string | null = null; try { kept = localStorage.getItem(KEY); } catch { /* not allowed here */ } choose(kept === 'simple');
+  for (const v of ['full', 'simple']) $('blows-' + v).addEventListener('click', () => { choose(v === 'simple'); try { localStorage.setItem(KEY, v); } catch { /* then only for now */ } });
+}
 let smokes = 0, sight = 0, bank = 0, wrecked = 0, frames = 0;
 const flick = new Flick(), rise = new Flick(); view.show(brain.x); tell();
 shapes.engine.runRenderLoop(() => {
@@ -337,7 +342,7 @@ shapes.engine.runRenderLoop(() => {
   fight.all.forEach((q, i) => blades[i].draw(q.pose(), q.brain.fists.wield, q.state !== 'up', fight.awake(q)));
   flying.draw(fight.flights.list); { const i = levels.findIndex(q => q.at === land); if (i >= 0) flags[i].draw(levels[i].journey.part, levels[i].journey.done); } horizon.draw(land === FIRST, { x: view.middle, y: view.level }, FIRST.start.y);
   { const { tether, sighted } = brain; float?.draw(true, real, view.seen, shown.head, tether && { from: shown.hands[brain.missing[2] ? 1 : 0], to: tether.thing.world(tether.spot), out: tether.out }, sighted); }
-  impacts.draw(impact.marks, impact.strokes, impact.chips, impact.dashes, impact.slams, calm.matches);
+  if (impact.simple) impacts.simple(impact.marks); else impacts.draw(impact.marks, impact.strokes, impact.chips, impact.dashes, impact.slams, calm.matches);
   screen.show({ ...controls.held, crouch: controls.held.crouch && !controls.held.duck || stay.low }, bare()); $('stow').classList.toggle('call', !!brain.rideNear || !!brain.mountNear);
   if (++frames % 5 === 0) report(); // the words can wait a moment
   shapes.scene.render();

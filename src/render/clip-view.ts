@@ -3,6 +3,7 @@ import { SIZE } from '../domain/anatomy';
 import type { Vec } from '../domain/math';
 import type { Pose } from '../domain/pose';
 import { COLOR } from './palette';
+import { ticks } from './ticks';
 
 type Look = Pick<typeof COLOR, 'near' | 'far' | 'trunk' | 'skin'>;
 /** From the hand to the point; `tail`: metres behind the hand, `metal`: metres of it that are not wood. */
@@ -29,5 +30,5 @@ export function drawClip(canvas: HTMLCanvasElement, ground: number, { he, other,
     arm(p, 0, C.near, C);
   };
   body(other, COLOR.partner, null); body(he, COLOR, blade);
-  for (const { at, age } of hits) for (let i = 0; i < 7; i++) { const a = i * .9 + .3, r = .1 + age * 1.6, out = r + .14 * (1 - age / .16); line(COLOR.ink, .022, { x: at.x + r * Math.cos(a), y: at.y + r * Math.sin(a) }, { x: at.x + out * Math.cos(a), y: at.y + out * Math.sin(a) }); }
+  for (const { at, age } of hits) for (const t of ticks(at, age)) line(COLOR.ink, t.w, t.a, t.b);
 }

@@ -1,10 +1,11 @@
 import { clamp, lerp, type Vec } from '../domain/math';
 import { COLOR } from './palette';
 import { put, type Shapes } from './shapes';
+import { TICKS, ticks } from './ticks';
 
 interface Mark { at: Vec; age: number; blocked: boolean; way: number; weight: number; seed: number; great: boolean; from: Vec }
 interface Slam { at: Vec; age: number; hard: number; seed: number }
-const POINTS = 11, MOST = 3, CHIPS = 24, RINGS = 3, ROUND = 16, RUSH = 64, STROKES = 40, DASHES = 900, SPRAY = 26, PUFFS = 6;
+const POINTS = 11, MOST = 3, CHIPS = 24, RINGS = 3, ROUND = 16, RUSH = 64, STROKES = 40, DASHES = 900, SPRAY = 26, PUFFS = 6, PLAIN = 6;
 /** How long the star and the spray on the ground are seen, s. */
 const STAR = .15, SPRAYS = .24, AIR = .28, SMOKE = [.08, .42];
 const out = (t: number) => 1 - (1 - t) ** 3;
@@ -19,7 +20,7 @@ export function impactView(S: Shapes, along: number) {
   const kinds = [false, true].map(blocked => ({ blocked, stars: blocked ? [star(COLOR.steel, .27), star(COLOR.mark, .26), star(COLOR.white, .25)] : [star(COLOR.flame, .232), star(COLOR.glow, .23), star(COLOR.cream, .228), star(COLOR.white, .226)] }));
   const smoke = Array.from({ length: MOST * PUFFS }, (_, i) => S.cloud(i % 3 ? COLOR.glow : COLOR.cream, .22 - i * .0005));
   const sprayed = S.ribbons(COLOR.ink, .29, SPRAY * 2, 2), rush = S.ribbons(COLOR.rush, 9, RUSH, 2), rings = Array.from({ length: RINGS * ROUND }, () => S.cloud(COLOR.air, .28));
-  const ink = S.ribbons(COLOR.ink, 4.2, STROKES, along), edge = S.ribbons(COLOR.ink, .235, DASHES, 2), bits = Array.from({ length: CHIPS }, () => S.triangle(COLOR.steel, .3));
+  const ink = S.ribbons(COLOR.ink, 4.2, STROKES, along), edge = S.ribbons(COLOR.ink, .235, DASHES, 2), bits = Array.from({ length: CHIPS }, () => S.triangle(COLOR.steel, .3)), plain = S.ribbons(COLOR.ink, .2, PLAIN * TICKS.n, 2);
   /** Each spike its own length and place, longest the way the blow goes. `edge` keeps the inner layers that much inside, m. */
   const spikes = ({ at, way, seed, weight, blocked }: Mark, r: number, edge: number) => {
     const tip = (i: number) => { const a = (i + (uneven(seed, i) - .5) * .6) * 2 * Math.PI / POINTS, l = lerp(.5, 1.15, uneven(seed, i + 20) ** 1.6) * (1 + .4 * Math.cos(a) * way + (blocked ? 0 : 2.4 * weight * Math.max(0, Math.cos(a) * way) ** 6)); return { a, l }; };
@@ -36,8 +37,12 @@ export function impactView(S: Shapes, along: number) {
     const t = m.age / AIR, a = (i + uneven(m.seed, i) * .8) * 2 * Math.PI / RUSH, near = lerp(1.35, 2.5, uneven(m.seed, i + 60)) + 1.6 * t * t, far = 9, w = lerp(.006, .036, uneven(m.seed, i + 90) ** 1.5) * (1 - t) ** .6, x = Math.cos(a), y = Math.sin(a), tip = { x: m.at.x + x * near * 1.25, y: m.at.y + y * near };
     return [{ x: m.at.x + x * far - y * w * far, y: m.at.y + y * far + x * w * far }, { x: m.at.x + x * far + y * w * far, y: m.at.y + y * far - x * w * far }, tip, tip];
   };
+  const even = ({ a, b, w }: { a: Vec; b: Vec; w: number }) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, x = -(b.y - a.y) / l * w / 2, y = (b.x - a.x) / l * w / 2; return [{ x: a.x + x, y: a.y + y }, { x: a.x - x, y: a.y - y }, { x: b.x + x, y: b.y + y }, { x: b.x - x, y: b.y - y }]; };
   return {
+    /** The simple version: only the short lines. */
+    simple(marks: readonly Mark[]) { this.draw([], [], [], [], []); plain.set(marks.slice(-PLAIN).flatMap(m => ticks(m.at, m.age)).map(even)); },
     draw(marks: readonly Mark[], strokes: readonly { path: Vec[]; w: number }[], chips: readonly { at: Vec; r: number; turn: number; age: number }[], dashes: readonly { a: Vec; b: Vec; w: number }[], slams: readonly Slam[], /** No lines all over the picture. */ calm = false) {
+      plain.set([]);
       for (const { blocked, stars } of kinds) {
         const list = marks.filter(m => m.blocked === blocked).slice(-MOST);
         stars.forEach((layer, k) => layer.forEach((p, i) => {
