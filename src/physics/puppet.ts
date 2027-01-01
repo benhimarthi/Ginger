@@ -786,7 +786,7 @@ export class Puppet {
     this.brain.drift((p.x - g.x) * (1 - s) * 7 * dt);
     const chest = this.parts[3].getAngle(), off = Math.hypot(p.x - g.x, p.y - g.y);
     this.lost = off > .4 || Math.abs(wrap(chest - this.goals[3].ang)) > 1.5 ? this.lost + dt : 0;
-    if (this.lost > (this.brain.fists.caught ? 1.2 : this.braced > 0 || this.brain.chasing ? .5 : .12)) this.fall(0);
+    if (this.lost > (this.brain.fists.caught || this.brain.fists.unsteady > 0 ? 1.2 : this.braced > 0 || this.brain.chasing ? .5 : .12)) this.fall(0);
   }
 
   /** Down: limp, but still a living body. It curls up a little and brings the arms in. */
