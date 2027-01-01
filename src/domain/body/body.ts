@@ -580,16 +580,16 @@ export class Body {
   private pushed = 0;
   get skidding() { return this.pushed !== 0; }
   /** A blow on his guard. A hard one makes him slide, the further the harder it was; for a light one he only steps back. */
-  braceFor(v: number, guarded = true) { this.guarded = guarded; if (!this.upright || !this.grounded || Math.abs(v) < SKIDS) return false; if (Math.abs(v) > Math.abs(this.pushed)) this.pushed = clamp(v, -5, 5); this.driven = 0; return true; }
+  braceFor(v: number, guarded = true) { this.guarded = guarded; if (!this.upright || !this.grounded || Math.abs(v) < SKIDS) return false; this.rebounds = false; if (Math.abs(v) > Math.abs(this.pushed)) this.pushed = clamp(v, -5, 5); this.driven = 0; return true; }
   private guarded = true;
   /** In the middle of a series: each blow shakes him, but he stays where he is for the next. */
   pin() { this.pushed = this.driven = 0; this.vx = this.lastVx = 0; }
   /** Thrown back by a clash of kicks: he slides away over the ground, and it wears off. */
-  repel(v: number) { if (!this.upright || !this.grounded) return; if (this.duck.x > .6) { this.drive(v * .6); return; } this.guarded = false; this.pushed = v; this.driven = 0; }
+  repel(v: number) { if (!this.upright || !this.grounded) return; if (this.duck.x > .6) { this.drive(v * .6); return; } this.guarded = this.rebounds = false; this.pushed = v; this.driven = 0; }
   /** Dragged along by somebody, m/s: his shoes slide over the ground. 0 = let go. */
   hauled(v: number) { this.guarded = false; this.pushed = this.driven = 0; if (this.upright) { this.pushed = v; if (!v) { this.vx = this.lastVx = 0; } } }
   private skidBack(dt: number) {
-    const { input } = this; if (!this.upright || !this.grounded || this.duck.x > .7 || Math.abs(this.pushed) <= STOPS * dt) { this.pushed = 0; this.footwork.stopSliding(); return false; }
+    const { input } = this; if (!this.upright || !this.grounded || this.duck.x > .7 || Math.abs(this.pushed) <= STOPS * dt) { this.pushed = 0; this.rebounds = false; this.footwork.stopSliding(); return false; }
     input.move = input.run = input.sprint = 0; input.jump = input.charge = input.flip = false; this.vx = this.pushed; this.pushed -= Math.sign(this.pushed) * STOPS * dt; return true;
   }
   drive(v: number) { if (this.upright) this.driven = clamp(this.driven + v, -4, 4); }
@@ -652,7 +652,7 @@ export class Body {
   sag() { if (this.grounded) this.absorb = 1; }
   private fistsOn(dt: number) {
     if (this.turn_ instanceof Flip && this.fists.blow?.flips) { this.input.strike = this.input.kick = this.input.shove = false; this.fists.pace = 1; this.fists.step(dt); return; } // the flip has the body, the kick is in it
-    const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick; let asks: Press | null = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; if (this.skidding && Math.abs(this.pushed) > 1.2) asks = null; if (this.turn_ instanceof Dash && this.turn_.way > 0 || this.after > 0) this.saved = asks ?? this.saved; if (!this.mayFight) { if (!this.turn_) this.saved = null; fists.rest(dt); return; } if (this.after > 0) asks = null; else { asks ??= this.saved; this.saved = null; }
+    const { input, fists, rival: r } = this, shoves = input.shove || this.leansIn(dt), both = input.strike && input.kick; let asks: Press | null = input.strike ? 'punch' : input.kick ? 'kick' : shoves && !fists.busy ? 'shove' : null; input.strike = input.kick = input.shove = false; const slides = this.skidding && Math.abs(this.pushed) > 1.2, waits = slides && this.rebounds; if (slides && !waits) asks = null; if (waits || this.turn_ instanceof Dash && this.turn_.way > 0 || this.after > 0) this.saved = asks ?? this.saved; if (!this.mayFight) { if (!this.turn_) this.saved = null; fists.rest(dt); return; } if (this.after > 0 || waits) asks = null; else { asks ??= this.saved; this.saved = null; }
     const d = r ? (r.x - this.x) * this.facing : 9; fists.gap = this.adapts && !this.missing[0] && !this.missing[1] ? r && !r.down && d > 0 && d < 3 ? d : 1 : null; fists.held.punch = input.punching; fists.held.kick = input.kicking; fists.roomy = !fists.series || this.grounded && this.arms > 1 && this.open(-this.facing, 1.9) && (!fists.unleashed || d > RUSH.near && d < RUSH.far && (r!.chest.x - this.x) * this.facing < d + .3 /* and not leant far back */); const covers = input.guard || this.skidding && this.guarded || this.alert && !shoves && this.wants * this.facing < .05; if ((asks || covers) && d < 0 && d > -1.8 && this.grounded && Math.abs(this.vx) < 1.6 && !fists.busy) this.turnBack();
     if (asks) fists.press(asks); if (both) fists.press('kick'); if (r?.hostile && Math.abs(d) < 2.2) fists.since = Math.min(fists.since, 2);
     this.pose = fists.pose(dt, this.pose, { skill: this.control, heavy: this.heavy, guard: covers, arms: [!this.missing[2], !this.missing[3]], lead: this.footwork.foremost as 0 | 1, into: d > 0 && d < 1.35 && this.wants * this.facing > .3, high: input.up && this.grounded && (asks !== 'kick' || this.open(-this.facing, 1.9)), low: this.duck.x > .5 || input.crouch, stands: this.grounded, rival: r, floor: x => this.ground(x) });
@@ -1958,8 +1958,9 @@ export class Body {
   get ramming() { return this.turn_ instanceof Dash && this.turn_.way > 0 && !this.turn_.chases && !this.turn_.halted && this.turn_.speed > (this.turn_.links ? 1.2 : 2.2); }
   /** He has run into him: there it ends, and he is ready to strike. */
   rammed() { if (this.turn_ instanceof Dash) { this.turn_.halt(); this.onward = false; this.tap.twice = false; this.tap.way = this.tap.ask = 0; } }
-  /** He ran into something and bounces off it, so fast, m/s. `goes on`: what he has pressed meanwhile still comes. */
-  rebuff(v: number, goesOn = false) { const { saved } = this; const on = this.turn_; if (!(on instanceof Dash)) return; this.turn_ = null; this.onward = false; this.tap.twice = false; this.tap.way = this.tap.ask = 0; this.saved = null; this.vx = this.lastVx = 0; this.comeUp(this.pose, on.lead); this.driven = -this.facing * v; if (goesOn) this.saved = saved; }
+  /** It is his own bounce he slides back from: what he presses meanwhile comes at the end of it. */ private rebounds = false;
+  /** He ran into something and bounces off it, so fast, m/s. `goes on`: off a guard, back on sliding feet, and what he has pressed meanwhile still comes. */
+  rebuff(v: number, goesOn = false) { const { saved } = this; const on = this.turn_; if (!(on instanceof Dash)) return; this.turn_ = null; this.onward = false; this.tap.twice = false; this.tap.way = this.tap.ask = 0; this.saved = null; this.vx = this.lastVx = 0; this.comeUp(this.pose, on.lead); if (goesOn) { this.repel(-this.facing * v); this.rebounds = true; this.saved = saved; } else this.driven = -this.facing * v; }
   get chasing() { return this.turn_ instanceof Dash && this.turn_.chases; }
   private chase(dt: number) {
     this.after -= dt; const { fists } = this; if (fists.busy && !(fists.doing === 'recover' && fists.part > .5)) return; this.after = 0; if (!this.chasable) return; // near enough already
