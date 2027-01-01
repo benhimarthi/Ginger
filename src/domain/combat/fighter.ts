@@ -9,6 +9,8 @@ import { FISTS, follow, type Blow, type Press, type Style } from './style';
 export type Doing = 'rest' | 'ready' | 'guard' | 'wind' | 'charge' | 'strike' | 'hold' | 'recover' | 'dodge' | 'parry' | 'hurt';
 export type Slip = 'back' | 'spot' | 'in'; export type Form = 'duck' | 'sway' | 'lift';
 /** Seconds: two buttons this close are pressed together; a dodge lasts, and nothing lands for; a press during another move still counts for so long; a combination goes on if the next press comes within the second; hands stay up for the third. */
+/** A dodge just in time gives him so much of his guard back, also when it was broken. */
+export const DODGED = .25;
 const TOGETHER = .1, DODGES = .36, SLIPS = .3, KEEPS = .35, /** And so many more after it wait for so long each. */ WAITS = 3, /** After a dash into the next combination nobody gets away for so long, s. */ LINKED = .85, /** Nor after the last blow of one, as long as he has the energy for that dash. */ STILL = .45, LATER = .8, LINKS = .5, READY = 3;
 /** A guard gives way after so much damage caught on it, and for so long he cannot take it up again; it comes back after a moment without a blow, so much a second; and what it is worth when it is back. */
 /** A parry takes so long, and only this first part of it meets a blow, s. */
@@ -163,7 +165,7 @@ export class Fighter {
   clash() { this.missed = true; this.since = 0; this.machine.go('recover'); this.whiffed = false; }
   /** It was in time. */
   evaded = false; /** On his way past the other one, to behind him. */ passing = false; /** From there his next blow is a big one, for so long, s; and this one is. */ lurks = 0; big = false;
-  evade() { this.evaded = true; this.rests = 0; this.counter = .8; }
+  evade() { if (this.doing === 'dodge' && !this.evaded) { this.shield = Math.min(1, this.shield + DODGED); this.broken = 0; } this.evaded = true; this.rests = 0; this.counter = .8; }
   pass() { this.machine.go('dodge'); this.passing = true; }
   past() { this.passing = false; this.machine.go('ready'); this.counter = this.lurks = 1; }
   /** The other one was not there any more. */
